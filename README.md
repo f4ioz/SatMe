@@ -4,9 +4,10 @@
 
 SatMe-PC suit les satellites radioamateurs depuis votre ordinateur (Linux, Windows, Raspberry Pi) : passages, pointage, Doppler, carnet de trafic, décodage SSTV / SSDV / FT8 / APRS / télémesure / CW en réception, DATV QO-100. Il s'utilise dans le navigateur, sur ce PC ou sur votre réseau. Une application Android existe aussi : [Google Play](https://play.google.com/store/apps/details?id=fr.f4ioz.satcombo).
 
-## Dernière version : 2026.11.12
+## Dernière version : 2026.12.1
 
-- **Nouveau dans la 2026.11.12** : un **skimmer CW** plus sobre au bruit large et aux évanouissements ; la **phonie → texte** n'invente plus de phrases sur une tonalité CW ou FT8 (mode « Rapide » en plus) ; les **réglages du poste** (Station › Poste) lus et écrits par la CAT, un groupe à la fois.
+- **Nouveau dans la 2026.12.1** : le **Sked** fonctionne comme le Planning (plusieurs satellites, période début–fin, panneau d'informations de chaque fenêtre commune, planification dans l'agenda, export PDF / PNG / .ics / texte et partage) ; un onglet **HamDRM** pour recevoir les images DRM amateur ; un **skimmer CW** qui suit mieux la note ; un décodage **FT4/FT8** plus solide quand la fréquence dérive.
+- Dans la 2026.11.12 : un **skimmer CW** plus sobre au bruit large et aux évanouissements ; la **phonie → texte** n'invente plus de phrases sur une tonalité CW ou FT8 (mode « Rapide » en plus) ; les **réglages du poste** (Station › Poste) lus et écrits par la CAT, un groupe à la fois.
 - Dans la 2026.11.11 : une **mission d'initiation** « Premier contact par l'ISS », sept étapes guidées (à cocher dans *Réglages › Modules*, elle n'émet jamais rien) ; le chemin d'une trame APRS n'affiche plus deux étoiles après un relais.
 - **Carnet** : les **lieux de la station** (récupérés de Wavelog ou saisis à la main), une barre des lieux et des **filtres** au-dessus des contacts (mode, satellite, année, pays, doublons), une vue **Pays** et un carnet **Fun** en chiffres.
 - **FT4 / FT8** : un contact noté reçoit **nom et ville** de l'annuaire, comme en phonie ; FT4 sur RS-44 passe à **435,611 MHz**.
@@ -14,7 +15,7 @@ SatMe-PC suit les satellites radioamateurs depuis votre ordinateur (Linux, Windo
 - **Planning** : une vue **Frise**, une ligne par satellite.
 - **Station** : la carte son est retrouvée par son nom après un redémarrage ; la puissance de l'IC-9700 est lue sur la bonne bande en mode satellite.
 
-Le détail est dans la [page de la version](https://github.com/f4ioz/SatMe/releases/tag/satme-pc-2026.11.12).
+Le détail est dans la [page de la version](https://github.com/f4ioz/SatMe/releases/tag/satme-pc-2026.12.1).
 
 ### En images
 
@@ -67,9 +68,10 @@ Olivier Gouyen, **F4IOZ** : [f4ioz.fr](https://f4ioz.fr) · [Issues](https://git
 
 SatMe-PC tracks amateur radio satellites from your computer (Linux, Windows, Raspberry Pi): passes, pointing, Doppler, logbook, and receive-only decoding of SSTV / SSDV / FT8 / APRS / telemetry / CW, plus QO-100 DATV. It runs in your browser, on this PC or across your network. An Android app exists too: [Google Play](https://play.google.com/store/apps/details?id=fr.f4ioz.satcombo).
 
-### Latest version: 2026.11.12
+### Latest version: 2026.12.1
 
-- **New in 2026.11.12**: a **CW skimmer** calmer on broadband noise and fading; **speech to text** no longer invents sentences over a CW or FT8 tone (plus a "Fast" mode); your **rig's settings** (Station › Rig) read and written over CAT, one group at a time.
+- **New in 2026.12.1**: **Sked** works like the Planning (several satellites, a start–end period, an information panel for each common window, scheduling into the agenda, PDF / PNG / .ics / text export and sharing); a **HamDRM** tab to receive amateur DRM pictures; a **CW skimmer** that follows the note better; sturdier **FT4/FT8** decoding when the frequency drifts.
+- In 2026.11.12: a **CW skimmer** calmer on broadband noise and fading; **speech to text** no longer invents sentences over a CW or FT8 tone (plus a "Fast" mode); your **rig's settings** (Station › Rig) read and written over CAT, one group at a time.
 - In 2026.11.11: a **starter mission** "First contact through the ISS", seven guided steps (to tick in *Réglages › Modules*; it never transmits); an APRS frame's path no longer shows two stars after a relay.
 - **Log**: the **station's places** (read from Wavelog or typed by hand), a places bar and **filters** above the contacts (mode, satellite, year, country, repeats), a **Countries** view and a **Fun** page of figures.
 - **FT4 / FT8**: a logged contact gets its **name and town** from the callsign directory, as in phone; FT4 on RS-44 moves to **435.611 MHz**.
@@ -77,7 +79,7 @@ SatMe-PC tracks amateur radio satellites from your computer (Linux, Windows, Ras
 - **Planning**: a **timeline** view, one line per satellite.
 - **Station**: the sound card is found by its name after a reboot; the IC-9700's power is read on the right band in satellite mode.
 
-Details are on the [release page](https://github.com/f4ioz/SatMe/releases/tag/satme-pc-2026.11.12).
+Details are on the [release page](https://github.com/f4ioz/SatMe/releases/tag/satme-pc-2026.12.1).
 
 ### In pictures
 
