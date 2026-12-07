@@ -4,21 +4,27 @@
 
 SatMe-PC suit les satellites radioamateurs depuis votre ordinateur (Linux, Windows, Raspberry Pi) : passages, pointage, Doppler, carnet de trafic, décodage SSTV / SSDV / FT8 / APRS / télémesure / CW en réception, DATV QO-100. Il s'utilise dans le navigateur, sur ce PC ou sur votre réseau. Une application Android existe aussi : [Google Play](https://play.google.com/store/apps/details?id=fr.f4ioz.satcombo).
 
-## Dernière version : 2026.12.1
+## Dernière version : 2026.12.2
 
-- **Nouveau dans la 2026.12.1** : le **Sked** fonctionne comme le Planning (plusieurs satellites, période début–fin, panneau d'informations de chaque fenêtre commune, planification dans l'agenda, export PDF / PNG / .ics / texte et partage) ; un onglet **HamDRM** pour recevoir les images DRM amateur ; un **skimmer CW** qui suit mieux la note ; un décodage **FT4/FT8** plus solide quand la fréquence dérive.
-- Dans la 2026.11.12 : un **skimmer CW** plus sobre au bruit large et aux évanouissements ; la **phonie → texte** n'invente plus de phrases sur une tonalité CW ou FT8 (mode « Rapide » en plus) ; les **réglages du poste** (Station › Poste) lus et écrits par la CAT, un groupe à la fois.
-- Dans la 2026.11.11 : une **mission d'initiation** « Premier contact par l'ISS », sept étapes guidées (à cocher dans *Réglages › Modules*, elle n'émet jamais rien) ; le chemin d'une trame APRS n'affiche plus deux étoiles après un relais.
-- **Carnet** : les **lieux de la station** (récupérés de Wavelog ou saisis à la main), une barre des lieux et des **filtres** au-dessus des contacts (mode, satellite, année, pays, doublons), une vue **Pays** et un carnet **Fun** en chiffres.
-- **FT4 / FT8** : un contact noté reçoit **nom et ville** de l'annuaire, comme en phonie ; FT4 sur RS-44 passe à **435,611 MHz**.
-- **APRS** : des **défis** à chaque passage, « **Qui sera là ?** », un **album** avec passeport des pays, la **télémesure en graphiques**, les **chemins par satellite**, un assistant de contact par l'ISS. Rien ne part sans votre clic.
-- **Planning** : une vue **Frise**, une ligne par satellite.
-- **Station** : la carte son est retrouvée par son nom après un redémarrage ; la puissance de l'IC-9700 est lue sur la bonne bande en mode satellite.
+- **Nouveau dans la 2026.12.2** : **Réglages › Poste et rotor** refaite, avec le schéma « Ta station en un coup d'œil » (vert, ambre, gris, rouge), des tuiles « Quel poste ? » et un seul endroit pour le **son du poste**, qui suit le poste choisi.
+- **Mémoire par poste** : le port, la vitesse, la carte son et la liaison Icom de chaque poste sont retrouvés quand on change de poste. Une carte son prise par un autre logiciel est dite en clair, puis reprise toute seule.
+- **TS-2000** : AO-7 en mode A sur 10 m, mode de la montée revérifié, refus du poste dits en clair.
+- **FT4 / FT8 plus visuel** : pictogrammes, bande de séquence, carte qui se cadre seule, fenêtre « QSO en cours », pastilles Tx, thème clair ; une question avant de rappeler une station déjà contactée sur le même passage.
+- **Journal** : un passage FT4/FT8 peut être envoyé vers votre site.
+- Dans la 2026.12.1 : le **Sked** comme le Planning, un onglet **HamDRM** (réception seule), un **skimmer CW** qui garde mieux sa note.
 
-Le détail est dans la [page de la version](https://github.com/f4ioz/SatMe/releases/tag/satme-pc-2026.12.1).
+Le détail est dans la [page de la version](https://github.com/f4ioz/SatMe/releases/tag/satme-pc-2026.12.2).
 
 ### En images
 
+<p>
+<img src="docs/images/pc-reglages-materiel.webp" width="49%" alt="Réglages › Poste et rotor : le schéma de la station, les tuiles « Quel poste ? », le poste et son son">
+<img src="docs/images/pc-ft4-qso.webp" width="49%" alt="Onglet FT4/FT8 : la fenêtre « QSO en cours » avec la frise des étapes et les pastilles Tx">
+</p>
+<p>
+<img src="docs/images/pc-ft4-deja-contacte.webp" width="49%" alt="La question « déjà contacté sur ce passage — Appeler quand même ? »">
+<img src="docs/images/pc-ft8-clair.webp" width="49%" alt="Onglet FT8/FT4 en thème clair">
+</p>
 <p>
 <img src="docs/images/pc-carnet-lieux.webp" width="49%" alt="Carnet : la barre des lieux de la station, les filtres et la liste des contacts">
 <img src="docs/images/pc-carnet-fun.webp" width="49%" alt="Carnet, vue Fun : jour record, plus longue série, heure favorite, stations les plus contactées">
@@ -28,16 +34,12 @@ Le détail est dans la [page de la version](https://github.com/f4ioz/SatMe/relea
 <img src="docs/images/pc-aprs-telemesure.webp" width="49%" alt="APRS : la télémesure d'une station en graphiques et l'album d'aventures">
 </p>
 <p>
-<img src="docs/images/pc-ft4-qso.webp" width="49%" alt="Onglet FT4/FT8 : un contact qui se déroule, barre de commande en bas, badges LOS">
 <img src="docs/images/pc-cw-onglet.webp" width="49%" alt="Onglet CW : le décodeur, les notes entendues et les mémoires d'émission">
-</p>
-<p>
 <img src="docs/images/pc-eme-lune.webp" width="49%" alt="Onglet EME : le suivi de la Lune, ses fenêtres, la dégradation et le Doppler de l'écho">
-<img src="docs/images/pc-planning-frise.webp" width="49%" alt="Onglet Planning : la frise des passages, une ligne par satellite avec les arcs d'élévation">
 </p>
 <p>
+<img src="docs/images/pc-planning-frise.webp" width="49%" alt="Onglet Planning : la frise des passages, une ligne par satellite avec les arcs d'élévation">
 <img src="docs/images/pc-journal-liste.webp" width="49%" alt="Journal : la liste des passages enregistrés, avec une pastille par type de contenu">
-<img src="docs/images/pc-journal-film-logo.webp" width="49%" alt="Journal › Options : logo incrusté sur le film et sous-titres">
 </p>
 
 Captures de la démonstration (`satme --demo`) : stations, indicatifs et images fictifs, rien d'émis.
@@ -68,21 +70,27 @@ Olivier Gouyen, **F4IOZ** : [f4ioz.fr](https://f4ioz.fr) · [Issues](https://git
 
 SatMe-PC tracks amateur radio satellites from your computer (Linux, Windows, Raspberry Pi): passes, pointing, Doppler, logbook, and receive-only decoding of SSTV / SSDV / FT8 / APRS / telemetry / CW, plus QO-100 DATV. It runs in your browser, on this PC or across your network. An Android app exists too: [Google Play](https://play.google.com/store/apps/details?id=fr.f4ioz.satcombo).
 
-### Latest version: 2026.12.1
+### Latest version: 2026.12.2
 
-- **New in 2026.12.1**: **Sked** works like the Planning (several satellites, a start–end period, an information panel for each common window, scheduling into the agenda, PDF / PNG / .ics / text export and sharing); a **HamDRM** tab to receive amateur DRM pictures; a **CW skimmer** that follows the note better; sturdier **FT4/FT8** decoding when the frequency drifts.
-- In 2026.11.12: a **CW skimmer** calmer on broadband noise and fading; **speech to text** no longer invents sentences over a CW or FT8 tone (plus a "Fast" mode); your **rig's settings** (Station › Rig) read and written over CAT, one group at a time.
-- In 2026.11.11: a **starter mission** "First contact through the ISS", seven guided steps (to tick in *Réglages › Modules*; it never transmits); an APRS frame's path no longer shows two stars after a relay.
-- **Log**: the **station's places** (read from Wavelog or typed by hand), a places bar and **filters** above the contacts (mode, satellite, year, country, repeats), a **Countries** view and a **Fun** page of figures.
-- **FT4 / FT8**: a logged contact gets its **name and town** from the callsign directory, as in phone; FT4 on RS-44 moves to **435.611 MHz**.
-- **APRS**: **challenges** on every pass, "**Who will be there?**", an **album** with a passport of countries, **telemetry as graphs**, **paths per satellite**, a contact assistant through the ISS. Nothing leaves without your click.
-- **Planning**: a **timeline** view, one line per satellite.
-- **Station**: the sound card is found by its name after a reboot; the IC-9700's power is read on the right band in satellite mode.
+- **New in 2026.12.2**: **Settings › Rig and rotator** redone, with the "Your station at a glance" diagram (green, amber, grey, red), "Which rig?" tiles and one place for the **rig's sound**, which follows the chosen rig.
+- **Memory per rig**: each rig's port, speed, sound card and Icom link come back when you change rig. A sound card used by another program is reported plainly, then taken back by itself.
+- **TS-2000**: AO-7 mode A on 10 m, uplink mode checked again, the rig's refusals reported plainly.
+- **FT4 / FT8 more visual**: icons, sequence strip, a map that frames itself, a "QSO in progress" window, Tx chips, light theme; a question before calling again a station already worked on the same pass.
+- **Log**: an FT4/FT8 pass can be sent to your site.
+- In 2026.12.1: **Sked** like the Planning, a **HamDRM** tab (receive only), a **CW skimmer** that holds its note better.
 
-Details are on the [release page](https://github.com/f4ioz/SatMe/releases/tag/satme-pc-2026.12.1).
+Details are on the [release page](https://github.com/f4ioz/SatMe/releases/tag/satme-pc-2026.12.2).
 
 ### In pictures
 
+<p>
+<img src="docs/images/pc-reglages-materiel.webp" width="49%" alt="Settings › Rig and rotator: the station diagram, the 'Which rig?' tiles, the rig and its sound">
+<img src="docs/images/pc-ft4-qso.webp" width="49%" alt="FT4/FT8 tab: the 'QSO in progress' window with the steps timeline and the Tx chips">
+</p>
+<p>
+<img src="docs/images/pc-ft4-deja-contacte.webp" width="49%" alt="The question 'already worked on this pass: call anyway?'">
+<img src="docs/images/pc-ft8-clair.webp" width="49%" alt="FT8/FT4 tab in the light theme">
+</p>
 <p>
 <img src="docs/images/pc-carnet-lieux.webp" width="49%" alt="Log: the bar of the station's places, the filters and the contact list">
 <img src="docs/images/pc-carnet-fun.webp" width="49%" alt="Log, Fun view: record day, longest run, favourite hour, most worked stations">
@@ -92,16 +100,12 @@ Details are on the [release page](https://github.com/f4ioz/SatMe/releases/tag/sa
 <img src="docs/images/pc-aprs-telemesure.webp" width="49%" alt="APRS: a station's telemetry as graphs and the adventure album">
 </p>
 <p>
-<img src="docs/images/pc-ft4-qso.webp" width="49%" alt="FT4/FT8 tab: a contact running, command bar at the bottom, LOS badges">
 <img src="docs/images/pc-cw-onglet.webp" width="49%" alt="CW tab: the decoder, the notes heard and the transmit memories">
-</p>
-<p>
 <img src="docs/images/pc-eme-lune.webp" width="49%" alt="EME tab: Moon tracking, its windows, the degradation and the echo's Doppler">
-<img src="docs/images/pc-planning-frise.webp" width="49%" alt="Planning tab: the timeline of passes, one line per satellite with elevation arcs">
 </p>
 <p>
+<img src="docs/images/pc-planning-frise.webp" width="49%" alt="Planning tab: the timeline of passes, one line per satellite with elevation arcs">
 <img src="docs/images/pc-journal-liste.webp" width="49%" alt="Journal: the list of recorded passes, with a chip per kind of content">
-<img src="docs/images/pc-journal-film-logo.webp" width="49%" alt="Journal › Options: logo over the film and subtitles">
 </p>
 
 Screenshots of the demonstration (`satme --demo`): made-up stations, callsigns and pictures, nothing transmitted.
