@@ -4,16 +4,15 @@
 
 SatMe-PC suit les satellites radioamateurs depuis votre ordinateur (Linux, Windows, Raspberry Pi) : passages, pointage, Doppler, carnet de trafic, décodage SSTV / SSDV / FT8 / APRS / télémesure / CW en réception, DATV QO-100. Il s'utilise dans le navigateur, sur ce PC ou sur votre réseau. Une application Android existe aussi : [Google Play](https://play.google.com/store/apps/details?id=fr.f4ioz.satcombo).
 
-## Dernière version : 2026.12.2
+## Dernière version : 2026.12.3
 
-- **Nouveau dans la 2026.12.2** : **Réglages › Poste et rotor** refaite, avec le schéma « Ta station en un coup d'œil » (vert, ambre, gris, rouge), des tuiles « Quel poste ? » et un seul endroit pour le **son du poste**, qui suit le poste choisi.
-- **Mémoire par poste** : le port, la vitesse, la carte son et la liaison Icom de chaque poste sont retrouvés quand on change de poste. Une carte son prise par un autre logiciel est dite en clair, puis reprise toute seule.
-- **TS-2000** : AO-7 en mode A sur 10 m, mode de la montée revérifié, refus du poste dits en clair.
-- **FT4 / FT8 plus visuel** : pictogrammes, bande de séquence, carte qui se cadre seule, fenêtre « QSO en cours », pastilles Tx, thème clair ; une question avant de rappeler une station déjà contactée sur le même passage.
-- **Journal** : un passage FT4/FT8 peut être envoyé vers votre site.
-- Dans la 2026.12.1 : le **Sked** comme le Planning, un onglet **HamDRM** (réception seule), un **skimmer CW** qui garde mieux sa note.
+- **Nouveau dans la 2026.12.3** : **VARA SAT** dans SatMe-PC, avec une page plein écran, des pièces jointes et la messagerie **Winlink** par QO-100. L'émission ne part que sur votre clic.
+- **Onglet QO-100** : décodage de tout le transpondeur avec le type de chaque signal, un skimmer CW sur le segment CW, le bouton **Caler FT8** et le texte de la phonie dans une fenêtre flottante.
+- **Réglage du son d'émission** : une grande fenêtre avec le niveau en barres, l'ALC, la puissance, le diagnostic « Pourquoi pas de modulation ? » et un test en émission qui corrige tout seul.
+- **FT4 / FT8** : une colonne du milieu plus légère, une fenêtre QSO centrée et déplaçable, une liste vidée quand on change de satellite, et un report qui suit le dernier signal reçu.
+- Dans la 2026.12.2 : **Réglages › Poste et rotor** refaite, une mémoire par poste, et FT4/FT8 plus visuel.
 
-Le détail est dans la [page de la version](https://github.com/f4ioz/SatMe/releases/tag/satme-pc-2026.12.2).
+Le détail est dans la [page de la version](https://github.com/f4ioz/SatMe/releases/tag/satme-pc-2026.12.3).
 
 ### En images
 
@@ -70,16 +69,15 @@ Olivier Gouyen, **F4IOZ** : [f4ioz.fr](https://f4ioz.fr) · [Issues](https://git
 
 SatMe-PC tracks amateur radio satellites from your computer (Linux, Windows, Raspberry Pi): passes, pointing, Doppler, logbook, and receive-only decoding of SSTV / SSDV / FT8 / APRS / telemetry / CW, plus QO-100 DATV. It runs in your browser, on this PC or across your network. An Android app exists too: [Google Play](https://play.google.com/store/apps/details?id=fr.f4ioz.satcombo).
 
-### Latest version: 2026.12.2
+### Latest version: 2026.12.3
 
-- **New in 2026.12.2**: **Settings › Rig and rotator** redone, with the "Your station at a glance" diagram (green, amber, grey, red), "Which rig?" tiles and one place for the **rig's sound**, which follows the chosen rig.
-- **Memory per rig**: each rig's port, speed, sound card and Icom link come back when you change rig. A sound card used by another program is reported plainly, then taken back by itself.
-- **TS-2000**: AO-7 mode A on 10 m, uplink mode checked again, the rig's refusals reported plainly.
-- **FT4 / FT8 more visual**: icons, sequence strip, a map that frames itself, a "QSO in progress" window, Tx chips, light theme; a question before calling again a station already worked on the same pass.
-- **Log**: an FT4/FT8 pass can be sent to your site.
-- In 2026.12.1: **Sked** like the Planning, a **HamDRM** tab (receive only), a **CW skimmer** that holds its note better.
+- **New in 2026.12.3**: **VARA SAT** inside SatMe-PC, with a full-screen page, attachments and **Winlink** mail over QO-100. It only transmits when you click.
+- **QO-100 tab**: whole-transponder decoding with each signal's type, a CW skimmer on the CW segment, the **Tune FT8** button, and voice text in a floating window.
+- **TX sound setup**: one large window with the level as bars, ALC, power, the "Why no modulation?" check, and a TX test that fixes things by itself.
+- **FT4 / FT8**: a lighter middle column, a centred and movable QSO window, a list that is emptied when you change satellite, and a report that follows the latest received signal.
+- In 2026.12.2: **Settings › Rig and rotator** redone, memory per rig, and more visual FT4/FT8.
 
-Details are on the [release page](https://github.com/f4ioz/SatMe/releases/tag/satme-pc-2026.12.2).
+Details are on the [release page](https://github.com/f4ioz/SatMe/releases/tag/satme-pc-2026.12.3).
 
 ### In pictures
 
