@@ -4,15 +4,15 @@
 
 SatMe-PC suit les satellites radioamateurs depuis votre ordinateur (Linux, Windows, Raspberry Pi) : passages, pointage, Doppler, carnet de trafic, décodage SSTV / SSDV / FT8 / APRS / télémesure / CW en réception, DATV QO-100. Il s'utilise dans le navigateur, sur ce PC ou sur votre réseau. Une application Android existe aussi : [Google Play](https://play.google.com/store/apps/details?id=fr.f4ioz.satcombo).
 
-## Dernière version : 2026.12.3
+## Dernière version : 2026.12.4
 
-- **Nouveau dans la 2026.12.3** : **VARA SAT** dans SatMe-PC, avec une page plein écran, des pièces jointes et la messagerie **Winlink** par QO-100. L'émission ne part que sur votre clic.
-- **Onglet QO-100** : décodage de tout le transpondeur avec le type de chaque signal, un skimmer CW sur le segment CW, le bouton **Caler FT8** et le texte de la phonie dans une fenêtre flottante.
-- **Réglage du son d'émission** : une grande fenêtre avec le niveau en barres, l'ALC, la puissance, le diagnostic « Pourquoi pas de modulation ? » et un test en émission qui corrige tout seul.
-- **FT4 / FT8** : une colonne du milieu plus légère, une fenêtre QSO centrée et déplaçable, une liste vidée quand on change de satellite, et un report qui suit le dernier signal reçu.
-- Dans la 2026.12.2 : **Réglages › Poste et rotor** refaite, une mémoire par poste, et FT4/FT8 plus visuel.
+- **Nouveau dans la 2026.12.4 : la CW en émission** : on entend son propre écho, on se cale sur le correspondant d'un clic, on reprend sa vitesse, son indicatif passe du décodage aux champs, et un bilan du passage résume les QSO.
+- **FT4 / FT8** : un bilan après chaque passage, et la reprise d'un QSO interrompu en un clic.
+- **Suivi** : la liste des passages se vide d'elle-même des satellites déjà couchés.
+- Et des améliorations pour l'EME, l'APRS et le carnet.
+- Dans la 2026.12.3 : **VARA SAT** et la messagerie **Winlink** par QO-100, l'onglet QO-100 et le réglage du son d'émission.
 
-Le détail est dans la [page de la version](https://github.com/f4ioz/SatMe/releases/tag/satme-pc-2026.12.3).
+Le détail est dans la [page de la version](https://github.com/f4ioz/SatMe/releases/tag/satme-pc-2026.12.4).
 
 ### En images
 
@@ -69,15 +69,15 @@ Olivier Gouyen, **F4IOZ** : [f4ioz.fr](https://f4ioz.fr) · [Issues](https://git
 
 SatMe-PC tracks amateur radio satellites from your computer (Linux, Windows, Raspberry Pi): passes, pointing, Doppler, logbook, and receive-only decoding of SSTV / SSDV / FT8 / APRS / telemetry / CW, plus QO-100 DATV. It runs in your browser, on this PC or across your network. An Android app exists too: [Google Play](https://play.google.com/store/apps/details?id=fr.f4ioz.satcombo).
 
-### Latest version: 2026.12.3
+### Latest version: 2026.12.4
 
-- **New in 2026.12.3**: **VARA SAT** inside SatMe-PC, with a full-screen page, attachments and **Winlink** mail over QO-100. It only transmits when you click.
-- **QO-100 tab**: whole-transponder decoding with each signal's type, a CW skimmer on the CW segment, the **Tune FT8** button, and voice text in a floating window.
-- **TX sound setup**: one large window with the level as bars, ALC, power, the "Why no modulation?" check, and a TX test that fixes things by itself.
-- **FT4 / FT8**: a lighter middle column, a centred and movable QSO window, a list that is emptied when you change satellite, and a report that follows the latest received signal.
-- In 2026.12.2: **Settings › Rig and rotator** redone, memory per rig, and more visual FT4/FT8.
+- **New in 2026.12.4: CW transmit**: hear your own echo, tune onto the other station in one click, match their speed, send a decoded callsign to the fields, and get a pass summary of your QSOs.
+- **FT4 / FT8**: a summary after each pass, and one click to resume an interrupted QSO.
+- **Tracking**: the pass list drops satellites that have already set by itself.
+- Plus improvements for EME, APRS and the logbook.
+- In 2026.12.3: **VARA SAT** and **Winlink** mail over QO-100, the QO-100 tab, and TX sound setup.
 
-Details are on the [release page](https://github.com/f4ioz/SatMe/releases/tag/satme-pc-2026.12.3).
+Details are on the [release page](https://github.com/f4ioz/SatMe/releases/tag/satme-pc-2026.12.4).
 
 ### In pictures
 
