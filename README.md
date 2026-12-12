@@ -4,16 +4,19 @@
 
 SatMe-PC suit les satellites radioamateurs depuis votre ordinateur (Linux, Windows, Raspberry Pi) : passages, pointage, Doppler, carnet de trafic, décodage SSTV / SSDV / FT8 / APRS / télémesure / CW en réception, DATV QO-100. Il s'utilise dans le navigateur, sur ce PC ou sur votre réseau. Une application Android existe aussi : [Google Play](https://play.google.com/store/apps/details?id=fr.f4ioz.satcombo).
 
-## Dernière version : 2026.12.5
+## Dernière version : 2026.12.6
 
-- **Nouveau dans la 2026.12.5 : une interface plus simple** : le menu de gauche est rangé en groupes, les Réglages ont une recherche et des sous-onglets, le son du poste se pilote à un seul endroit et une tuile « À l'écoute » lance les décodeurs.
-- **Suivi** : une liste de passages bien plus courte (6, 12 ou 24 h), le satellite au soleil ou en éclipse, et une fiche « prêt pour le passage ».
+- **Nouveau dans la 2026.12.6 : Windows, le son d'émission part vers le poste** : SatMe-PC trouve tout seul la sortie de la carte du poste (plus de « Line unsupported »).
+- **Suivi** : clique sur un passage à venir pour voir son tracé polaire et ses informations.
+- **Poste** : un cadran pour régler la fréquence à la main, et sur l'IC-9700 le mode satellite et l'échange MAIN ⇄ SUB.
+- **Dans la 2026.12.5 : une interface plus simple** : le menu de gauche est rangé en groupes, les Réglages ont une recherche et des sous-onglets, le son du poste se pilote à un seul endroit et une tuile « À l'écoute » lance les décodeurs.
+- Aussi dans la 2026.12.5 : une liste de passages bien plus courte (6, 12 ou 24 h), le satellite au soleil ou en éclipse, et une fiche « prêt pour le passage ».
 - **SSTV** : la SSTV de QO-100 d'un geste, et l'identifiant de fin d'image (FSK ID) affiché sous l'image.
 - **SDR** : les satellites levés étiquetés sur la chute d'eau, et un bilan de réception après chaque passage.
 - **Carnet** : saisie plus rapide au clavier et export Cabrillo.
 - Dans la 2026.12.4 : **la CW en émission**, le bilan FT4 / FT8 après chaque passage et la reprise d'un QSO interrompu.
 
-Le détail est dans la [page de la version](https://github.com/f4ioz/SatMe/releases/tag/satme-pc-2026.12.5).
+Le détail est dans la [page de la version](https://github.com/f4ioz/SatMe/releases/tag/satme-pc-2026.12.6).
 
 ### En images
 
@@ -70,16 +73,19 @@ Olivier Gouyen, **F4IOZ** : [f4ioz.fr](https://f4ioz.fr) · [Issues](https://git
 
 SatMe-PC tracks amateur radio satellites from your computer (Linux, Windows, Raspberry Pi): passes, pointing, Doppler, logbook, and receive-only decoding of SSTV / SSDV / FT8 / APRS / telemetry / CW, plus QO-100 DATV. It runs in your browser, on this PC or across your network. An Android app exists too: [Google Play](https://play.google.com/store/apps/details?id=fr.f4ioz.satcombo).
 
-### Latest version: 2026.12.5
+### Latest version: 2026.12.6
 
-- **New in 2026.12.5: a simpler interface**: the left menu is grouped, Settings have a search box and sub-tabs, the rig sound is driven from one place, and a "Listening" tile starts the decoders.
-- **Tracking**: a much shorter pass list (6, 12 or 24 h), sunlit or eclipsed satellite, and a "ready for the pass" checklist.
+- **New in 2026.12.6: Windows, the transmit sound reaches the rig**: SatMe-PC finds the output of the rig's sound card by itself (no more "Line unsupported").
+- **Tracking**: click an upcoming pass to see its polar plot and details.
+- **Rig**: a dial to tune the frequency by hand, and on the IC-9700 satellite mode and the MAIN ⇄ SUB exchange.
+- **In 2026.12.5: a simpler interface**: the left menu is grouped, Settings have a search box and sub-tabs, the rig sound is driven from one place, and a "Listening" tile starts the decoders.
+- Also in 2026.12.5: a much shorter pass list (6, 12 or 24 h), sunlit or eclipsed satellite, and a "ready for the pass" checklist.
 - **SSTV**: QO-100 SSTV in one click, and the end-of-image identifier (FSK ID) shown under the picture.
 - **SDR**: satellites above the horizon labelled on the waterfall, and a reception summary after each pass.
 - **Logbook**: faster keyboard entry and Cabrillo export.
 - In 2026.12.4: **CW transmit**, the FT4 / FT8 summary after each pass, and one click to resume an interrupted QSO.
 
-Details are on the [release page](https://github.com/f4ioz/SatMe/releases/tag/satme-pc-2026.12.5).
+Details are on the [release page](https://github.com/f4ioz/SatMe/releases/tag/satme-pc-2026.12.6).
 
 ### In pictures
 
