@@ -4,9 +4,17 @@
 
 SatMe-PC suit les satellites radioamateurs depuis votre ordinateur (Linux, Windows, Raspberry Pi) : passages, pointage, Doppler, carnet de trafic, décodage SSTV / SSDV / FT8 / APRS / télémesure / CW en réception, DATV QO-100. Il s'utilise dans le navigateur, sur ce PC ou sur votre réseau. Une application Android existe aussi : [Google Play](https://play.google.com/store/apps/details?id=fr.f4ioz.satcombo).
 
-## Dernière version : 2026.12.7
+## Dernière version : 2026.12.8
 
-- **Nouveau dans la 2026.12.7 : le FT4/FT8 décode au plus près du satellite** : quand le Doppler change vite, au milieu du passage, le poste est recalé plus finement et les sauts de fréquence sont retirés du son du décodeur. Mesuré sur un passage de RS-44 : 32 créneaux décodés sur 32 au plus fort du Doppler, contre 0 sur 28 avant.
+- **Nouveau dans la 2026.12.8 : un mode « Direct (sans satellite) »** : pour trafiquer en terrestre avec le poste, en dépannage, sans suivre un satellite : CW avec son décodeur et le skimmer, FT4/FT8, et une trame APRS au clic.
+- **Le poste suit le module** : lancer l'écoute FT4 met le poste sur la fréquence FT4 du satellite (RS-44 par exemple), en USB-D / LSB-D ; l'arrêter revient au transpondeur en USB / LSB. Pareil pour la CW. Une petite fenêtre de 2 s (durée réglable) dit ce qui a été fait.
+- **Un seul module à la fois sur le poste** : démarrer la CW arrête l'écoute FT4/FT8, et inversement.
+- **FT4** : les CQ s'affichent plus tôt, une station en plein contact n'est plus appelée, et en option SatMe-PC appelle tout seul le CQ d'un nouveau pays ou d'un nouveau locator. Plus de faux « m'appelle » après un passage.
+- **CW** : plus de boîte de confirmation avant d'émettre, passage en émission presque immédiat, et la note du PC part quand le poste émet.
+- **Suivi** : les passages du satellite choisi sur les 3 prochains jours.
+- **Réglages** : le choix du poste, sa liaison CAT et son son sont réunis dans un seul bloc.
+- **Bande LED Yeelight** en lumière d'ambiance de la station (désactivée d'origine).
+- **Dans la 2026.12.7 : le FT4/FT8 décode au plus près du satellite** : quand le Doppler change vite, au milieu du passage, le poste est recalé plus finement et les sauts de fréquence sont retirés du son du décodeur. Mesuré sur un passage de RS-44 : 32 créneaux décodés sur 32 au plus fort du Doppler, contre 0 sur 28 avant.
 - **Avant d'émettre vers un satellite**, SatMe-PC vérifie que le poste est bien sur la montée, et refuse en disant pourquoi s'il est ailleurs.
 - **Dans la 2026.12.6 : Windows, le son d'émission part vers le poste** : SatMe-PC trouve tout seul la sortie de la carte du poste (plus de « Line unsupported »).
 - **Suivi** : clique sur un passage à venir pour voir son tracé polaire et ses informations.
@@ -18,12 +26,20 @@ SatMe-PC suit les satellites radioamateurs depuis votre ordinateur (Linux, Windo
 - **Carnet** : saisie plus rapide au clavier et export Cabrillo.
 - Dans la 2026.12.4 : **la CW en émission**, le bilan FT4 / FT8 après chaque passage et la reprise d'un QSO interrompu.
 
-Le détail est dans la [page de la version](https://github.com/f4ioz/SatMe/releases/tag/satme-pc-2026.12.7).
+Le détail est dans la [page de la version](https://github.com/f4ioz/SatMe/releases/tag/satme-pc-2026.12.8).
 
 ### En images
 
 <p>
-<img src="docs/images/pc-reglages-materiel.webp" width="49%" alt="Réglages › Poste et rotor : le schéma de la station, les tuiles « Quel poste ? », le poste et son son">
+<img src="docs/images/pc-direct-cw.webp" width="49%" alt="Onglet CW en mode « Direct (sans satellite) » : le bandeau du mode direct avec la fréquence du poste et les raccourcis">
+<img src="docs/images/pc-ft4-frequence-auto.webp" width="49%" alt="FT4 sur RS-44 : la petite fenêtre qui annonce la fréquence FT4 du satellite et le passage en USB-D / LSB-D">
+</p>
+<p>
+<img src="docs/images/pc-suivi-3-jours.webp" width="49%" alt="Suivi : les passages du satellite choisi sur les 3 prochains jours, rangés par jour">
+<img src="docs/images/pc-led-yeelight.webp" width="49%" alt="Réglages › Interfaces : la bande LED Yeelight et ses effets">
+</p>
+<p>
+<img src="docs/images/pc-reglages-poste-cat-son.webp" width="49%" alt="Réglages › Poste et rotor : le choix du poste, sa liaison CAT et son son dans un seul bloc">
 <img src="docs/images/pc-ft4-qso.webp" width="49%" alt="Onglet FT4/FT8 : la fenêtre « QSO en cours » avec la frise des étapes et les pastilles Tx">
 </p>
 <p>
@@ -75,9 +91,17 @@ Olivier Gouyen, **F4IOZ** : [f4ioz.fr](https://f4ioz.fr) · [Issues](https://git
 
 SatMe-PC tracks amateur radio satellites from your computer (Linux, Windows, Raspberry Pi): passes, pointing, Doppler, logbook, and receive-only decoding of SSTV / SSDV / FT8 / APRS / telemetry / CW, plus QO-100 DATV. It runs in your browser, on this PC or across your network. An Android app exists too: [Google Play](https://play.google.com/store/apps/details?id=fr.f4ioz.satcombo).
 
-### Latest version: 2026.12.7
+### Latest version: 2026.12.8
 
-- **New in 2026.12.7: FT4/FT8 decodes at the closest point of a pass**: when the Doppler changes fast, mid-pass, the rig is retuned more finely and the frequency steps are taken out of the decoder's sound. Measured on an RS-44 pass: 32 slots decoded out of 32 at the fastest Doppler, against 0 out of 28 before.
+- **New in 2026.12.8: a "Direct (no satellite)" mode**: work terrestrial stations with the rig, as a fallback, without following a satellite: CW with its decoder and the skimmer, FT4/FT8, and one APRS frame per click.
+- **The rig follows the module**: starting FT4 listening puts the rig on the satellite's FT4 frequency (RS-44 for instance), in USB-D / LSB-D; stopping it goes back to the transponder in USB / LSB. The same for CW. A small 2 s window (adjustable) says what was done.
+- **One module at a time on the rig**: starting CW stops FT4/FT8 listening, and the other way round.
+- **FT4**: CQs show up sooner, a station in the middle of a contact is no longer called, and as an option SatMe-PC calls the CQ of a new country or a new locator by itself. No more false "calling me" after a pass.
+- **CW**: no confirmation box before sending, the rig keys almost at once, and the PC's side tone starts when the rig transmits.
+- **Tracking**: the chosen satellite's passes for the next 3 days.
+- **Settings**: the rig choice, its CAT link and its sound are now one block.
+- **Yeelight LED strip** as the station's mood light (off by default).
+- **In 2026.12.7: FT4/FT8 decodes at the closest point of a pass**: when the Doppler changes fast, mid-pass, the rig is retuned more finely and the frequency steps are taken out of the decoder's sound. Measured on an RS-44 pass: 32 slots decoded out of 32 at the fastest Doppler, against 0 out of 28 before.
 - **Before transmitting to a satellite**, SatMe-PC checks that the rig really is on the uplink, and refuses with the reason when it is elsewhere.
 - **In 2026.12.6: Windows, the transmit sound reaches the rig**: SatMe-PC finds the output of the rig's sound card by itself (no more "Line unsupported").
 - **Tracking**: click an upcoming pass to see its polar plot and details.
@@ -89,12 +113,20 @@ SatMe-PC tracks amateur radio satellites from your computer (Linux, Windows, Ras
 - **Logbook**: faster keyboard entry and Cabrillo export.
 - In 2026.12.4: **CW transmit**, the FT4 / FT8 summary after each pass, and one click to resume an interrupted QSO.
 
-Details are on the [release page](https://github.com/f4ioz/SatMe/releases/tag/satme-pc-2026.12.7).
+Details are on the [release page](https://github.com/f4ioz/SatMe/releases/tag/satme-pc-2026.12.8).
 
 ### In pictures
 
 <p>
-<img src="docs/images/pc-reglages-materiel.webp" width="49%" alt="Settings › Rig and rotator: the station diagram, the 'Which rig?' tiles, the rig and its sound">
+<img src="docs/images/pc-direct-cw.webp" width="49%" alt="CW tab in 'Direct (no satellite)' mode: the direct-mode banner with the rig's frequency and the shortcuts">
+<img src="docs/images/pc-ft4-frequence-auto.webp" width="49%" alt="FT4 on RS-44: the small window announcing the satellite's FT4 frequency and the switch to USB-D / LSB-D">
+</p>
+<p>
+<img src="docs/images/pc-suivi-3-jours.webp" width="49%" alt="Tracking: the chosen satellite's passes for the next 3 days, grouped by day">
+<img src="docs/images/pc-led-yeelight.webp" width="49%" alt="Settings › Interfaces: the Yeelight LED strip and its effects">
+</p>
+<p>
+<img src="docs/images/pc-reglages-poste-cat-son.webp" width="49%" alt="Settings › Rig and rotator: the rig choice, its CAT link and its sound in one block">
 <img src="docs/images/pc-ft4-qso.webp" width="49%" alt="FT4/FT8 tab: the 'QSO in progress' window with the steps timeline and the Tx chips">
 </p>
 <p>
