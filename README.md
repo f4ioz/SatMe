@@ -79,9 +79,15 @@ Pour essayer sans matériel : `satme --demo`. Le guide complet est dans le progr
 
 ## Licence et avertissement
 
-SatMe est un logiciel libre, **GNU GPL version 2 ou ultérieure**. Le développement a lieu dans un dépôt privé ; chaque version publiée ici est accompagnée de son **code source complet** (`satme-pc-<version>-source.tar.gz`). Les composants tiers sont listés dans `THIRD-PARTY.md`, joint à chaque source. Aucune garantie.
+SatMe est un logiciel libre, **GNU GPL version 2 ou ultérieure**. Le code source de chaque version publiée est dans ce dépôt, et joint à la version (`satme-pc-<version>-source.tar.gz`). Les composants tiers sont listés dans `THIRD-PARTY.md`, joint à chaque source. Aucune garantie.
 
 SatMe peut piloter un émetteur : l'opérateur reste seul responsable de ses émissions et du respect de sa licence et de la réglementation radioamateur. Aucune émission ne part sans un geste de sa part.
+
+## Signature du code et vie privée
+
+Signature gratuite du code fournie par [SignPath.io](https://about.signpath.io), certificat de la [SignPath Foundation](https://signpath.org) (en cours de mise en place : les versions actuelles ne sont pas encore signées). Détail en anglais : [Code signing policy](#code-signing-policy).
+
+SatMe-PC ne collecte aucune donnée personnelle et n'en envoie aucune à l'auteur. Voir [Privacy](#privacy).
 
 ## Contact
 
@@ -168,9 +174,22 @@ To try it without any hardware: `satme --demo`. The full guide is inside the pro
 
 ### Licence and disclaimer
 
-SatMe is free software, **GNU GPL version 2 or later**. Development takes place in a private repository; every version published here comes with its **complete corresponding source code** (`satme-pc-<version>-source.tar.gz`). Third-party components are listed in `THIRD-PARTY.md`, included in each source archive. No warranty.
+SatMe is free software, **GNU GPL version 2 or later**. The source code of every published version is in this repository, and attached to the release (`satme-pc-<version>-source.tar.gz`). Third-party components are listed in `THIRD-PARTY.md`, included in each source archive. No warranty.
 
 SatMe can drive a transmitter: the operator alone is responsible for what is transmitted and for complying with their licence and amateur radio regulations. Nothing is ever transmitted without the operator's own action.
+
+### Code signing policy
+
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org). Signing is being set up: current releases are not signed yet.
+
+- Committers and reviewers: [Olivier Gouyen (F4IOZ)](https://github.com/f4ioz)
+- Approvers: [Olivier Gouyen (F4IOZ)](https://github.com/f4ioz)
+
+Every signed file is built automatically by GitHub Actions from the source code in this repository, and each release is approved by hand before it is signed.
+
+### Privacy
+
+SatMe-PC collects no personal data and sends none to its author. It contacts outside services only to fetch public data (satellite orbits, satellite status and activities) and, when the user turns them on and enters their own account, services such as QRZ.com or LoTW, and the optional station page on the user's own site. Nothing else is sent to other networked systems unless the user asks for it.
 
 ### Contact
 
