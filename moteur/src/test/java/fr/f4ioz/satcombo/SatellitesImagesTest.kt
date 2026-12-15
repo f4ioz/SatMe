@@ -37,4 +37,24 @@ class SatellitesImagesTest {
         assertEquals("Geoscan-2", SatellitesImages.renomme(iss).name)
         assertEquals("GEOSCAN 2 (RS92S2)", SatellitesImages.renomme(iss.copy(name = "GEOSCAN 2 (RS92S2)")).name)
     }
+
+    @Test fun luca_1_se_cherche_sous_rs_90() {
+        assertEquals("SSTV", SatellitesImages.de(67287)?.images)
+        val e = fr.f4ioz.satcombo.data.TleEntry("LUCA", "1 67287U", "2 67287", 67287)
+        assertEquals("RS-90 (Luča-1)", SatellitesImages.renomme(e).name)
+        // The others keep the name they came with.
+        assertEquals("ISS (ZARYA)", SatellitesImages.renomme(fr.f4ioz.satcombo.data.TleEntry("ISS (ZARYA)", "1", "2", 25544)).name)
+    }
+
+    @Test fun les_groupes_du_serveur_deviennent_des_sources_a_cocher() {
+        val index = """{"groupes":[{"id":"amsat","nom":"Bulletin AMSAT","nombre":91},{"id":"amateur","nom":"CelesTrak Amateur","nombre":99},
+            {"id":"osc","nom":"Osc","nombre":58},{"id":"supgp_iss","nom":"CelesTrak SupGP ISS","nombre":60},{"id":"../x","nom":"x","nombre":1}],"serveur":"s"}"""
+        val l = fr.f4ioz.satcombo.data.Sources.groupesDuServeur(index)
+        assertEquals(listOf("osc", "supgp_iss"), l.map { it.id })
+        assertTrue(fr.f4ioz.satcombo.data.Sources.surServeurSeul(l[0]))
+        // Asked from the server only: no empty address of its own.
+        assertEquals(listOf("https://gp.f4ioz.fr/gp/osc.json"), fr.f4ioz.satcombo.data.ServeurGp.adresses("https://gp.f4ioz.fr", l[0]))
+        assertTrue(fr.f4ioz.satcombo.data.ServeurGp.adresses("", l[0]).isEmpty())
+        assertTrue(fr.f4ioz.satcombo.data.Sources.groupesDuServeur("pas du json").isEmpty())
+    }
 }

@@ -60,6 +60,7 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -69,7 +70,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-enum class Screen { PASSES, SETTINGS, LOCATOR, SKED, TIMELINE, PHOTO, ACTIVATION, SSTV, SDR, APT, METEOR, AGENDA, SONDE, ROTOR, QO100, NOMMAGE, GLOBE, FT8, APRS, DATV, ACTIVITES, GENESIS }
+enum class Screen { PASSES, SETTINGS, LOCATOR, SKED, TIMELINE, PHOTO, ACTIVATION, SSTV, SDR, APT, METEOR, AGENDA, SONDE, ROTOR, QO100, NOMMAGE, GLOBE, FT8, APRS, DATV, ACTIVITES, GENESIS, PLANNING }
 
 /**
  * Fine-tuning settings, kept out of [UiState] because of the 255-register
@@ -1391,6 +1392,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         fr.f4ioz.satcombo.sstv.SstvHub.cibleCat = cibleAfcCat
+        // A FT8/FT4 contact the core logged by itself: the log on screen is reloaded.
+        viewModelScope.launch {
+            fr.f4ioz.satcombo.ft8.Ft8Simulation.carnetModifie.drop(1).collect { _ui.update { it.copy(log = logStore.load()) } }
+        }
         // The mast's state, as the station keeps it, onto the screens.
         viewModelScope.launch {
             stationRotor.etat.collect { e -> _ui.update { it.copy(rotor = it.rotor.copy(mat = e)) } }
@@ -4740,6 +4745,51 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun openAgenda() { va(Screen.AGENDA); _ui.value = _ui.value.copy(screen = Screen.AGENDA) }
     fun closeAgenda() { _ui.value = retour() }
 
+    /** Planning: the passes of a window as a sheet to take along and share (PDF, WhatsApp, X). */
+    fun openPlanning() { va(Screen.PLANNING); _ui.value = _ui.value.copy(screen = Screen.PLANNING) }
+    fun closePlanning() { _ui.value = retour() }
+
+    /** The transmitters of [catnums] already known, by catalogue number (what the planning lists and the sheet's Doppler uses). */
+    private suspend fun emetteursPlanning(catnums: Set<Int>): Map<Int, List<fr.f4ioz.satcombo.data.Transmitter>> =
+        catnums.associateWith { runCatching { txRepo.forSatellite(it) }.getOrDefault(emptyList()) }
+
+    /**
+     * The planning sheet's data over [deMs]..[aMs] (cut at the longest window, the engine's own
+     * [fr.f4ioz.satcombo.domain.PlanningDemo] and [fr.f4ioz.satcombo.domain.FichePlanning], as on the PC).
+     * Null when the station's place is unknown. Pure calculation: nothing sent, nothing keyed.
+     */
+    suspend fun fichePlanning(catnums: Set<Int>, deMs: Long, aMs: Long, minEl: Double, zone: java.time.ZoneId,
+                              lieu: fr.f4ioz.satcombo.domain.LieuPlanning? = null): fr.f4ioz.satcombo.domain.FichePlanning.Donnees? =
+        kotlinx.coroutines.withContext(Dispatchers.Default) {
+            val u = _ui.value
+            val obs = lieu?.observer ?: u.observer ?: return@withContext null
+            val qthLoc = u.observer?.let { fr.f4ioz.satcombo.location.Maidenhead.fromLatLon(it.latDeg, it.lonDeg) }.orEmpty()
+            val habituel = u.observer?.let { q -> lieu == null || fr.f4ioz.satcombo.domain.LieuxPlanning.estHabituel(lieu, q, qthLoc) } ?: true
+            val fin = fr.f4ioz.satcombo.domain.PlanningDemo.finEffective(deMs, aMs)
+            val tles = u.satellites.filter { it.catalogNumber in catnums }
+            // The horizon mask belongs to the usual station.
+            val l = fr.f4ioz.satcombo.domain.PlanningDemo.calcule(predictor, obs, tles, deMs, fin, minEl, emetteursPlanning(catnums), if (habituel) settings.masqueHorizon else null)
+            fr.f4ioz.satcombo.domain.FichePlanning.construit(predictor, obs, tles, l, deMs, fin, minEl, zone, System.currentTimeMillis(),
+                settings.callsign, lieu?.locator ?: fr.f4ioz.satcombo.location.Maidenhead.fromLatLon(obs.latDeg, obs.lonDeg), tronque = aMs > fin,
+                lieuNom = lieu?.nom.orEmpty(), lieuAutre = !habituel)
+        }
+
+    /** The named places kept on the phone for the planning (a trip, a holiday); the settings' place is never touched. */
+    fun carnetLieuxPlanning(): fr.f4ioz.satcombo.domain.LieuxPlanning.Carnet =
+        fr.f4ioz.satcombo.domain.LieuxPlanning.Carnet.charge(fr.f4ioz.satcombo.data.stockage(getApplication(), "satcombo_planning"))
+    fun enregistreCarnetLieuxPlanning(c: fr.f4ioz.satcombo.domain.LieuxPlanning.Carnet) =
+        fr.f4ioz.satcombo.domain.LieuxPlanning.enregistre(fr.f4ioz.satcombo.data.stockage(getApplication(), "satcombo_planning"), c)
+
+    /** The time zone chosen for the planning's local hours ("" = automatic, the phone's). Kept beside the saved places; nothing else changes. */
+    fun fuseauPlanning(): String = fr.f4ioz.satcombo.domain.FuseauPlanning.charge(fr.f4ioz.satcombo.data.stockage(getApplication(), "satcombo_planning"))
+    fun enregistreFuseauPlanning(id: String) =
+        fr.f4ioz.satcombo.domain.FuseauPlanning.enregistre(fr.f4ioz.satcombo.data.stockage(getApplication(), "satcombo_planning"), id)
+
+    /** The phone's position now (the existing location provider), or null when there is no fix or no permission. Only read: the settings' place stays. */
+    suspend fun positionTelephonePlanning(): Observer? = runCatching {
+        locationProvider.current().takeIf { it !== locationProvider.defaultObserver && SuiviPosition.vraisemblable(it.latDeg, it.lonDeg) }
+    }.getOrNull()
+
     /** « Activités à venir »: what the online sources announce (SSTV, ARISS contacts, SSDV, METEOR). */
     fun openActivites() { va(Screen.ACTIVITES); _ui.value = _ui.value.copy(screen = Screen.ACTIVITES) }
     fun closeActivites() { _ui.value = retour() }
@@ -4867,46 +4917,68 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * Sends one frame through the IC-9700: checks, key, audio on the rig's USB
-     * sound card, unkey. Everything that can go wrong is said on the page.
+     * The rig that transmits APRS by audio + CAT PTT: the IC-9700 alone, or the FT-817 transmitting in a pair
+     * (the FT-817's PTT is keyed by CAT, its audio goes through the USB sound card). Null: none usable now.
      */
-    fun aprsEmet(trame: fr.f4ioz.satcombo.aprs.Trame) {
+    private fun posteAprsChoisi(): fr.f4ioz.satcombo.aprs.PosteAprs? {
+        val u = _ui.value
+        if (u.rigModel == "IC9700" && !isPairRig) return posteAprs
+        if (fr.f4ioz.satcombo.cat.Postes.tx(u.rigModel) == fr.f4ioz.satcombo.cat.Postes.FT817)
+            (ft817.tx as? fr.f4ioz.satcombo.cat.Ft817Cat)?.takeIf { it.isOpen }?.let { return fr.f4ioz.satcombo.aprs.PosteAprsFt817(it) }
+        return null
+    }
+
+    /** The audio transmission under way, so that STOP can cut it (its unkeying runs whatever happens). */
+    @Volatile private var aprsTravailEmission: kotlinx.coroutines.Job? = null
+
+    /** STOP on the APRS page, from anyone, always: disarms and cuts what is being sent (the rig is unkeyed and checked). */
+    fun aprsStop() { aprs.garde.stop() }
+
+    /**
+     * Sends one frame by audio + PTT (IC-9700 or FT-817): the arming first, then the checks, key, audio on the
+     * rig's USB sound card, unkey. Everything that can go wrong is said on the page and journaled.
+     * [origine]: "" for a button, "balise" for the automatic ISS beacon.
+     */
+    fun aprsEmet(trame: fr.f4ioz.satcombo.aprs.Trame, origine: String = "") {
         if (aprsEnEmission) return
-        viewModelScope.launch {
+        val travail = viewModelScope.launch {
             val app = getApplication<android.app.Application>()
-            val u = _ui.value
-            if (!u.catConnected) { aprs.envoi.value = t("aprs_tx_cat"); return@launch }
-            if (u.rigModel != "IC9700" || isPairRig) { aprs.envoi.value = t("aprs_tx_ic9700"); return@launch }
-            val carte = fr.f4ioz.satcombo.aprs.SortieAudio.carteDuPoste(app)
-                ?: run { aprs.envoi.value = t("aprs_tx_carte_son"); return@launch }
-            aprsEnEmission = true
-            try {
-                val hz = posteAprs.frequence()
-                val raison = fr.f4ioz.satcombo.aprs.AprsEmission.refus(
-                    trame.source.indicatif, System.currentTimeMillis(), aprs.derniereMs,
-                    hz, posteAprs.mode(), posteAprs.modeSatellite(), posteAprs.enEmission())
-                if (raison != null) {
-                    aprs.envoi.value = if (raison == "frequence") tf("aprs_tx_refus_frequence",
-                        "%.4f".format(java.util.Locale.US, (hz ?: 0L) / 1e6)) else t("aprs_tx_refus_$raison")
-                    return@launch
+            val r = aprs.garde.emet("AUDIO", origine, trame.tnc2()) {
+                fun non(texte: String) = fr.f4ioz.satcombo.aprs.GardeAprs.Resultat(false, texte)
+                val u = _ui.value
+                if (!u.catConnected) return@emet non(t("aprs_tx_cat"))
+                val poste = posteAprsChoisi() ?: return@emet non(t("aprs_tx_ic9700"))
+                val carte = fr.f4ioz.satcombo.aprs.SortieAudio.carteDuPoste(app) ?: return@emet non(t("aprs_tx_carte_son"))
+                aprsEnEmission = true
+                try {
+                    val hz = poste.frequence()
+                    val raison = fr.f4ioz.satcombo.aprs.AprsEmission.refus(
+                        trame.source.indicatif, System.currentTimeMillis(), aprs.derniereMs,
+                        hz, poste.mode(), poste.modeSatellite(), poste.enEmission())
+                    if (raison != null) {
+                        return@emet non(if (raison == "frequence") tf("aprs_tx_refus_frequence",
+                            "%.4f".format(java.util.Locale.US, (hz ?: 0L) / 1e6)) else t("aprs_tx_refus_$raison"))
+                    }
+                    val pcm = withContext(Dispatchers.Default) { aprs.audio(trame) } ?: return@emet non(t("aprs_tx_controle"))
+                    aprs.envoi.value = t("aprs_tx_en_cours")
+                    val duree = pcm.size * 1000L / fr.f4ioz.satcombo.aprs.SortieAudio.FREQUENCE
+                    val r = fr.f4ioz.satcombo.aprs.AprsEmission.emet(poste, duree) {
+                        fr.f4ioz.satcombo.aprs.SortieAudio.joue(pcm, carte)
+                    }
+                    if (r == null) {
+                        aprs.derniereMs = System.currentTimeMillis()
+                        fr.f4ioz.satcombo.aprs.AprsHub.ajouteEmis(app, trame)
+                        fr.f4ioz.satcombo.aprs.GardeAprs.Resultat(true, tf("aprs_tx_ok", "%.4f".format(java.util.Locale.US, (hz ?: 0L) / 1e6)))
+                    } else non(t("aprs_tx_echec_$r"))
+                } finally {
+                    aprsEnEmission = false
+                    derniereEmissionMs = System.currentTimeMillis()
                 }
-                val pcm = withContext(Dispatchers.Default) { aprs.audio(trame) }
-                    ?: run { aprs.envoi.value = t("aprs_tx_controle"); return@launch }
-                aprs.envoi.value = t("aprs_tx_en_cours")
-                val duree = pcm.size * 1000L / fr.f4ioz.satcombo.aprs.SortieAudio.FREQUENCE
-                val r = fr.f4ioz.satcombo.aprs.AprsEmission.emet(posteAprs, duree) {
-                    fr.f4ioz.satcombo.aprs.SortieAudio.joue(pcm, carte)
-                }
-                if (r == null) {
-                    aprs.derniereMs = System.currentTimeMillis()
-                    fr.f4ioz.satcombo.aprs.AprsHub.ajouteEmis(app, trame)
-                    aprs.envoi.value = tf("aprs_tx_ok", "%.4f".format(java.util.Locale.US, (hz ?: 0L) / 1e6))
-                } else aprs.envoi.value = t("aprs_tx_echec_$r")
-            } finally {
-                aprsEnEmission = false
-                derniereEmissionMs = System.currentTimeMillis()
             }
+            aprs.envoi.value = r.texte
         }
+        aprsTravailEmission = travail
+        aprs.garde.surStop = { aprsTravailEmission?.cancel() }
     }
 
     /** The phone is listening for APRS (button on the APRS page), until the recording stops. */
@@ -5567,11 +5639,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun setAprsFetes(v: Boolean) { settings.aprsFetes = v }
 
     /** The radio chosen on the APRS page sends [trame] (FT3D: it transmits from its own menu). */
-    fun aprsEmetSelonMode(trame: fr.f4ioz.satcombo.aprs.Trame, frequenceConfirmee: Boolean) {
+    fun aprsEmetSelonMode(trame: fr.f4ioz.satcombo.aprs.Trame, frequenceConfirmee: Boolean, origine: String = "") {
         when (settings.aprsMode) {
-            "KISS" -> aprs.emetKiss(trame, frequenceConfirmee)
+            "KISS" -> aprs.emetKiss(trame, frequenceConfirmee, origine)
             "FT3D" -> aprs.envoi.value = t("aprs_ft3d_tx")
-            else -> aprsEmet(trame)
+            else -> aprsEmet(trame, origine)
         }
     }
 
@@ -5615,6 +5687,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      */
     private fun aprsBaliseTic() {
         if (!settings.aprsBaliseIss) return
+        // Armed only (STOP, a new start, a changed callsign all disarm): checked quietly, a disarmed beacon is not an event to journal.
+        if (aprs.garde.armement.refus() != null) return
         val sat = iss() ?: return
         val obs = _ui.value.observer ?: return
         val now = System.currentTimeMillis()
@@ -5628,7 +5702,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             "KISS" -> fr.f4ioz.satcombo.aprs.TncKiss.etat.value.let { k ->
                 k.connecte && k.frequenceHz != null && k.frequenceHz in fr.f4ioz.satcombo.aprs.AprsEmission.FENETRES[0]
             }
-            "AUDIO" -> _ui.value.catConnected && _ui.value.rigModel == "IC9700" && !aprsEnEmission
+            "AUDIO" -> _ui.value.catConnected && posteAprsChoisi() != null && !aprsEnEmission
             else -> false
         }
         if (!prete) return
@@ -5637,7 +5711,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val info = fr.f4ioz.satcombo.aprs.AprsEmission.position(la, lo, "/-",
             "SatMe " + Maidenhead.fromLatLon(obs.latDeg, obs.lonDeg).take(4))
         val trame = fr.f4ioz.satcombo.aprs.AprsEmission.trame(source, listOf("ARISS"), info)
-        aprsEmetSelonMode(trame, frequenceConfirmee = true)
+        aprsEmetSelonMode(trame, frequenceConfirmee = true, origine = "balise")
     }
 
     /** What a trophy event says, as a notification title and text. */

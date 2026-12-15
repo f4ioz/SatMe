@@ -38,7 +38,7 @@ object BalisesQo100Js {
           <span class="petit" id="bq-sonde"></span></div>
         <div class="petit aide" id="bq-aide"></div>
         <details><summary class="petit" style="cursor:pointer">Changements</summary><div class="petit" id="bq-evts"></div>
-          <button class="discret" onclick="if (confirm('Oublier l’historique des balises ?')) bqRegle('oublie=1')">Oublier l’historique</button></details>
+          <button class="discret" onclick="msgSiOui('Oublier l’historique des balises ?', () => bqRegle('oublie=1'))">Oublier l’historique</button></details>
       </div>
     </div>
     <div class="carte" id="ba-carte">

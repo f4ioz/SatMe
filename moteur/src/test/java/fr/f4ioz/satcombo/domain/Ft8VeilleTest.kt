@@ -29,6 +29,19 @@ class Ft8VeilleTest {
         assertEquals(6, h.tranches)
     }
 
+    @Test fun `garde d'horloge, une voix par station (14-12, F6GCT a DT 2,0)`() {
+        // Seen live: F6GCT six times at DT 2.0, F4EGM three times at 0.6: the plain median said +1.5 s and refused.
+        val l = (0 until 6).map { Triple(T0 + it * 30_000L, 2.0, "F6GCT") } +
+            (0 until 3).map { Triple(T0 + it * 30_000L + 15_000L, 0.6, "F4EGM") }
+        assertNull(Ft8Veille.horlogeStations(l, T0 + 180_000L))              // two stations: no reading, no refusal
+        val avecTrois = l + Triple(T0 + 45_000L, 0.7, "DK1RWR") + Triple(T0 + 75_000L, 0.7, "DK1RWR")
+        assertEquals(0.2, Ft8Veille.horlogeStations(avecTrois, T0 + 180_000L)!!.decalageS, 1e-9)
+        assertNull(fr.f4ioz.satcombo.domain.Ft8Qso.refusHorloge(Ft8Veille.horlogeStations(avecTrois, T0 + 180_000L)!!.decalageS, false))
+        // Every station truly late: still refused.
+        val tous = listOf("A1AA", "B2BB", "C3CC").map { Triple(T0, 2.2, it) }
+        assertEquals(1.7, Ft8Veille.horlogeStations(tous, T0 + 15_000L)!!.decalageS, 1e-9)
+    }
+
     @Test fun `trop peu de decodages, ou trop vieux, pas d'horloge`() {
         assertNull(Ft8Veille.horloge(listOf(T0 to 0.5, T0 to 0.6), T0))
         val vieux = (0 until 10).map { T0 to 0.5 }

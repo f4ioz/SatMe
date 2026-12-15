@@ -25,6 +25,10 @@ object Adif {
     /** [ChampsAdif] fields the record writes in their own place. */
     private val DEJA_ECRITS = setOf("STATION_CALLSIGN", "OPERATOR", "CQZ", "ITUZ")
 
+    /** Where a contact was taken from, and the recording it belongs to: TellusMe's application fields. */
+    const val TAG_ORIGINE = "APP_TELLUSME_ORIGINE"
+    const val TAG_ENREG = "APP_TELLUSME_ENREG"
+
     /** The "satellite" of a terrestrial DATV contact: no satellite fields for it. */
     const val DATV_TERRESTRE = "DATV terrestre"
 
@@ -73,6 +77,7 @@ object Adif {
         freqMhz in 2300.0..2450.0 -> "S"
         freqMhz in 5650.0..5925.0 -> "C"
         freqMhz in 10000.0..10500.0 -> "X"
+        freqMhz in 24000.0..24250.0 -> "K"
         else -> ""
     }
 
@@ -159,7 +164,7 @@ object Adif {
      * The whole file. [station] goes into STATION_CALLSIGN and OPERATOR, or a
      * LoTW import cannot tell whose contacts they are.
      */
-    fun export(entries: List<LogEntry>, station: String = "", programVersion: String = ""): String {
+    fun export(entries: List<LogEntry>, station: String = "", programVersion: String = "", nomsLotw: Boolean = true): String {
         val sb = StringBuilder()
         sb.append("ADIF export — SatMe\n")
         sb.append(field("ADIF_VER", "3.1.4"))
@@ -178,7 +183,7 @@ object Adif {
         entries.filter { it.callsign.isNotBlank() }.forEach { e ->
             // A contact that says its own station callsign (an activation as
             // F4XYZ/P) keeps it in a file; the station's is then the operator.
-            sb.append(enregistrement(e, e.stationCallsign.ifBlank { station }, station))
+            sb.append(fiche(e, e.stationCallsign.ifBlank { station }, station, nomsLotw))
         }
         return sb.toString()
     }
@@ -193,8 +198,16 @@ object Adif {
      * [station] is the station callsign as the online log's profile has it
      * ("F4IOZ/M"): Wavelog skips a contact whose STATION_CALLSIGN differs.
      * [operateur] is who operated, the plain callsign.
+     *
+     * **Empty for a station only heard** ([LogEntry.swl]): an « entendu » never
+     * goes to an online log nor to the site. Every upload builds its record here,
+     * so the rule holds for all of them; the file export ([export]) keeps it, with SWL=Y.
      */
-    fun enregistrement(e: LogEntry, station: String = "", operateur: String = station): String {
+    fun enregistrement(e: LogEntry, station: String = "", operateur: String = station, nomsLotw: Boolean = true): String =
+        if (e.swl) "" else fiche(e, station, operateur, nomsLotw)
+
+    /** One record, whatever it is (the file export's; the uploads go through [enregistrement]). */
+    private fun fiche(e: LogEntry, station: String, operateur: String, nomsLotw: Boolean = true): String {
         if (e.callsign.isBlank()) return ""
         val sb = StringBuilder()
         val df = SimpleDateFormat("yyyyMMdd", Locale.US)
@@ -204,12 +217,18 @@ object Adif {
             val d = Date(e.timeMs)
             sb.append(field("QSO_DATE", df.format(d)))
             sb.append(field("TIME_ON", tf.format(d)))
+            // The end of the contact, when it is known and after its start.
+            if (e.finMs > e.timeMs) {
+                val f = Date(e.finMs)
+                sb.append(field("QSO_DATE_OFF", df.format(f)))
+                sb.append(field("TIME_OFF", tf.format(f)))
+            }
             // A satellite contact only: a terrestrial DATV one (23 cm) has neither SAT_NAME nor PROP_MODE.
             val satellite = e.satName.isNotBlank() && e.satName != DATV_TERRESTRE
             if (satellite) {
-                sb.append(field("SAT_NAME", fr.f4ioz.satcombo.domain.NomSatellite.satNameAdif(e.satName)))
+                sb.append(field("SAT_NAME", fr.f4ioz.satcombo.domain.NomSatellite.satNameAdif(e.satName, nomsLotw)))
                 sb.append(field("PROP_MODE", "SAT"))
-            }
+            } else if (e.propMode.isNotBlank()) sb.append(field("PROP_MODE", e.propMode.uppercase()))
             // The caller's station wins (an online log skips a contact whose
             // STATION_CALLSIGN is not its profile's); the contact's own fills in
             // when the caller gives none. Its OPERATOR wins over the caller's.
@@ -235,7 +254,8 @@ object Adif {
             val (mode, sub) = modeOf(e.mode)
             sb.append(field("MODE", mode))
             sb.append(field("SUBMODE", sub))
-            sb.append(field("RST_SENT", e.rstSent))
+            // A station heard: no report sent (there was no contact), SWL=Y.
+            if (e.swl) sb.append(field("SWL", "Y")) else sb.append(field("RST_SENT", e.rstSent))
             sb.append(field("RST_RCVD", e.rstRcvd))
             // **FREQ is the transmit frequency, FREQ_RX the receive one.**
             //
@@ -286,6 +306,10 @@ object Adif {
             // Contest and portable fields ([ChampsAdif]), those set only. The
             // station callsign, operator and zones were written above.
             ChampsAdif.valeurs(e).forEach { (tag, v) -> if (tag !in DEJA_ECRITS) sb.append(field(tag, v)) }
+            if (e.puissanceW > 0.0) sb.append(field("TX_PWR", if (e.puissanceW % 1.0 == 0.0) e.puissanceW.toLong().toString() else "%.1f".format(Locale.US, e.puissanceW)))
+            // TellusMe's own fields (other loggers ignore an APP_ field, as ADIF says).
+            sb.append(field(TAG_ORIGINE, e.origine))
+            sb.append(field(TAG_ENREG, e.enreg))
             val note = if (grids.size == 3) (e.note + " " + grids.joinToString("/")).trim() else e.note
             sb.append(field("COMMENT", note))
             sb.append("<EOR>\n")

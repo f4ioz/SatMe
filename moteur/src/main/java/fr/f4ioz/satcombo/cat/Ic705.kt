@@ -67,6 +67,13 @@ class Ic705Cat(ports: PortsSerie? = null) : PosteSimple {
 
     override suspend fun isTransmitting(): Boolean? = civ.isTransmitting()
 
+    override suspend fun lisPuissance(hz: Long?): PuissancePoste? = civ.readRfPower()?.let { PuissancePostes.deIcom("IC705", it, hz) }
+
+    override suspend fun ramenePuissance(w: Double, hz: Long?): Boolean {
+        val n = PuissancePostes.niveauIcom("IC705", w, hz) ?: return false
+        return civ.setRfPower(n) && civ.readRfPower()?.let { it <= n } == true
+    }
+
     /** Why the last opening failed, for the diagnostic screen. */
     val derniereErreur: String get() = civ.lastError
 

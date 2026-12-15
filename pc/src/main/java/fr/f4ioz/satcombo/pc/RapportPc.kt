@@ -279,6 +279,18 @@ class RapportPc(
         journal.liens(e).images.forEach { (f, _) -> if (f.name !in e.masquees) fichiers += "sstv/" + f.name to f }
         station.dossierDoppler?.let { fr.f4ioz.satcombo.domain.JournalDoppler.duPassage(it, e.satName, e.debutMs, e.finMs) }.orEmpty().forEach { fichiers += "doppler/" + it.name to it }
         iq(e).forEach { (d, _) -> fichiers += "iq/" + SigMF.meta(d).name to SigMF.meta(d) }
+        // The FT4/FT8 contacts and CQs between the stations heard, as a CSV beside the report.
+        runCatching {
+            val ds = journal.ft.duPassage(e)
+            if (ds.isNotEmpty()) {
+                val connus = journal.liens(e).qsos.filter { it.theirLocator.isNotBlank() }.associate { it.callsign.trim().uppercase() to it.theirLocator.trim().uppercase() }
+                val res = fr.f4ioz.satcombo.domain.LiaisonsFt.analyse(ds, station.settings.callsign, connus, journal.ft.locatorsDuJour(e)) { fr.f4ioz.satcombo.location.Maidenhead.centre(it) }
+                if (res.contacts.isNotEmpty() || res.cqs.isNotEmpty()) {
+                    val tmp = File.createTempFile("contacts-ft", ".csv").also { it.deleteOnExit() }
+                    tmp.writeText(fr.f4ioz.satcombo.domain.LiaisonsFt.csv(res)); fichiers += "contacts-ft.csv" to tmp
+                }
+            }
+        }
         val sortie = File(dossier, "exports").apply { mkdirs() }
         val f = File(sortie, RapportPassage.nomFichier(r, "zip"))
         val tmp = File(sortie, f.name + ".part")

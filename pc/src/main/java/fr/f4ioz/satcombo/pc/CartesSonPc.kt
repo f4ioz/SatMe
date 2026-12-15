@@ -44,6 +44,16 @@ object CartesSonLinux {
     fun numero(nomMixer: String): Pair<Int, Int>? =
         Regex("\\[(?:plug)?hw:(\\d+),(\\d+)]").find(nomMixer)?.let { it.groupValues[1].toInt() to it.groupValues[2].toInt() }
 
+    /**
+     * The ALSA number of the card a Java mixer names, found by the card's name first (« CODEC [plughw:1,0] » → the card whose id is
+     * « CODEC » now, whatever its number), the number in the brackets only when the name is unknown or shared. Null when neither.
+     */
+    fun indexParNom(racine: File, nomMixer: String): Int? {
+        val base = nomMixer.replace(Regex("\\s*\\[[^]]*]\\s*$"), "").trim()
+        if (base.isNotEmpty()) cartes(racine).filter { it.id == base }.singleOrNull()?.let { return it.numero }
+        return numero(nomMixer)?.first
+    }
+
     /** An entry that only plays (the sound server's playback client): never a capture source. */
     fun lectureSeule(nomMixer: String): Boolean = nomMixer.startsWith("alsa_playback")
 

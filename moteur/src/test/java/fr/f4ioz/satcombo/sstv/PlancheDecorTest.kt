@@ -131,9 +131,9 @@ class PlancheDecorTest {
     }
 
     @Test
-    fun trois_ecussons_au_plus_et_mis_a_l_echelle_autour_de_leur_centre() {
+    fun six_ecussons_au_plus_et_mis_a_l_echelle_autour_de_leur_centre() {
         var m = Planche.genereGrille("p", "p")
-        repeat(5) { m = Planche.ajouteEcusson(m, "ecusson_$it.png", 100, 100) }
+        repeat(Planche.ECUSSONS_MAX + 2) { m = Planche.ajouteEcusson(m, "ecusson_$it.png", 100, 100) }
         assertEquals(Planche.ECUSSONS_MAX, m.ecussons.size)
         val z = m.ecussons[0].zone
         val g = Planche.echelle(z, 1.5f)

@@ -406,6 +406,12 @@ fun PlancheScreen(aImporter: android.net.Uri? = null, onClose: () -> Unit) {
                     AssistChip(onClick = { change(PlancheTitres.genereAffiche(rangement.nouvelId(), tf("planche_nom_affiche", modeles.size + 1),
                         PlancheTitres.Infos(serie = t("planche_titre_serie_mot")))); choix = null },
                         label = { Text("＋ " + t("planche_affiche"), fontSize = 12.sp, color = Cyan) })
+                    // « Bandeau »: side column, title banner, grid, four labelled fields (callsign, name, locator, date).
+                    listOf(0 to "planche_bandeau", 1 to "planche_bandeau2").forEach { (v, cle) ->
+                        AssistChip(onClick = { change(Planche.genereBandeau(rangement.nouvelId(), tf("planche_nom_bandeau", modeles.size + 1),
+                            listOf("planche_t_indicatif", "planche_t_nom", "planche_t_locator", "planche_t_dates").map { t(it) }, v)); choix = null },
+                            label = { Text("＋ " + t(cle), fontSize = 12.sp, color = Cyan) })
+                    }
                     if (m != null) AssistChip(onClick = { renommer = true }, label = { Text("✎ " + t("planche_renommer"), fontSize = 12.sp, color = Cyan) })
                 }
                 if (renommer) m?.let { y -> DialogueRenommer(y.nom, onNom = { n -> m?.let { change(it.copy(nom = n)) } }, onFerme = { renommer = false }) }
@@ -768,7 +774,7 @@ private fun OngletDisposition(
     }
     Text(t("planche_nb_cases"), color = TextLo, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp))
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        listOf(4, 6, 8, 9, 10, 12, 16).forEach { n ->
+        listOf(4, 6, 8, 9, 10, 12, 16, 20, 24).forEach { n ->
             FilterChip(selected = m.cases.size == n && !m.ajustee, onClick = {
                 // Over the same area as the template's boxes, as large as they can be: the template's new layout.
                 val d = Planche.duModele(m)
@@ -830,7 +836,19 @@ private fun OngletTextes(
             }, label = { Text("＋ " + t(cle), fontSize = 11.sp, color = Cyan) })
         }
     }
-    val i = choix?.takeIf { it < 0 }?.let { -1 - it }
+    // A labelled field: a small label over a framed value, two texts to place and resize apart.
+    Text(t("planche_encart"), color = TextLo, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp))
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        listOf(Planche.Champ.INDICATIF to "planche_t_indicatif", Planche.Champ.NOM to "planche_t_nom",
+            Planche.Champ.LOCATOR to "planche_t_locator", Planche.Champ.DATES to "planche_t_dates").forEach { (c, cle) ->
+            AssistChip(onClick = {
+                val n = Planche.ajouteEncart(m, c, t(cle))
+                if (n === m) onChange(m) else { onChange(n); onChoix(-1 - (n.textes.size - 1)) }
+            }, label = { Text("＋ " + t(cle), fontSize = 11.sp, color = Cyan) })
+        }
+    }
+    Text(t("planche_encart_aide"), color = TextLo, fontSize = 10.sp)
+    val i = choix?.takeIf { it in -9_999..-1 }?.let { -1 - it }
     val tx = i?.let { m.textes.getOrNull(it) } ?: return
     fun maj(n: Planche.Texte) = onChange(m.copy(textes = m.textes.toMutableList().also { it[i] = n }))
     Spacer(Modifier.height(6.dp))
@@ -879,8 +897,19 @@ private fun OngletTextes(
     Text(t("planche_espacement"), color = TextLo, fontSize = 11.sp)
     androidx.compose.material3.Slider(value = tx.espacement, onValueChange = { maj(tx.copy(espacement = (it * 50).roundToInt() / 50f)) },
         valueRange = 0f..PlancheStyle.ESPACEMENT_MAX)
+    CouchesBoutons(i, m.textes.size) { d -> onChange(Planche.decaleTexte(m, i, d)); onChoix(-1 - (i + d).coerceIn(0, m.textes.size - 1)) }
     TextButton(onClick = { onChange(m.copy(textes = m.textes.filterIndexed { j, _ -> j != i })); onChoix(null) }) {
         Text(t("planche_supprimer_texte"), color = Magenta, fontSize = 12.sp)
+    }
+}
+
+/** Layer order of the chosen text or patch: later = in front. */
+@Composable
+private fun CouchesBoutons(i: Int, n: Int, decale: (Int) -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(t("planche_calque_aide"), color = TextLo, fontSize = 11.sp)
+        OutlinedButton(onClick = { decale(1) }, enabled = i < n - 1) { Text(t("planche_monter"), color = Cyan, fontSize = 11.sp) }
+        OutlinedButton(onClick = { decale(-1) }, enabled = i > 0) { Text(t("planche_descendre"), color = Cyan, fontSize = 11.sp) }
     }
 }
 
@@ -958,6 +987,7 @@ private fun OngletDecor(
         OutlinedButton(onClick = { maj(e.copy(zone = Planche.echelle(e.zone, 1f / 1.15f))) }) { Text(t("planche_ecusson_moins"), color = Cyan, fontSize = 11.sp) }
         OutlinedButton(onClick = { maj(e.copy(zone = Planche.echelle(e.zone, 1.15f))) }) { Text(t("planche_ecusson_plus"), color = Cyan, fontSize = 11.sp) }
     }
+    CouchesBoutons(i, m.ecussons.size) { d -> onChange(Planche.decaleEcusson(m, i, d)); onChoix(choixEcusson((i + d).coerceIn(0, m.ecussons.size - 1))) }
     TextButton(onClick = { onChange(m.copy(ecussons = m.ecussons.filterIndexed { j, _ -> j != i })); onChoix(null) }) {
         Text(t("planche_ecusson_supprimer"), color = Magenta, fontSize = 12.sp)
     }

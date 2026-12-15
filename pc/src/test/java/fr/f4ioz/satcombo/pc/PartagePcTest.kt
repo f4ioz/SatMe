@@ -145,6 +145,70 @@ class PartagePcTest {
 
     // ------------------------------------------------------------------ the routes
 
+    @Test fun lit_le_poste_et_son_scope_a_la_demande_sans_emettre() {
+        val st = station()
+        st.connecteCat("SIM", 0, 0)
+        attends { st.etat.value.catConnecte && st.posteSimule != null }
+        val sim = st.posteSimule!!
+        val s = monte(st)
+        requete(s, "POST", "/api/cat/accord?hz=432100000&mode=CW")
+        val avantLectures = sim.received.size
+        // Nobody asks: nothing is read, no scope frame goes out.
+        Thread.sleep(600)
+        assertEquals(0, sim.balayagesEnvoyes)
+        // The dial and the mode, as the rig says them (the first answer comes within a round or two).
+        var lect = requete(s, "GET", "/api/poste/lecture").json
+        attends { lect = requete(s, "GET", "/api/poste/lecture").json; !lect.isNull("hz") && !lect.isNull("smetre") }
+        assertEquals(432_100_000L, lect.getLong("hz")); assertEquals("CW", lect.getString("mode"))
+        assertEquals(sim.niveauS, lect.getInt("smetre")); assertFalse(lect.getBoolean("occupe"))
+        // The receiver's settings, read in a slow round: pitch, filter number and width, preamp, AGC… (read only).
+        attends(15_000) { lect = requete(s, "GET", "/api/poste/lecture").json; lect.getJSONObject("infos").length() >= 18 }
+        val inf = lect.getJSONObject("infos")
+        assertEquals(601, inf.getInt("noteCwHz")); assertEquals(9, inf.getInt("largeurIndice")); assertEquals(1, inf.getInt("preampli"))
+        assertEquals("mid", inf.getString("agc")); assertFalse(inf.getBoolean("nr")); assertEquals("soft", inf.getString("formeFiltre"))
+        assertEquals(1, lect.getInt("filtre")); assertEquals(50, inf.getInt("nrNiveau")); assertEquals(100, inf.getInt("rfGain"))
+        // The scope: whole sweeps, in the shape of /api/icomreseau/spectre.
+        var sp = requete(s, "GET", "/api/poste/spectre?cadence=5").json
+        attends { sp = requete(s, "GET", "/api/poste/spectre").json; sp.getJSONArray("points").length() > 0 }
+        assertEquals(432_075_000L, sp.getLong("bas")); assertEquals(432_125_000L, sp.getLong("haut"))
+        assertEquals(475, sp.getJSONArray("points").length()); assertEquals(0, sp.getInt("modeScope"))
+        // A carrier of the simulated band stands out of the noise.
+        val pts = sp.getJSONArray("points"); var max = 0
+        for (i in 0 until pts.length()) max = maxOf(max, pts.getInt(i))
+        assertTrue(max > 150)
+        // The output is switched off after each sweep; nothing but reads and 27 10/11 went out, no PTT, no tuning write.
+        attends { !sim.sortieScope }
+        assertTrue(sim.commandesPtt.isEmpty())
+        assertTrue(sim.received.drop(avantLectures).none { val c = it[4].toInt() and 0xFF; c == 0x05 || c == 0x06 || (c == 0x1C && it.size > 7 && it[6].toInt() == 1) })
+        // Keyed by hand: the scope and the S-meter wait.
+        sim.transmitting = true
+        attends { requete(s, "GET", "/api/poste/lecture").json.optBoolean("emet") }
+        val n = sim.balayagesEnvoyes; Thread.sleep(800)
+        assertEquals(n, sim.balayagesEnvoyes)
+    }
+
+    /** Seen on the real rig: the settings' rotation (and the dial, the S-meter) must not starve the scope. */
+    @Test fun le_scope_garde_la_priorite_sur_les_infos_et_dit_pourquoi_il_attend() {
+        val st = station()
+        st.connecteCat("SIM", 0, 0)
+        attends { st.etat.value.catConnecte && st.posteSimule != null }
+        val sim = st.posteSimule!!
+        val s = monte(st)
+        // Nothing asked: the reason says so.
+        val avant = requete(s, "GET", "/api/poste/spectre").json
+        assertTrue(avant.getString("raison"), avant.getString("raison").isNotBlank())
+        // Both asked for 6 s: sweeps keep coming (several a second), the settings go round too.
+        val fin = System.currentTimeMillis() + 6_000
+        var n0 = -1L; var n1 = 0L
+        while (System.currentTimeMillis() < fin) {
+            requete(s, "GET", "/api/poste/lecture"); val j = requete(s, "GET", "/api/poste/spectre?cadence=5").json
+            n1 = j.getLong("n"); if (n0 < 0 && n1 > 0) n0 = n1
+            Thread.sleep(150)
+        }
+        assertTrue("balayages $n0 → $n1", n1 - n0 >= 8)
+        assertTrue(sim.questionsInfos >= 6)
+    }
+
     @Test fun accorde_l_ic9700_hors_passage_sans_jamais_emettre() {
         val st = station()
         st.connecteCat("SIM", 0, 0)

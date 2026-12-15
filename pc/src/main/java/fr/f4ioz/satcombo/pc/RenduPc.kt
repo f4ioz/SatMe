@@ -91,6 +91,12 @@ object RenduPc {
         val ftMoi: String = "", val ftQsos: Set<String> = emptySet(),
         /** The SSDV pictures the pass heard packets of (GENESIS), growing packet by packet where the SSTV picture goes. */
         val ssdv: List<SsdvPassage> = emptyList(),
+        /** The FT4/FT8 stations put on the map and the globe where their locators say ([StationsFt]) and how they are named (« indicatif », « locator », « les-deux »); empty: none. */
+        val ftc: List<fr.f4ioz.satcombo.domain.StationsFt.Presence> = emptyList(), val ftcMode: String = "indicatif",
+        /** The links between the FT4/FT8 stations through the satellite, and the pass's contacts and CQs ([fr.f4ioz.satcombo.domain.LiaisonsFt]). */
+        val liaisons: fr.f4ioz.satcombo.domain.LiaisonsFt.Resultat? = null, val affLiens: Boolean = false, val tableauFt: Boolean = false,
+        /** The FT4/FT8 waterfall of the recordings over the view ([CascadeVideoPc]) where the page put it; null: none. */
+        val casc: List<CascadeVideoPc.Piece>? = null, val cascPlace: CascadeVideoPc.Place = CascadeVideoPc.Place(0.02f, 0.38f, 0.46f, 0.58f),
     ) {
         val cadre = if (cielEntier) JournalPassage.Cadre() else JournalPassage.cadre(e.points.map { it.az to it.el })
         var vueCarte = JournalPassage.VueCarte()
@@ -326,6 +332,9 @@ object RenduPc {
             rond(sx, sy, 6f * dp, Color.WHITE); rond(sx, sy, 4.5f * dp, couleur(m))
             if (ecrire(m.texte, sx, sy)) { g.font = noir; g.texte(m.texte, sx + 8 * dp, places.place(g, m.texte, sx + 8 * dp, sy + (if (m.type == TypeMarque.SIGNET) 30 else -6) * dp), Color.BLACK, noir) }
         }
+        // The FT4/FT8 stations heard: a dot where their locator is, named, fading when they are heard no more; a thin line to the satellite for the first seconds.
+        if (instant != null && sc.ftc.isNotEmpty()) stationsFtCarte(g, sc, instant, dp, ::xy, places)
+        if (instant != null && sc.affLiens && sc.liaisons != null) liensFtCarte(g, sc, instant, w, h, dp, ::xy)
         var satX = 0.5f
         ici?.let { s -> val (x, y) = xy(s.lat, s.lon)
             satX = x / w
@@ -392,6 +401,91 @@ object RenduPc {
     }
 
     // ---------------------------------------------------------------- cards
+
+    /** The colour of a presence (mine red, a contact pink, a CQ green, else grey). */
+    internal fun couleurFt(genre: String) = when (genre) {
+        fr.f4ioz.satcombo.domain.StationsFt.MOI -> Color(255, 95, 95)
+        fr.f4ioz.satcombo.domain.StationsFt.QSO -> Color(255, 79, 163)
+        fr.f4ioz.satcombo.domain.StationsFt.CQ -> Color(63, 190, 110)
+        else -> Color(122, 130, 142)
+    }
+
+    /** The uplink (the station sending) and the downlink (the station hearing) of the links between FT4/FT8 stations. */
+    internal val COUL_MONTEE = Color(255, 138, 61)
+    internal val COUL_DESCENTE = Color(63, 224, 200)
+
+    /** A line from ([x1], [y1]) to ([x2], [y2]) in [c], an arrowhead at its end. */
+    internal fun traitFleche(g: Graphics2D, x1: Float, y1: Float, x2: Float, y2: Float, c: Color, dp: Float) {
+        g.color = c; g.stroke = BasicStroke(2f * dp, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND)
+        g.draw(java.awt.geom.Line2D.Float(x1, y1, x2, y2))
+        val a = Math.atan2((y2 - y1).toDouble(), (x2 - x1).toDouble()); val l = 9f * dp
+        val p = java.awt.geom.Path2D.Float()
+        p.moveTo(x2, y2); p.lineTo(x2 - l * Math.cos(a - 0.45).toFloat(), y2 - l * Math.sin(a - 0.45).toFloat())
+        p.lineTo(x2 - l * Math.cos(a + 0.45).toFloat(), y2 - l * Math.sin(a + 0.45).toFloat()); p.closePath(); g.fill(p)
+    }
+
+    /** The legend of the two colours, in the view's bottom-left corner. */
+    internal fun legendeLiens(g: Graphics2D, x: Float, y: Float, dp: Float) {
+        val f = police(11 * dp, true); g.font = f
+        val t1 = t("journal_lia_montee"); val t2 = t("journal_lia_descente")
+        val w = g.fontMetrics.stringWidth(t1) + g.fontMetrics.stringWidth(t2) + 64 * dp
+        g.color = Color(8, 14, 22, 200); g.fill(RoundRectangle2D.Float(x, y - 16 * dp, w, 22 * dp, 8 * dp, 8 * dp))
+        g.color = COUL_MONTEE; g.stroke = BasicStroke(3f * dp); g.draw(java.awt.geom.Line2D.Float(x + 8 * dp, y - 5 * dp, x + 26 * dp, y - 5 * dp))
+        g.texte(t1, x + 31 * dp, y, Color.WHITE, f)
+        val x2 = x + 40 * dp + g.fontMetrics.stringWidth(t1)
+        g.color = COUL_DESCENTE; g.draw(java.awt.geom.Line2D.Float(x2, y - 5 * dp, x2 + 18 * dp, y - 5 * dp))
+        g.texte(t2, x2 + 23 * dp, y, Color.WHITE, f)
+    }
+
+    /**
+     * The links of the FT4/FT8 stations of the pass on the map: for each message heard, a line from the station that sent it up to the satellite
+     * ([COUL_MONTEE]) and one from the satellite down to the station it called ([COUL_DESCENTE]), fading; a ring where a CQ was just called.
+     */
+    private fun liensFtCarte(g: Graphics2D, sc: Scene, instant: Long, w: Float, h: Float, dp: Float, xy: (Double, Double) -> Pair<Float, Float>) {
+        val LF = fr.f4ioz.satcombo.domain.LiaisonsFt; val r = sc.liaisons ?: return
+        val avant = g.composite
+        val s = JournalPassage.solA(sc.sol, instant)?.let { xy(it.lat, it.lon) }
+        if (s != null) for (k in LF.visibles(r.liens, instant)) {
+            g.composite = java.awt.AlphaComposite.getInstance(java.awt.AlphaComposite.SRC_OVER, LF.alpha(k, instant).toFloat())
+            val tla = k.txLat; val tlo = k.txLon; val rla = k.rxLat; val rlo = k.rxLon
+            if (tla != null && tlo != null) { val (x, y) = xy(tla, tlo); traitFleche(g, x, y, s.first, s.second, COUL_MONTEE, dp) }
+            if (rla != null && rlo != null) { val (x, y) = xy(rla, rlo); traitFleche(g, s.first, s.second, x, y, COUL_DESCENTE, dp) }
+        }
+        for (d in sc.ft) {
+            if (!fr.f4ioz.satcombo.domain.JournalFt.estCq(d)) continue
+            val age = instant - fr.f4ioz.satcombo.domain.JournalFt.instant(d); if (age !in 0..6_000L) continue
+            val c = d.locator?.let { fr.f4ioz.satcombo.location.Maidenhead.centre(it) } ?: continue
+            val (x, y) = xy(c.first, c.second); val u = age / 6_000f
+            g.composite = java.awt.AlphaComposite.getInstance(java.awt.AlphaComposite.SRC_OVER, 1f - u)
+            g.color = Color(63, 190, 110); g.stroke = BasicStroke(1.6f * dp); val rr = (5 + 22 * u) * dp
+            g.draw(java.awt.geom.Ellipse2D.Float(x - rr, y - rr, 2 * rr, 2 * rr))
+        }
+        g.composite = avant
+        legendeLiens(g, 10f * dp, h - 12f * dp, dp)
+    }
+
+    private fun stationsFtCarte(g: Graphics2D, sc: Scene, instant: Long, dp: Float, xy: (Double, Double) -> Pair<Float, Float>, places: Etiquettes) {
+        val SF = fr.f4ioz.satcombo.domain.StationsFt
+        val avant = g.composite
+        val f = police(11 * dp, true)
+        for (p in SF.visibles(sc.ftc, instant)) {
+            val a = SF.alpha(p, instant).toFloat()
+            g.composite = java.awt.AlphaComposite.getInstance(java.awt.AlphaComposite.SRC_OVER, a)
+            val (x, y) = xy(p.lat, p.lon); val c = couleurFt(p.genre)
+            // A thin line to the satellite where it was when the station was decoded, over the first seconds only.
+            if (instant - p.deMs < 8_000L) JournalPassage.solA(sc.sol, p.deMs)?.let { s ->
+                val (sx, sy) = xy(s.lat, s.lon)
+                g.color = Color(c.red, c.green, c.blue, 150); g.stroke = BasicStroke(1f * dp); g.draw(java.awt.geom.Line2D.Float(x, y, sx, sy))
+            }
+            g.color = Color.WHITE; g.fill(java.awt.geom.Ellipse2D.Float(x - 4.5f * dp, y - 4.5f * dp, 9f * dp, 9f * dp))
+            g.color = c; g.fill(java.awt.geom.Ellipse2D.Float(x - 3.2f * dp, y - 3.2f * dp, 6.4f * dp, 6.4f * dp))
+            val tx = SF.libelle(p, sc.ftcMode); g.font = f
+            val yy = places.place(g, tx, x + 7 * dp, y + 4 * dp)
+            g.color = Color(255, 255, 255, 190); g.fill(java.awt.geom.RoundRectangle2D.Float(x + 5 * dp, yy - 11 * dp, g.fontMetrics.stringWidth(tx) + 6 * dp, 14 * dp, 5 * dp, 5 * dp))
+            g.texte(tx, x + 8 * dp, yy, c.darker(), f)
+        }
+        g.composite = avant
+    }
 
     private fun lignesEncart(m: Marque, f: JournalPassage.Fiche?, monLocator: String): List<String> {
         if (JournalPassage.estLeSatellite(m.texte)) return listOfNotNull(t("journal_digi_iss"), m.details.ifBlank { null })
@@ -615,6 +709,7 @@ object RenduPc {
         }
         // The FT8/FT4 messages where the page placed their panel, on top (placed by hand, nothing hides it).
         if (sc.affFt.affiche && sc.ft.isNotEmpty()) PanneauFtPc.dessine(g, sc.ft, sc.affFt, instant, w.toFloat(), haut.toFloat(), sc.ftMoi, sc.ftQsos)
+        sc.casc?.let { CascadeVideoPc.dessine(g, it, sc.ft, sc.cascPlace, instant, w.toFloat(), haut.toFloat(), sc.ftMoi, sc.ftQsos) }
         g.clip = null
         g.color = FOND; g.fillRect(0, haut, w, h - haut)
         val mise = legende(g, w, h, sc, instant, p)
@@ -701,6 +796,11 @@ object RenduPc {
     internal fun finVideo(w: Int, h: Int, sc: Scene, bilanN: Int, parCarte: Int, recap: Boolean = sc.recap): List<Pair<() -> BufferedImage, Int>> {
         val l = ArrayList<Pair<() -> BufferedImage, Int>>()
         if (recap) l += { bilan(w, h, sc) } to bilanN
+        if (sc.tableauFt && sc.liaisons != null && (sc.liaisons.contacts.isNotEmpty() || sc.liaisons.cqs.isNotEmpty())) {
+            // Every contact and CQ: as many cards as the list takes, the same length each.
+            val pages = lazy { ContactsFtPc.pages(w, h, sc) }
+            for (k in 0 until ContactsFtPc.nbPages(w, h, sc)) l += { pages.value[k] } to bilanN
+        }
         // The report's panels asked as cards, after the summary.
         sc.cartesFin.forEach { k -> l += { carte(w, h, sc, k) } to parCarte }
         return l

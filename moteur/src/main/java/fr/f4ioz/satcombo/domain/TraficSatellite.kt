@@ -24,8 +24,8 @@ import kotlin.math.roundToLong
  *  - SO-50's arming tone (74.4 Hz for a couple of seconds starts its
  *    10-minute timer);
  *  - the operator's macros ({MOI}, {LUI}, {LOC}…);
- *  - APRS through a satellite digipeater, and the beacon armed for one
- *    pass only ([Balise]);
+ *  - APRS through a satellite digipeater (one frame per click, never a
+ *    beacon);
  *  - etiquette reminders for the QSO assistant.
  *
  * Nothing here transmits: callers ask, and the rig's own guards still apply.
@@ -148,57 +148,6 @@ object TraficSatellite {
 
     /** A frame typed by the operator at most this often (the ISS digipeater is shared by a continent). */
     const val ECART_MANUEL_MS = 30_000L
-
-    /**
-     * The position beacon through a satellite digipeater, **armed by the
-     * operator for one pass**: never from a stored setting, gone at LOS, at
-     * most [max] frames a pass, one per [intervalleMs] (60 s at least: the
-     * ARISS guidance for an attended station is about one a minute), and
-     * only while the page says it is there.
-     */
-    class Balise {
-        @Volatile var aos = 0L; private set
-        @Volatile var los = 0L; private set
-        @Volatile var catnum = 0; private set
-        @Volatile var envoyees = 0; private set
-        @Volatile var derniereMs = 0L; private set
-        @Volatile var intervalleMs = 120_000L
-            set(v) { field = v.coerceIn(INTERVALLE_MIN_MS, 600_000L) }
-        @Volatile var max = 4
-            set(v) { field = v.coerceIn(1, 10) }
-
-        val armee: Boolean get() = los > 0L
-
-        /** Armed for the pass [aos]..[los] of [catnum]; null when armed, else why not. */
-        fun arme(catnum: Int, aos: Long, los: Long, maintenant: Long): String? {
-            if (los <= maintenant) return "aucun passage en cours ou à venir pour armer la balise"
-            if (aos - maintenant > 30 * 60_000L) return "le prochain passage est dans plus de 30 min : armer la balise juste avant"
-            this.catnum = catnum; this.aos = aos; this.los = los; envoyees = 0; derniereMs = 0L
-            return null
-        }
-
-        fun desarme() { aos = 0L; los = 0L; catnum = 0 }
-
-        /** At or after LOS, or another satellite followed: disarmed. True when it just was. */
-        fun expire(maintenant: Long, catnumSuivi: Int?): Boolean {
-            if (!armee) return false
-            if (maintenant >= los || catnumSuivi != catnum) { desarme(); return true }
-            return false
-        }
-
-        /** A frame is due now: armed, inside the pass, its gap and count respected, the satellite [elevationDeg] high enough. */
-        fun due(maintenant: Long, elevationDeg: Double?, elevationMin: Int): Boolean =
-            armee && maintenant in aos until los && envoyees < max && maintenant - derniereMs >= intervalleMs &&
-                (elevationDeg ?: -90.0) >= maxOf(ELEVATION_MIN_DEG, elevationMin).toDouble()
-
-        fun emise(maintenant: Long) { envoyees++; derniereMs = maintenant; if (envoyees >= max) desarme() }
-
-        companion object {
-            const val INTERVALLE_MIN_MS = 60_000L
-            /** Below this, a beacon is noise for nobody. */
-            const val ELEVATION_MIN_DEG = 10
-        }
-    }
 
     // ------------------------------------------------------------ the assistant
 

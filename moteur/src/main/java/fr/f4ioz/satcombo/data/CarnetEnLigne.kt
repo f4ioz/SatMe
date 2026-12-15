@@ -142,6 +142,20 @@ object CarnetEnLigne {
     }
 
     /**
+     * The station locations with **every field** the server gives (name,
+     * square, callsign, and — by its version — DXCC, zones, IOTA, SOTA…),
+     * each as text; throws when the answer is not a list.
+     */
+    suspend fun lieux(base: String, cle: String): List<Map<String, String>> = withContext(Dispatchers.IO) {
+        val reponse = lit(base, "api/station_info/" + cle.trim())
+        val tableau = runCatching { org.json.JSONArray(reponse) }.getOrElse { throw IllegalStateException(reponse.take(200)) }
+        (0 until tableau.length()).mapNotNull { i ->
+            val o = tableau.optJSONObject(i) ?: return@mapNotNull null
+            o.keys().asSequence().filter { !o.isNull(it) && o.opt(it) !is JSONObject && o.opt(it) !is org.json.JSONArray }.associateWith { o.optString(it) }
+        }
+    }
+
+    /**
      * Creates a station location.
      *
      * **The ITU zone is not optional.** Wavelog creates the profile without it,

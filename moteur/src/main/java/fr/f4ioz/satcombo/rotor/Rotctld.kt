@@ -64,7 +64,15 @@ object RotctldCodec {
  * No Android dependency: tested against a thirty-line fake Hamlib server on a
  * system-chosen port.
  */
-class RotctldRotor : RotorDriver {
+class RotctldRotor(
+    /**
+     * A S.A.T. (CSN Technologies): its Hamlib server is « a simple server » that honours `P az el` and `p` only. So no `S` is ever sent
+     * (the stop is a move to where the mast is), and a move whose `RPRT` does not come is taken as accepted: the position read says the rest.
+     */
+    private val sat: Boolean = false,
+    /** A reason not to move now (null: go), asked before each move: the S.A.T. tracking by itself must not be fought. */
+    private val garde: (() -> String?)? = null,
+) : RotorDriver {
 
     private var socket: Socket? = null
     private var reader: BufferedReader? = null
@@ -166,8 +174,9 @@ class RotctldRotor : RotorDriver {
         withContext(Dispatchers.IO) {
             if (!isOpen) return@withContext false
             val cmd = RotctldCodec.moveCommand(azDeg, elDeg) ?: return@withContext false
+            if (garde?.invoke() != null) return@withContext false
             if (!send(cmd)) return@withContext false
-            readRprt()
+            if (sat) readRprtOuRien() else readRprt()
         }
 
     override suspend fun readPosition(): RotorPos? = withContext(Dispatchers.IO) {
@@ -178,7 +187,33 @@ class RotctldRotor : RotorDriver {
 
     override suspend fun stop(): Boolean = withContext(Dispatchers.IO) {
         if (!isOpen) return@withContext false
+        if (sat) {
+            // No `S` for a S.A.T.: it is aimed where it stands (the mast stops there).
+            if (!send(RotctldCodec.QUERY)) return@withContext false
+            val p = readPositionReply() ?: return@withContext false
+            val cmd = RotctldCodec.moveCommand(p.azDeg, p.elDeg) ?: return@withContext false
+            if (!send(cmd)) return@withContext false
+            return@withContext readRprtOuRien()
+        }
         if (!send(RotctldCodec.STOP)) return@withContext false
         readRprt()
+    }
+
+    /** A S.A.T.'s answer to a move: `RPRT 0` or nothing within half a second is a yes; a report with an error is a no. */
+    private fun readRprtOuRien(): Boolean {
+        val s = socket ?: return false
+        val avant = runCatching { s.soTimeout }.getOrDefault(1500)
+        runCatching { s.soTimeout = 500 }
+        try {
+            val r = reader ?: return false
+            var guard = 0
+            while (guard++ < 4) {
+                val line = try { r.readLine() } catch (e: java.net.SocketTimeoutException) { return true } catch (e: Exception) { return false } ?: return false
+                val t = line.trim(); if (t.isEmpty()) continue
+                CatJournal.log(false, t.toByteArray(Charsets.US_ASCII), "rotctld ← $t")
+                if (t.startsWith("RPRT", ignoreCase = true)) return t.substring(4).trim().toIntOrNull() == 0
+            }
+            return true
+        } finally { runCatching { s.soTimeout = avant } }
     }
 }

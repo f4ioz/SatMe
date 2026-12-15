@@ -107,6 +107,25 @@ object IGate {
     /** A passcode as typed: 1 to 5 digits (0 to 32767). Never shown, never logged. */
     fun passcodeValide(p: String): Boolean = p.trim().let { s -> s.length in 1..5 && s.all { it.isDigit() } && s.toInt() <= 32767 }
 
+    /**
+     * The APRS-IS passcode of a callsign, the well-known public calculation (not a secret: it only proves a callsign was typed, never
+     * that its owner did): the SSID cut off, the callsign upper-cased and cut at 10 characters, a hash started at 0x73E2 where each pair
+     * of characters is folded in (the first shifted left by 8), kept to 15 bits. Null when [indicatif] is not a callsign.
+     */
+    fun passcodePour(indicatif: String): Int? {
+        val c = indicatif.trim().uppercase()
+        if (!indicatifValide(c)) return null
+        val base = c.substringBefore('-').take(10)
+        var h = 0x73E2
+        var i = 0
+        while (i < base.length) {
+            h = h xor (base[i].code shl 8)
+            if (i + 1 < base.length) h = h xor base[i + 1].code
+            i += 2
+        }
+        return h and 0x7FFF
+    }
+
     /** « host:port », port 14580 when left out; null when unreadable. */
     fun serveur(s: String): Pair<String, Int>? {
         val t = s.trim()

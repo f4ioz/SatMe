@@ -28,7 +28,7 @@ object EmetteurPerso {
     val MODES = listOf("USB", "USB-D", "LSB", "LSB-D", "FM", "FM-D", "CW")
 
     /** Plausible satellite frequencies: 20 MHz to 12 GHz. */
-    private val PLAGE = 20_000_000L..12_000_000_000L
+    val PLAGE_HZ = 20_000_000L..12_000_000_000L
 
     data class Reglage(val descenteHz: Long, val monteeHz: Long?, val mode: String)
 
@@ -44,7 +44,7 @@ object EmetteurPerso {
         if (t.isEmpty()) return null
         val v = t.toDoubleOrNull() ?: return null
         val h = if (v < 100_000.0) Math.round(v * 1e6) else Math.round(v)
-        return h.takeIf { it in PLAGE }
+        return h.takeIf { it in PLAGE_HZ }
     }
 
     /** The setting from what was typed; null (with why) when it is not one. */

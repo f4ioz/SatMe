@@ -162,7 +162,7 @@ class RetouchesGalerie(
             return Fiche(source, m["taille"]?.toLongOrNull() ?: -1, m["date"]?.toLongOrNull() ?: -1, m["couleur"] == "1", m["options"].orEmpty(),
                 m["ia"].orEmpty(), m["ianom"].orEmpty(), plan, m["quand"]?.toLongOrNull() ?: 0L, m["iams"]?.toLongOrNull() ?: 0L,
                 // Made before the IA had settings: made as the defaults are.
-                m["iareg"] ?: if (m["ia"].isNullOrEmpty()) "" else IaSstv.Reglages().code())
+                m["iareg"] ?: if (m["ia"].isNullOrEmpty()) "" else IaSstv.Reglages(nettete = 0).code())
         }
     }
 

@@ -145,15 +145,15 @@ class IaAutoTest {
         val m = Modele()
         assertArrayEquals(px, IaSstv.applique(m, px, 320, 256, IaSstv.Reglages(force = 0)))
         assertEquals(0, m.tuiles)
-        val plein = IaSstv.applique(m, px, 320, 256, IaSstv.Reglages(force = 100))
-        val moitie = IaSstv.applique(m, px, 320, 256, IaSstv.Reglages(force = 50))
+        val plein = IaSstv.applique(m, px, 320, 256, IaSstv.Reglages(force = 100, nettete = 0))
+        val moitie = IaSstv.applique(m, px, 320, 256, IaSstv.Reglages(force = 50, nettete = 0))
         for (i in px.indices step 97) {
             val a = (px[i] shr 8) and 0xFF; val b = (plein[i] shr 8) and 0xFF; val c = (moitie[i] shr 8) and 0xFF
             assertTrue("$a $b $c", kotlin.math.abs(c - (a + b) / 2.0) <= 1.0)
         }
         // Smaller tiles: more of them, every pixel still covered.
         val m2 = Modele()
-        val t = IaSstv.applique(m2, px, 320, 256, IaSstv.Reglages(tuile = 128, recouvrement = 16))
+        val t = IaSstv.applique(m2, px, 320, 256, IaSstv.Reglages(tuile = 128, recouvrement = 16, nettete = 0))
         assertTrue(m2.tuiles > 1)
         for (i in px.indices step 97) assertEquals((plein[i] shr 8) and 0xFF, (t[i] shr 8) and 0xFF)
     }
@@ -200,13 +200,57 @@ class IaAutoTest {
         val avant = r.finie(d, f, RetouchesGalerie.Effet(true, CouleurSstv.Options(), true, IaSstv.Reglages(avantCouleur = true)))!!
         assertTrue(avant.fiche.iaCode.endsWith("a"))
         // An older sidecar without settings: taken as made with the defaults.
-        assertEquals(IaSstv.Reglages().code(), RetouchesGalerie.decode("source=x.png\nia=essai-1\n")!!.iaCode)
+        // (before « Netteté après IA »: no sharpening, so not the defaults' 80 %).
+        assertEquals(IaSstv.Reglages(nettete = 0).code(), RetouchesGalerie.decode("source=x.png\nia=essai-1\n")!!.iaCode)
         // The trial: without and with, nothing written.
         val n = CorrectionsGalerie.dossier(d).listFiles()!!.size
         val ap = r.apercu(f, RetouchesGalerie.Effet(false, CouleurSstv.Options(), true), IaSstv.Reglages(force = 100))!!
         assertNotEquals(ap.sans.toList(), ap.avec.toList())
         assertArrayEquals(charge(f)!!.px, ap.sans)
         assertEquals(n, CorrectionsGalerie.dossier(d).listFiles()!!.size)
+    }
+
+    @Test fun `sharpness after the IA - 0 % is the same, bounded, edges sharper, another value makes it again`() {
+        val px = mire()
+        val m = Modele()
+        // 0 %: the denoised picture as it is.
+        assertArrayEquals(IaSstv.applique(m, px, 320, 256, IaSstv.Reglages(nettete = 0)), IaSstv.netteteDouce(IaSstv.applique(m, px, 320, 256, IaSstv.Reglages(nettete = 0)), 320, 256, 0))
+        assertArrayEquals(px, IaSstv.netteteDouce(px, 320, 256, 0))
+        // Kept in 0..150.
+        assertEquals(150, IaSstv.Reglages(nettete = 900).borne().nettete)
+        assertEquals(0, IaSstv.Reglages(nettete = -4).borne().nettete)
+        assertEquals(IaSstv.NETTETE_DEFAUT, IaSstv.Reglages().nettete)
+        // A black and white edge: a bounded overshoot, more contrast on each side of it; a flat zone untouched.
+        val bord = IntArray(64 * 8) { i -> if (i % 64 < 32) 0xFF646464.toInt() else 0xFFC8C8C8.toInt() }
+        val n = IaSstv.netteteDouce(bord, 64, 8, 100)
+        fun g(a: IntArray, x: Int) = (a[3 * 64 + x] shr 8) and 0xFF
+        assertTrue(g(n, 31) < 100 && g(n, 32) > 200)
+        assertEquals(100, g(n, 5)); assertEquals(200, g(n, 60))
+        for (v in n) { val c = v and 0xFF; assertTrue(c in 0..255); assertEquals(0xFF, (v ushr 24) and 0xFF) }
+        // More % : more contrast; the picture's alpha and size kept.
+        val fort = IaSstv.netteteDouce(bord, 64, 8, 150)
+        assertTrue(g(fort, 32) >= g(n, 32) && g(fort, 31) <= g(n, 31))
+        assertEquals(bord.size, fort.size)
+        // After the model: the edges of the denoised picture come back sharper than without the mask.
+        val sans = IaSstv.applique(m, px, 320, 256, IaSstv.Reglages(nettete = 0))
+        val avec = IaSstv.applique(m, px, 320, 256, IaSstv.Reglages(nettete = 100))
+        fun contraste(a: IntArray): Double { var s = 0.0; for (y in 0 until 256) for (x in 1 until 320) s += Math.abs(((a[y * 320 + x] shr 8) and 255) - ((a[y * 320 + x - 1] shr 8) and 255)); return s }
+        assertTrue(contraste(avec) > contraste(sans))
+        // The setting: kept, in its range, and its code makes the IA again.
+        val o = OptionsSstv(StockageMemoire())
+        assertEquals(IaSstv.NETTETE_DEFAUT, o.iaNettete)
+        o.iaNettete = 400; assertEquals(150, o.iaNettete)
+        o.iaNettete = -3; assertEquals(0, o.iaNettete)
+        o.iaNettete = 60; assertEquals(60, o.reglagesIa.nettete)
+        val f = recue(bruite, bruitee(mire(), 14.0))
+        r.ia = Modele()
+        val e = RetouchesGalerie.Effet(false, CouleurSstv.Options(), true, IaSstv.Reglages(nettete = 80))
+        val fin = r.finie(d, f, e)!!
+        assertEquals(IaSstv.Reglages(nettete = 80).code(), fin.fiche.iaCode)
+        assertNotNull(r.existante(d, f, e))
+        assertNull(r.existante(d, f, RetouchesGalerie.Effet(false, CouleurSstv.Options(), true, IaSstv.Reglages(nettete = 0))))
+        // An older sidecar without the sharpness (the code before it): made again.
+        assertNotEquals("f100t640r32p", IaSstv.Reglages().code())
     }
 
     @Test fun `the version for the site - chosen when there is one, else as received`() {

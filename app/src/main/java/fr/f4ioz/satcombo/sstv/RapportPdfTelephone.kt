@@ -43,6 +43,20 @@ object RapportPdfTelephone {
         }
     }
 
+    /** Any sheet drawn on [RapportPdf]'s common interface (the planning sheet…), as a PDF. */
+    fun pdfAvec(dessine: (RapportPdf.Document) -> Unit): ByteArray {
+        val doc = PdfDocument()
+        val d = Feuilles(doc)
+        try {
+            dessine(d)
+            d.ferme()
+            return ByteArrayOutputStream().also { doc.writeTo(it) }.toByteArray()
+        } finally {
+            d.libere()
+            doc.close()
+        }
+    }
+
     private class Feuilles(val doc: PdfDocument) : RapportPdf.Document {
         private var page: PdfDocument.Page? = null
         private var n = 0

@@ -68,4 +68,15 @@ class HautParleurPcTest {
         while (true) { hp.prochain(sortie); if (sortie.any { it == 0.toShort() }) break; lus += sortie.size; if (lus > rate) break }
         assertTrue("joué $lus", lus < rate * (HautParleurPc.CIBLE_S + 0.05))
     }
+
+    /** A stereo line gets the same sample on both channels, 16-bit little-endian; the level is untouched. */
+    @Test fun trames_mono_et_stereo() {
+        val s = shortArrayOf(0x1234, -2, 32767)
+        val mono = ByteArray(6); HautParleurPc.octets(s, 3, 1, mono)
+        assertTrue(mono.contentEquals(byteArrayOf(0x34, 0x12, 0xFE.toByte(), 0xFF.toByte(), 0xFF.toByte(), 0x7F)))
+        val st = ByteArray(12); HautParleurPc.octets(s, 3, 2, st)
+        assertTrue(st.contentEquals(byteArrayOf(0x34, 0x12, 0x34, 0x12, 0xFE.toByte(), 0xFF.toByte(), 0xFE.toByte(), 0xFF.toByte(), 0xFF.toByte(), 0x7F, 0xFF.toByte(), 0x7F)))
+        val f = ByteArray(8); HautParleurPc.octets(floatArrayOf(1.5f, -0.5f), 2, 2, f)
+        assertTrue(f.contentEquals(byteArrayOf(0xFF.toByte(), 0x7F, 0xFF.toByte(), 0x7F, 0x01, 0xC0.toByte(), 0x01, 0xC0.toByte())))
+    }
 }

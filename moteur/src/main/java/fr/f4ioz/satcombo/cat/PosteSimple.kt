@@ -32,6 +32,13 @@ interface PosteSimple {
     suspend fun setCtcss(tenthHz: Int): Boolean
     /** True while transmitting, false while receiving, null if unknown. */
     suspend fun isTransmitting(): Boolean?
+    /**
+     * The RF power the rig is set to, as it says it (read only), [hz] the frequency that transmits (the band decides the
+     * watts of an Icom's knob). Null when this rig's CAT cannot say ([PuissancePostes.NON_LISIBLE]) or did not answer.
+     */
+    suspend fun lisPuissance(hz: Long?): PuissancePoste? = null
+    /** Sets the power so that it is at most [w] watts: a setting, never a transmit command. False when this rig cannot. */
+    suspend fun ramenePuissance(w: Double, hz: Long?): Boolean = false
     /** Raw TX-status byte for the diagnostic line, when the protocol has one. */
     val dernierEtatTx: Int? get() = null
 }

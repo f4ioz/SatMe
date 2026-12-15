@@ -50,6 +50,11 @@ data class UsbSerialInfo(
  */
 class Ft817Cat(private val ports: PortsSerie? = null) : PosteSimple {
 
+    companion object {
+        /** FM in the FT-817's mode byte (read back with the frequency). */
+        const val MODE_FM = 0x08
+    }
+
     private var link: SerialLink? = null
     var boundSerial: String? = null
         private set
@@ -244,6 +249,12 @@ class Ft817Cat(private val ports: PortsSerie? = null) : PosteSimple {
         (octet and 0x80) == 0
     } }
 
+    /**
+     * PTT by CAT: opcode 0x08 keys, 0x88 releases (Yaesu FT-817 command set, 5 bytes, no parameter). Written from
+     * the protocol; NOT yet checked on a real rig. Used by APRS transmit only, behind the arming.
+     */
+    suspend fun ptt(on: Boolean): Boolean = cmd(0, 0, 0, 0, if (on) 0x08 else 0x88)
+
     private fun modeByte(m: String): Int = when (m.uppercase()) {
         "LSB" -> 0x00; "USB" -> 0x01; "CW" -> 0x02; "CWR" -> 0x03
         "AM" -> 0x04; "FM" -> 0x08; "DIG" -> 0x0A; "PKT" -> 0x0C
@@ -435,6 +446,14 @@ class Ft817Pair(
     suspend fun setModes(downlink: String, uplink: String) {
         if (rx.isOpen) rx.setMode(downlink)
         if (tx.isOpen) tx.setMode(uplink)
+    }
+
+    /** A TS-2000 side: its mode written again when the rig moved it since (band memory); true when nothing to do or all good. */
+    suspend fun reappliqueModes(): Boolean {
+        var ok = true
+        (rx as? Ts2000Cote)?.let { if (it.isOpen && !it.reapplique()) ok = false }
+        (tx as? Ts2000Cote)?.let { if (it.isOpen && !it.reapplique()) ok = false }
+        return ok
     }
 
     /** CTCSS on the TX rig only (the uplink carries the tone). */

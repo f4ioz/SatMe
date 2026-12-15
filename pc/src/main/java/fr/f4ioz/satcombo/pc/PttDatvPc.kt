@@ -123,7 +123,7 @@ class PttDatvPc(
             .put("delaiMax", SequenceurPtt.DELAI_MAX_MS).put("actif", sequenceur.actif).put("erreur", sequenceur.erreur)
             .put("modifiable", !emet && !sequenceur.actif)
             .put("types", JSONArray(Type.entries.map { JSONObject().put("cle", it.cle).put("libelle", it.libelle) }))
-            .put("ports", JSONArray(if (ModeDemo.actif) emptyList() else runCatching { SerialPort.getCommPorts().map { it.systemPortPath }.sorted() }.getOrDefault(emptyList())))
+            .put("ports", JSONArray(if (ModeDemo.actif) emptyList() else runCatching { PortsSeriePc.chemins() }.getOrDefault(emptyList())))
     }
 
     companion object {

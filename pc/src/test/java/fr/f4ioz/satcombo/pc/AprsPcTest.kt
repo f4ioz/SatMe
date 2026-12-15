@@ -164,4 +164,29 @@ class AprsPcTest {
         assertEquals("justes 1 · corrigées 0 · FX.25 0 · IL2P 0", a.statsDecodeur.ligne())
         assertTrue(a.marquees.isEmpty())  // heard clean: nothing to mark
     }
+
+    @Test
+    fun une_trame_retrouvee_prend_sa_place_reste_marquee_et_ne_revient_pas_deux_fois() {
+        val racine = File(dossier, "racine")
+        val d = File(racine, "aprs")
+        fun trame(src: String) = Trame(Adresse.de("APRS"), Adresse.de(src), listOf(Adresse("RS0ISS", repete = true)), ">bonjour".toByteArray())
+        val a = AprsPc(d, { "" }, { t })
+        val igate = ArrayList<String>()
+        a.surRecue = { tr, _ -> igate += tr.source.indicatif }
+        assertTrue(a.ajoute(trame("F4AAA"), t - 60_000))
+        assertTrue(a.ajoute(trame("F4CCC"), t - 10_000))
+        // Found afterwards, between the two; the same frame heard live 5 s off is the same reception.
+        assertTrue(a.ajouteRetrouvee(trame("F4BBB"), t - 30_000, "ISS"))
+        assertTrue(!a.ajouteRetrouvee(trame("F4AAA"), t - 55_000, "ISS"))
+        assertTrue(!a.ajouteRetrouvee(trame("F4BBB"), t - 25_000, "ISS"))
+        assertEquals(listOf("F4CCC", "F4BBB", "F4AAA"), a.paquets.map { it.source })
+        assertEquals(listOf(false, true, false), a.paquets.map { it.retrouvee })
+        assertEquals("ISS", a.paquets[1].satellite)
+        assertEquals(listOf("F4AAA", "F4CCC"), igate)   // an old frame never goes to the iGate
+        assertEquals(2, a.recues)
+        // Read back at the next start: still there, still marked.
+        val b = AprsPc(d, { "" }, { t })
+        assertEquals(listOf(false, true, false), b.paquets.map { it.retrouvee })
+        assertEquals(1, a.connues(t - 40_000, t - 20_000).size)
+    }
 }

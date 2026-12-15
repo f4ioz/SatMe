@@ -70,9 +70,20 @@ object EchelleSdr {
         val suivi: Boolean = false,
         /** The receiver follows this satellite (maybe another of its transmitters). */
         val satSuivi: Boolean = false,
+        /** A beacon ([estBalise]): labelled as such beside its satellite's transponder. */
+        val balise: Boolean = false,
     ) {
         val milieuHz: Long get() = (basHz + hautHz) / 2
+        /** Labelled on the waterfall itself: only a satellite above the horizon ([surChute]). */
+        val surChute: Boolean get() = etat == Etat.VISIBLE
     }
+
+    /** A beacon: a single frequency whose entry says so (« CW Beacon », « Balise »…). */
+    fun estBalise(t: Transmitter): Boolean =
+        !t.isTransponder && Regex("beacon|balise", RegexOption.IGNORE_CASE).containsMatchIn(t.description)
+
+    /** What the waterfall itself labels: the downlinks of the satellites above the horizon, none of the others. */
+    fun surChute(marques: List<Marque>): List<Marque> = marques.filter { it.surChute }
 
     /** Where a satellite stands: up, rising within 5 min, or down. */
     fun etat(elevationDeg: Double, aosMs: Long?, maintenant: Long): Etat = when {
@@ -109,7 +120,7 @@ object EchelleSdr {
                 val derive = (Doppler.downlink(mil, s.rangeRate1sKmS) - Doppler.downlink(mil, s.rangeRateKmS)).toDouble()
                 val estSuivi = suivi != null && suivi.first == s.catnum
                 l += Marque(s, t.description, t.mode.orEmpty(), b, h, rb, rh, derive, Doppler.downlink(mil, s.rangeRateKmS) - mil, et,
-                    rh > rb, estSuivi && suivi?.second == t.description, estSuivi)
+                    rh > rb, estSuivi && suivi?.second == t.description, estSuivi, estBalise(t))
             }
         }
         return l.sortedWith(compareBy<Marque>({ it.satSuivi }, { -it.etat.ordinal }, { it.basHz }))
@@ -155,6 +166,7 @@ object EchelleSdr {
                 .put("bas", m.basHz).put("haut", m.hautHz).put("rbas", m.reposBasHz).put("rhaut", m.reposHautHz)
                 .put("v", Math.round(m.derive * 10) / 10.0).put("dop", m.dopplerHz).put("etat", m.etat.cle).put("bande", m.bande)
                 .put("suivi", m.suivi).put("satSuivi", m.satSuivi).put("fav", s.favori)
+                .put("balise", m.balise).put("chute", m.surChute)
                 .put("el", Math.round(s.elevationDeg * 10) / 10.0).put("az", Math.round(s.azimutDeg))
                 .put("aos", s.aosMs ?: JSONObject.NULL).put("los", s.losMs ?: JSONObject.NULL).put("corr", s.correctionHz)
         }))

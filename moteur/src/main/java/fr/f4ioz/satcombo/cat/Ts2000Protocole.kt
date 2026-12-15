@@ -81,6 +81,13 @@ object Ts2000 {
      */
     fun versIcom(v: Int): Int = if (v <= 15) v * 120 / 15 else 120 + (v - 15) * 121 / 15
 
+    /** The output power in watts of a `PC050;` answer (5..100, 1..10 on 1200 MHz), or null. A reading: sends nothing. */
+    fun puissanceW(reponse: String?): Int? =
+        Regex("^PC(\\d{3});$").find(reponse?.trim() ?: "")?.groupValues?.get(1)?.toIntOrNull()
+
+    /** The command setting the power to [w] watts (a setting: it keys nothing). */
+    fun ecritPuissance(w: Int): String = "PC%03d;".format(w.coerceIn(0, 100))
+
     /** Transmitting, from an `IF…;` answer: its character 28 (29 is the mode). */
     fun emission(reponse: String?): Boolean? {
         val r = reponse?.trim() ?: return null
@@ -124,12 +131,18 @@ class Ts2000Sim(var sat: Boolean = true) : SerialLink {
     /** Control on the uplink (toggled by DC01 in SAT mode). */
     var controleMontee = false
     var emet = false
+    /** The output power in watts (`PC;`), as set on the rig; null: the rig answers `?;` (not readable). */
+    var puissance: Int? = 50
     /** Commands that would key the transmitter (never expected). */
     var tentativesEmission = 0
     /** Every setting accepted, in order. */
     val ecritures = ArrayList<String>()
     /** Commands answered `?;` (unknown, or refused in SAT mode). */
     var refus = 0
+    /** The mode each band recalls when a VFO changes band ("hf", "2m", "70cm" to a Kenwood code); null: the rig keeps its mode. */
+    var memoireParBande: Map<String, Int>? = null
+    private fun bande(hz: Long) = when { hz < 60_000_000L -> "hf"; hz < 200_000_000L -> "2m"; else -> "70cm" }
+    private fun rappelle(avant: Long, apres: Long): Int? = if (bande(avant) != bande(apres)) memoireParBande?.get(bande(apres)) else null
     private val sortie = java.util.concurrent.LinkedBlockingQueue<Byte>()
     private val cmd = StringBuilder()
 
@@ -153,19 +166,50 @@ class Ts2000Sim(var sat: Boolean = true) : SerialLink {
             c == "DC00" -> ecritures += "$c;"
             c == "FA" -> dit("FA%011d;".format(fa))
             c == "FB" -> dit("FB%011d;".format(fb))
-            c.matches(Regex("FA\\d{11}")) -> { fa = c.substring(2).toLong(); ecritures += "$c;" }
-            c.matches(Regex("FB\\d{11}")) -> { fb = c.substring(2).toLong(); ecritures += "$c;" }
+            c.matches(Regex("FA\\d{11}")) -> { val n = c.substring(2).toLong(); rappelle(fa, n)?.let { mode = it }; fa = n; ecritures += "$c;" }
+            c.matches(Regex("FB\\d{11}")) -> { val n = c.substring(2).toLong(); rappelle(fb, n)?.let { modeMontee = it }; fb = n; ecritures += "$c;" }
             c == "FR" || c == "FT" -> if (sat) { refus++; dit("?;") } else dit("${c}0;")
             c == "MD" -> dit("MD${if (controleMontee) modeMontee else mode};")
             c.matches(Regex("MD[1-9]")) -> { if (controleMontee) modeMontee = c[2] - '0' else mode = c[2] - '0'; ecritures += "$c;" }
+            c == "PC" -> if (puissance != null) dit("PC%03d;".format(puissance)) else { refus++; dit("?;") }
+            c.matches(Regex("PC\\d{3}")) -> { puissance = c.substring(2).toInt(); ecritures += "$c;" }
             c == "SM0" -> dit("SM0%04d;".format(smetre))
             c == "IF" -> dit("IF%011d    -0001000000%d%d2000010;".format(fa, if (emet) 1 else 0, mode))
             c == "TO" -> dit("TO${if (tonOn) 1 else 0};")
             c.matches(Regex("TO[01]")) -> { if (controleMontee) tonOn = c[2] == '1' else refus++; ecritures += "$c;" }
             c == "TN" -> dit("TN%02d;".format(ton))
             c.matches(Regex("TN\\d{2}")) -> { if (controleMontee) ton = c.substring(2).toInt() else refus++; ecritures += "$c;" }
-            else -> { refus++; dit("?;") }
+            c == "KS" -> dit("KS%03d;".format(ks))
+            c.matches(Regex("KS\\d{3}")) -> ks = c.substring(2).toInt()
+            c == "AC" -> dit("AC$ac;")
+            c.matches(Regex("AC\\d{3}")) -> ac = c.substring(2)
+            c.matches(Regex("RM[1-3]")) -> meter = c[2] - '0'
+            c == "RM" -> dit("RM$meter%04d;".format(if (!emet) 0 else 3))
+            else -> {
+                // The function table's settings (CapacitesPoste.TS2000): kept as written, read back as kept.
+                val p = REGLAGES.keys.firstOrNull { c == it || (c.length > it.length && c.startsWith(it) && c.substring(it.length).all(Char::isDigit)) }
+                if (p == null || p in muets) { refus++; dit("?;") }
+                else if (c == p) dit(p + (reglages[p] ?: "0".repeat(REGLAGES[p]!!.first)) + REGLAGES[p]!!.second + ";")
+                else if (p !in figees) { reglages[p] = c.substring(p.length); ecritures += "$c;" }
+            }
         }
+    }
+
+    /** The function table's settings: a command's digits by its prefix (`AG0` → `128`). */
+    val reglages = java.util.concurrent.ConcurrentHashMap<String, String>()
+    /** Prefixes the rig leaves unanswered (`?;`) and never takes; [figees]: it answers but never changes. */
+    val muets = java.util.concurrent.CopyOnWriteArraySet<String>()
+    val figees = java.util.concurrent.CopyOnWriteArraySet<String>()
+    var ks = 20
+    var ac = "000"
+    var meter = 1
+
+    companion object {
+        /** The settings of the TS-2000's function table: prefix to (digits answered, what follows them in the answer). */
+        val REGLAGES: Map<String, Pair<Int, String>> = mapOf("AG0" to (3 to ""), "RG" to (3 to ""), "SQ0" to (3 to ""), "GT" to (3 to ""), "NL" to (3 to ""),
+            "MG" to (3 to ""), "VG" to (3 to ""), "VD" to (4 to ""), "RL" to (2 to ""), "SL" to (2 to ""), "SH" to (2 to ""), "NR" to (1 to ""), "NB" to (1 to ""),
+            "NT" to (1 to ""), "BC" to (1 to ""), "PR" to (1 to ""), "VX" to (1 to ""), "XT" to (1 to ""), "RT" to (1 to ""), "SC" to (1 to ""), "LK" to (2 to ""),
+            "AN" to (1 to ""), "MC" to (3 to ""), "RA" to (2 to "00"), "PA" to (1 to "0"))
     }
 
     override fun read(buf: ByteArray, timeoutMs: Int): Int {

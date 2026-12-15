@@ -14,7 +14,7 @@ package fr.f4ioz.satcombo.demo
  * « Émission IC-9700 »: the satellite's preset (tone, lowest elevation,
  * power), SO-50's arming, the QSO assistant (the pass, the exchange, the
  * etiquette, a contact to the log), CW and voice memories, APRS through a
- * satellite digipeater and its beacon armed for one pass.
+ * satellite digipeater (one frame per click, no beacon).
  *
  * The server decides everything (`api/trafic-sat`); this only shows and
  * asks. Every over is a click; « Arrêter » (and Échap, the TX light) stop
@@ -93,13 +93,12 @@ object TraficLeoJs {
       </details>
 
       <details id="leo-d-aprs" hidden><summary>APRS par le satellite</summary>
-        <div class="ligne"><button type="button" onclick="leoAprs('position')" title="Ta position (approchée si choisie dans l’onglet APRS), chemin ARISS">Position</button>
+        <div class="ligne"><label class="petit" title="Position jointe à cette trame seulement : « aucune » par défaut, remise à « aucune » après chaque envoi">position
+            <select id="leo-aprs-pos"><option value="aucune" selected>aucune</option><option value="floue">floue (moins de 500 m)</option><option value="exacte">exacte</option></select></label>
+          <button type="button" onclick="leoAprs('position')" title="Ta position, avec le choix ci-contre pour cette trame (floue ou exacte), chemin ARISS">Position</button>
           <input id="leo-aprs-st" style="flex:1;min-width:90px" placeholder="statut" maxlength="62"><button type="button" onclick="leoAprs('statut')">Statut</button></div>
         <div class="ligne"><input id="leo-aprs-dest" style="width:90px" placeholder="à (indicatif)"><input id="leo-aprs-msg" style="flex:1;min-width:110px" placeholder="message" maxlength="67"><button type="button" onclick="leoAprs('message')">Message</button></div>
-        <div class="ligne"><span class="petit">Balise</span><select id="leo-bal-int" title="Une trame toutes les… (une par minute au plus)"><option value="60">60 s</option><option value="120" selected>2 min</option><option value="300">5 min</option></select>
-          <select id="leo-bal-max" title="Au plus, sur ce passage"><option>1</option><option>2</option><option selected>4</option><option>6</option></select>
-          <button type="button" id="leo-bal-b" onclick="leoBalise()">Armer pour ce passage</button><span class="petit" id="leo-bal-e"></span></div>
-        <div class="petit aide">Chemin ARISS seulement. La balise ne vaut que pour le passage en cours (désarmée au LOS, page fermée, ou ARRÊT), au-dessus de 10°.</div>
+        <div class="petit aide">Chemin ARISS seulement. Un clic, une trame : aucune balise. Aucune position n’est jointe sauf choix explicite pour la trame « Position ».</div>
       </details>
       <div class="petit aide">Chaque émission part d’un clic ; toutes les gardes du PTT de l’IC-9700 restent (minuterie, plafond, réseau), plus celles du préréglage. Rien ne part tout seul.</div>
     </div></div>
@@ -124,24 +123,24 @@ async function leoJoue(q) {
 }
 async function leoArret() { await leoPost('arret=1'); annonce('■ Trafic satellite arrêté', true); }
 function leoCwLibre() { const t = g('leo-cw-t').value.trim(); if (t) leoJoue('cw=texte&texte=' + enc(t)); }
-function leoAprs(type) {
+function leoAprs(type, numero) {
   const q = type === 'message' ? '&dest=' + enc(g('leo-aprs-dest').value.trim()) + '&texte=' + enc(g('leo-aprs-msg').value) : type === 'statut' ? '&texte=' + enc(g('leo-aprs-st').value) : '';
-  leoJoue('aprs=' + type + q);
-}
-function leoBalise() {
-  if (LEO && LEO.balise && LEO.balise.armee) { leoPost('balise=0'); return; }
-  leoJoue('balise=1&intervalle=' + g('leo-bal-int').value + '&max=' + g('leo-bal-max').value);
+  const pos = type === 'position' ? g('leo-aprs-pos').value : 'aucune';
+  if (type === 'position' && pos === 'aucune') { txt('leo-info', 'Choisir la position à joindre (floue ou exacte) : « aucune » = rien à envoyer.'); g('leo-info').classList.add('avert'); return; }
+  // The position is chosen for one frame: back to « aucune » at once.
+  g('leo-aprs-pos').value = 'aucune';
+  return leoJoue('aprs=' + type + q + '&pos=' + pos + (numero ? '&numero=1' : ''));
 }
 async function leoNote() {
   const c = g('leo-lui').value.trim();
   if (!c) { txt('leo-info', 'Indicatif de l’autre station d’abord.'); return; }
   let j = null;
   try { j = await (await fetch('api/carnet/ajoute?c=' + enc(c) + '&l=' + enc(g('leo-lui-loc').value.trim()), { method: 'POST' })).json(); } catch (x) {}
-  txt('leo-info', j && j.ok !== false ? 'Contact noté au carnet : ' + c.toUpperCase() : 'Carnet : ' + ((j && j.erreur) || 'refusé'));
+  txt('leo-info', j && j.ok !== false ? 'Contact noté au carnet : ' + c.toUpperCase() : 'Carnet : ' + (msgRaison(j)));
 }
 async function leoTic() {
   const vu = (!g('v-station').hidden || (!!g('leo-carte').closest('#txf') && !g('txf').hidden)) && !g('leo-carte').hidden;
-  const actif = LEO && (LEO.emet || (LEO.balise && LEO.balise.armee));
+  const actif = LEO && LEO.emet;
   if (window.SATME_TELEPHONE || (!vu && !actif && LEO)) return;
   try { const r = await fetch('api/trafic-sat?vie=1&client=' + TX_CLIENT); if (!r.ok) return; LEO = await r.json(); } catch (x) { return; }
   leoRend();
@@ -160,7 +159,7 @@ function leoRend() {
   e.className = 'leo-etat' + (j.emet ? ' tx' : j.refus ? '' : ' ok');
   e.title = j.refus || '';
   txt('leo-sat', s.nom ? s.nom + (s.el != null ? ' · ' + Math.round(s.el) + '°' : '') + (s.montee ? ' · montée ' + (s.montee / 1e6).toFixed(4).replace('.', ',') + ' MHz' : '') + (j.simule ? ' · simulé' : '') : 'aucun satellite suivi');
-  g('leo-stop').disabled = !j.emet && !(j.balise && j.balise.armee);
+  g('leo-stop').disabled = !j.emet;
   const ec = j.enCours;
   g('leo-prog-l').hidden = !ec;
   if (ec) g('leo-prog').style.width = Math.round((ec.progres || 0) * 100) + '%';
@@ -211,19 +210,16 @@ function leoRend() {
   }
   // APRS.
   g('leo-d-aprs').hidden = !s.aprs;
-  const b = j.balise || {};
-  txt('leo-bal-b', b.armee ? 'Désarmer' : 'Armer pour ce passage');
-  txt('leo-bal-e', b.armee ? 'armée : ' + b.envoyees + '/' + b.max + (b.prochaineS != null ? ', prochaine dans ' + b.prochaineS + ' s' : '') : '');
 }
 function leoDuree(ms) { const s = Math.max(0, Math.round(ms / 1000)); return s >= 60 ? Math.floor(s / 60) + ' min ' + String(s % 60).padStart(2, '0') + ' s' : s + ' s'; }
 (function () {
   const k = g('leo-carte');
   if (!k) return;
-  k.addEventListener('click', ev => {
+  k.addEventListener('click', async ev => {
     const b = ev.target.closest('button'); if (!b || b.disabled) return;
     if (b.dataset.cw) leoJoue('cw=' + b.dataset.cw);
     else if (b.dataset.vp) leoJoue('voix=' + b.dataset.vp);
-    else if (b.dataset.vx) { if (confirm('Effacer cette mémoire vocale ?')) leoPost('voixEfface=' + b.dataset.vx); }
+    else if (b.dataset.vx) { if ((await msgDemande('Effacer cette mémoire vocale ?'))) leoPost('voixEfface=' + b.dataset.vx); }
     else if (b.dataset.vr) leoEnregistre(+b.dataset.vr);
   });
   k.addEventListener('change', ev => {

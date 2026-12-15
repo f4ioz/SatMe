@@ -117,13 +117,13 @@ class RetouchesGalerieTest {
     @Test fun `tiles a multiple of 64, mirrored, put back whole`() {
         val m = Modele()
         val px = mire(320, 240)
-        val out = IaSstv.applique(m, px, 320, 240)
+        val out = IaSstv.applique(m, px, 320, 240, IaSstv.Reglages(nettete = 0))
         assertEquals(listOf(320 to 256), m.tailles)
         for (i in px.indices) assertEquals(((px[i] shr 8) and 0xFF) - 1, (out[i] shr 8) and 0xFF)
         // A large picture (PD 290, 800×616): several tiles, every pixel covered.
         val m2 = Modele()
         val grand = mire(800, 616)
-        val o2 = IaSstv.applique(m2, grand, 800, 616)
+        val o2 = IaSstv.applique(m2, grand, 800, 616, IaSstv.Reglages(nettete = 0))
         assertTrue(m2.tailles.size > 1)
         assertTrue(m2.tailles.all { (w, h) -> w % 64 == 0 && h % 64 == 0 })
         for (i in grand.indices) assertEquals(((grand[i] shr 8) and 0xFF) - 1, (o2[i] shr 8) and 0xFF)
@@ -149,6 +149,21 @@ class RetouchesGalerieTest {
         assertTrue(si.retoucheIa)
         // The legend under a picture says « IA » even when the sheet does not mark processed pictures.
         assertTrue(Planche.legende(si, "F4IOZ", avecTraitement = false).endsWith(fr.f4ioz.satcombo.i18n.t("sstv_planche_ia")))
+        // « Mentionner « IA » sur les planches »: on by default; off, the sheet no longer says it, the data still do.
+        val ia = fr.f4ioz.satcombo.i18n.t("sstv_planche_ia")
+        assertTrue(Planche.mentionIa)
+        assertTrue(OptionsSstv(fr.f4ioz.satcombo.plateforme.StockageMemoire()).mentionIaPlanches)
+        assertTrue(si.traitement.contains(ia))
+        try {
+            Planche.mentionIa = false
+            assertFalse(Planche.legende(si, "F4IOZ", avecTraitement = false).contains(ia))
+            val (_, sans) = api.retouchee(nom, f to s)
+            assertFalse(sans.traitement.contains(ia))
+            assertFalse(Planche.legende(sans, "F4IOZ", avecTraitement = true).contains(ia))
+            assertTrue(sans.retoucheIa)                       // metadata / gallery badge unchanged
+            assertTrue(Planche.legende(si, "F4IOZ", mentionIa = true).endsWith(ia))
+        } finally { Planche.mentionIa = true }
+        assertTrue(Planche.legende(si, "F4IOZ").endsWith(ia))
         // The viewer's analysis: what was found.
         val j = api.retouche(nom, "brute")
         assertTrue(j.getBoolean("ok"))

@@ -8,6 +8,7 @@
  */
 package fr.f4ioz.satcombo.pc
 
+import fr.f4ioz.satcombo.station.Ft8Entendu
 import fr.f4ioz.satcombo.domain.PskReporter
 import fr.f4ioz.satcombo.plateforme.StockageMemoire
 import kotlinx.coroutines.CoroutineScope
@@ -28,7 +29,7 @@ class PskReporterPcTest {
     private val portee = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     @After fun fin() { portee.cancel(); dossier.deleteRecursively() }
 
-    private val entendu = Ft8Pc.Entendu(0L, "CQ K1ABC FN42", "K1ABC", null, "FN42", 1500, -10, 0.2, "FT8")
+    private val entendu = Ft8Entendu(0L, "CQ K1ABC FN42", "K1ABC", null, "FN42", 1500, -10, 0.2, "FT8")
 
     @Test fun `coupe par defaut, et rien sans frequence sure`() {
         var t = 1_760_000_000_000L

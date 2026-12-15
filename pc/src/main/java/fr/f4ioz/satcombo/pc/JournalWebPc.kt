@@ -8,6 +8,7 @@
  */
 package fr.f4ioz.satcombo.pc
 
+import fr.f4ioz.satcombo.phonie.EpellationRadio
 import fr.f4ioz.satcombo.demo.PagePc
 
 import fr.f4ioz.satcombo.demo.ApiJournalSstv
@@ -17,6 +18,8 @@ import fr.f4ioz.satcombo.domain.CadreSstv
 import fr.f4ioz.satcombo.domain.Doppler
 import fr.f4ioz.satcombo.domain.JournalFt
 import fr.f4ioz.satcombo.domain.JournalPassage
+import fr.f4ioz.satcombo.domain.LiaisonsFt
+import fr.f4ioz.satcombo.domain.StationsFt
 import fr.f4ioz.satcombo.domain.JournalPaquet
 import fr.f4ioz.satcombo.i18n.t
 import fr.f4ioz.satcombo.location.Maidenhead
@@ -36,6 +39,9 @@ class JournalWebPc(private val j: JournalPc, private val station: StationPc, pri
 
     /** The passes kept (a contact's pass, its rotor path). */
     fun passages() = j.passages()
+
+    /** The passes' reception summaries (signal, time heard, decodes, against the usual), set by Main. */
+    @Volatile var bilans: BilanReceptionPc? = null
 
     /** The page, opened at once (no code on this PC) and without the phone-only links. */
     fun page(): String = PageJournal.html()
@@ -176,7 +182,60 @@ class JournalWebPc(private val j: JournalPc, private val station: StationPc, pri
         val manquants = o.optJSONArray("manquants") ?: org.json.JSONArray()
         "{\"nom\":\"${js(o.optString("nom"))}\",\"de\":${o.optLong("debut")},\"a\":${maxOf(o.optLong("debut"), o.optLong("miseAJour"))}," +
             "\"duree\":${o.optDouble("duree", 0.0)},\"recus\":${o.optJSONArray("recus")?.length() ?: 0},\"manquants\":$manquants," +
-            "\"texte\":\"${js(v.texte)}\",\"traduction\":\"${js(v.traduction)}\",\"langue\":\"${js(v.langue)}\"}"
+            "\"texte\":\"${js(v.texte)}\",\"traduction\":\"${js(v.traduction.ifBlank { traductionsVoix()[o.optString("nom")].orEmpty() })}\"," +
+            "\"langue\":\"${js(v.langue)}\",\"tradErr\":\"${js(tradVoixErreur[o.optString("nom")].orEmpty())}\"}"
+    }
+
+    // ---- « Traduire en anglais » : the voice messages' written texts translated into English, kept (nothing translated twice)
+
+    /** Where the English translations of the voice messages are kept (`nom` → text). */
+    private fun fichierTradVoix() = File(dossier, "journal/traductions-voix.json")
+    private fun traductionsVoix(): Map<String, String> = runCatching {
+        val o = org.json.JSONObject(fichierTradVoix().readText()); o.keys().asSequence().associateWith { o.optString(it) }
+    }.getOrDefault(emptyMap())
+    private val tradVoixErreur = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val tradVoixEnCours = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /**
+     * Translates into English the written texts of the pass's voice messages ([nom]: that one only), in the background, with the subtitles' engine
+     * ([moteurSt]); the result is kept in [fichierTradVoix]. Answers at once: `ok`, or `raison` (moteur, occupe, vide).
+     */
+    private fun traduisVoix(e: JournalPassage.Entree, nom: String): ReponseWeb {
+        val fabrique = moteurSt ?: return json("{\"ok\":false,\"raison\":\"moteur\"}")
+        val deja = traductionsVoix()
+        val a = contenu.voix(e).filter { (nom.isBlank() || it.message.optString("nom") == nom) && it.texte.isNotBlank() && it.traduction.isBlank() &&
+            !deja.containsKey(it.message.optString("nom")) }
+        if (a.isEmpty()) return json("{\"ok\":false,\"raison\":\"vide\"}")
+        if (!tradVoixEnCours.compareAndSet(false, true)) return json("{\"ok\":false,\"raison\":\"occupe\"}")
+        a.forEach { tradVoixErreur.remove(it.message.optString("nom")) }
+        kotlin.concurrent.thread(name = "JournalWebPc-traduis", isDaemon = true) {
+            var moteur: MoteurPhonie? = null
+            try {
+                for ((k, v) in a.withIndex()) {
+                    val n = v.message.optString("nom")
+                    val de = v.langue.trim().lowercase().take(3)
+                    when {
+                        de.isEmpty() -> tradVoixErreur[n] = "langue"
+                        de == "en" -> tradVoixErreur[n] = "deja"
+                        else -> {
+                            if (moteur == null) moteur = fabrique(0.5).also { it.demarre() }
+                            val x = moteur.traduit(-(900_000L + k), listOf(v.texte), de, "en")?.firstOrNull()?.trim()
+                            if (x.isNullOrEmpty()) tradVoixErreur[n] = "echec"
+                            else synchronized(tradVoixEnCours) {
+                                val o = org.json.JSONObject(traductionsVoix()).put(n, x)
+                                fichierTradVoix().apply { parentFile.mkdirs() }.writeText(o.toString())
+                            }
+                        }
+                    }
+                }
+            } catch (x: Throwable) {
+                a.forEach { tradVoixErreur.putIfAbsent(it.message.optString("nom"), "moteur") }
+            } finally {
+                runCatching { moteur?.arrete() }
+                tradVoixEnCours.set(false)
+            }
+        }
+        return json("{\"ok\":true}")
     }
 
     /** A pass's voice messages: their start (first packet heard) and the length of their speech (ms). */
@@ -253,6 +312,85 @@ class JournalWebPc(private val j: JournalPc, private val station: StationPc, pri
         if (route == "/rapport" || route.startsWith("/rapport/")) return rapport?.sert(route.removePrefix("/rapport"), p) ?: NON
         if (route.startsWith("/sstv")) return sstv.sert(route, p, methode) ?: NON
         when (route) {
+            // ---- the picture or logo laid over the films: sent (the body), read back (for the page's preview), taken off
+            "/logo/envoie" -> {
+                val tmp = File.createTempFile("satme-logo", ".img", File(dossier, "tmp").apply { mkdirs() })
+                try {
+                    if (!corps(tmp)) return json("{\"ok\":false,\"erreur\":\"${js(t("pj_n_trop_gros"))}\"}")
+                    val err = LogoFilmPc.enregistre(tmp, fichierLogo)
+                    json(if (err == null) "{\"ok\":true}" else "{\"ok\":false,\"erreur\":\"${js(t("pj_logo_pas_image"))}\"}")
+                } finally { tmp.delete() }
+            }
+            // ---- the film's subtitles: what is kept for the passes, written down (the local engine, offline), the lines for the page's preview
+            "/soustitres/etat" -> {
+                val es = idsDe(p)
+                json("{\"moteur\":${moteurSt != null},\"occupe\":${stEnCours.get()},\"trad\":${tradStEnCours.get()},\"tradErr\":\"${js(tradStErreur.get())}\",\"passages\":" + es.joinToString(",", "[", "]") { e ->
+                    val l = SousTitresPc.lit(fichierSt(e))
+                    "{\"id\":\"${js(e.id)}\",\"enregistre\":${j.morceaux(e).isNotEmpty()},\"pret\":${l != null},\"nb\":${l?.repliques?.size ?: 0},\"cible\":\"${js(l?.cible.orEmpty())}\"}" } + "}")
+            }
+            "/soustitres/liste" -> {
+                val epel = p("epel") != "0"
+                val l = lisSousTitres(idsDe(p), epel)
+                // The callsigns and squares (their places in the text): shown in colour when the option is on.
+                fun marques(t: String) = if (!epel) "[]" else EpellationRadio.reperes(t).joinToString(",", "[", "]") { "[${it.debut},${it.fin}]" }
+                json("{\"repliques\":" + l.joinToString(",", "[", "]") { "{\"de\":${it.deMs},\"a\":${it.aMs},\"t\":\"${js(it.texte)}\",\"x\":\"${js(it.traduction)}\",\"c\":${it.confiance},\"mt\":${marques(it.texte)},\"mx\":${marques(it.traduction)}}" } + "}")
+            }
+            // The written lines translated into English (all, or the one beginning at « de » ms), kept in the pass's subtitle file.
+            "/soustitres/traduis" -> traduisSousTitres(idsDe(p), p("de").toLongOrNull())
+            "/soustitres/prepare" -> prepareSousTitres(idsDe(p), p("trad") == "1", p("epel") != "0", ((p("sens").toDoubleOrNull() ?: 50.0) / 100.0).coerceIn(0.0, 1.0),
+                p("net") != "0", p("langue").trim().lowercase().take(3))
+            // A bundled font for the preview's @font-face (nothing fetched from outside).
+            "/police" -> fr.f4ioz.satcombo.sstv.PlanchePolices.de(p("f"))?.let { fr.f4ioz.satcombo.sstv.PlanchePolices.octets(it) }
+                ?.let { ReponseWeb("200 OK", "font/ttf", it, "Cache-Control: max-age=86400\r\n") } ?: NON
+            // The three presets of the zones' look.
+            "/soustitres/modeles" -> json(org.json.JSONObject().also { o -> SousTitresPc.modeles().forEach { (k, v) -> o.put(k, org.json.JSONObject().put("orig", v.orig.json()).put("trad", v.trad.json())) } }.toString())
+            // ---- the music under the film, from the user's own file (kept here, its name beside): sent, taken off, asked about
+            "/musique/envoie" -> {
+                val tmp = File.createTempFile("satme-musique", ".img", File(dossier, "tmp").apply { mkdirs() })
+                try {
+                    if (!corps(tmp)) return json("{\"ok\":false,\"erreur\":\"${js(t("pj_n_trop_gros"))}\"}")
+                    val ff = RenduPc.ffmpeg() ?: return json("{\"ok\":false,\"erreur\":\"ffmpeg\"}")
+                    // Read by ffmpeg before it is kept: a sound, or refused.
+                    val essai = MusiqueFilmPc.decode(ff, tmp, 8000, 3.0)
+                    if (essai == null || essai.isEmpty()) return json("{\"ok\":false,\"erreur\":\"${js(t("pj_mus_pas_son"))}\"}")
+                    fichierMusique.parentFile.mkdirs(); tmp.copyTo(fichierMusique, overwrite = true)
+                    File(dossier, "journal/musique-film.nom").writeText(p("nom").take(80), Charsets.UTF_8)
+                    json("{\"ok\":true}")
+                } finally { tmp.delete() }
+            }
+            "/musique/efface" -> { fichierMusique.delete(); File(dossier, "journal/musique-film.nom").delete(); json("{\"ok\":true}") }
+            "/musique/etat" -> json("{\"ok\":${fichierMusique.isFile},\"nom\":\"${js(runCatching { File(dossier, "journal/musique-film.nom").readText(Charsets.UTF_8) }.getOrDefault(""))}\"}")
+            // ---- the background music made here by the optional engine (ACE-Step): what there is, a piece asked, cancelled, heard, deleted
+            "/musique/ia" -> json(musiqueIaEtat())
+            "/musique/ia/genere" -> {
+                val st = MusiqueGenereePc.style(p("style")) ?: return json("{\"ok\":false,\"raison\":\"style\"}")
+                val r = musiqueIa.genere(st, p("duree").toIntOrNull()?.takeIf { it in MusiqueGenereePc.DUREES } ?: 30, p("nom").trim().ifBlank { t("pj_musia_st_" + st.id) })
+                json(if (r == null) "{\"ok\":true}" else "{\"ok\":false,\"raison\":\"${js(if (r == "absent" || r == "deja") r else "refus")}\",\"message\":\"${js(r)}\"}")
+            }
+            "/musique/ia/annule" -> { musiqueIa.annule(); json("{\"ok\":true}") }
+            "/musique/ia/supprime" -> json("{\"ok\":${musiqueIa.supprime(p("id"))}}")
+            "/musique/ia/morceau" -> musiqueIa.morceau(p("id"))?.let { ReponseWeb("200 OK", "audio/wav", it.fichier.readBytes()) } ?: NON
+            // Where the sound is kept whole when the radio's noise is lowered (the preview's volume follows it).
+            "/parole" -> json("{\"parole\":" + zonesParole(idsDe(p)).joinToString(",", "[", "]") { "[${it.first},${it.last}]" } + "}")
+            "/gardes" -> json("{\"gardes\":" + gardesBruit(idsDe(p)).joinToString(",", "[", "]") { "[${it.first},${it.last}]" } + "}")
+            // One frame of a mascot's opening (or closing, « fin » 1), for the page's preview: the same frames as the film's.
+            "/intro/image" -> {
+                val r = IntroFilmPc.reglage(p("intro"), p("introStyle"), p("introS"), true, p("introBulle"), p("introTexte")) ?: return NON
+                val e = j.passage(p("id")) ?: idsDe(p).firstOrNull() ?: return NON
+                val info = IntroFilmPc.Info(e.satName, s.callsign, e.locator, java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.format(java.util.Date(e.debutMs)), p("titre").trim().take(120))
+                val k = p("k").toIntOrNull() ?: 0
+                val img = if (p("fin") == "1") IntroFilmPc.imageOutro(k.coerceIn(0, IntroFilmPc.nbOutro() - 1), r, info, 640, 360) else IntroFilmPc.image(k.coerceIn(0, IntroFilmPc.nbImages(r) - 1), r, info, 640, 360)
+                val o = java.io.ByteArrayOutputStream(); javax.imageio.ImageIO.write(img, "png", o)
+                ReponseWeb("200 OK", "image/png", o.toByteArray(), "Cache-Control: no-store\r\n")
+            }
+            "/logo/efface" -> { fichierLogo.delete(); LogoFilmPc.origine(fichierLogo).delete(); json("{\"ok\":true}") }
+            // Trimming and background removal, always from the original kept beside the picture (« rogner », « fond », « tol », « pip » = RRGGBB).
+            "/logo/traite" -> {
+                val r = LogoFilmPc.Reglages(p("rogner") == "1", p("fond") == "1", p("tol").toIntOrNull() ?: 20, p("pip").takeIf { it.length == 6 }?.toIntOrNull(16))
+                json(if (LogoFilmPc.applique(fichierLogo, r)) "{\"ok\":true}" else "{\"ok\":false,\"erreur\":\"${js(t("pj_logo_pas_image"))}\"}")
+            }
+            "/logo/orig" -> LogoFilmPc.origine(fichierLogo).let { o -> if (o.isFile) ReponseWeb("200 OK", "image/png", o.readBytes()) else if (fichierLogo.isFile) ReponseWeb("200 OK", "image/png", fichierLogo.readBytes()) else NON }
+            "/logo" -> if (fichierLogo.isFile) ReponseWeb("200 OK", "image/png", fichierLogo.readBytes()) else NON
             // ---- a pass from nothing: its satellite and times, then its sound, pictures and contacts
             "/nouveau/satellites" -> json(org.json.JSONArray(station.etat.value.satellites.sortedBy { it.name.uppercase() }
                 .map { org.json.JSONObject().put("nom", it.name).put("catnum", it.catalogNumber) }).toString())
@@ -307,11 +445,15 @@ class JournalWebPc(private val j: JournalPc, private val station: StationPc, pri
                         "\"el\":${Math.round(e.elMax)},\"son\":${e.enregistrements.isNotEmpty()}," +
                         "\"q\":${k.qsos.size},\"i\":${k.images.size},\"r\":${k.trames.size},\"s\":0,\"cat\":${e.avecCat},\"sm\":${e.signal.isNotEmpty()}," +
                         "\"rec\":${e.reconstitue},\"auto\":\"${js(e.auto)}\"," +
+                        (bilans?.pour(e.id)?.let { (court, tout, v) -> "\"b\":\"${js(court)}\",\"bt\":\"${js(tout)}\",\"bv\":\"$v\"," } ?: "") +
                         "\"c\":${fr.f4ioz.satcombo.domain.ContenuPassage.json(contenus[e.id].orEmpty())}}"
                 } + "}")
             }
             "/passage" -> {
                 val e = j.passage(p("id")) ?: return NON
+                // Its reception summary, when it has none yet (a pass older than the summaries) or when the pass is of the last day (a contact
+                // logged, a picture kept since): worked out aside, shown in the list next time.
+                bilans?.demande(e, force = System.currentTimeMillis() - e.finMs < 86_400_000L)
                 val l = j.liens(e)
                 val marques = j.marques(l)
                 json(buildString {
@@ -334,9 +476,9 @@ class JournalWebPc(private val j: JournalPc, private val station: StationPc, pri
                         "{\"n\":$i,\"nom\":\"${js(m.f.name)}\",\"o\":${m.origine},\"an\":${m.annonce},\"du\":${m.dureeMs}}" })
                     append(",\"sig\":").append(e.signal.joinToString(",", "[", "]") { "[${it.tMs},${it.s}]" })
                     append(",\"freq\":").append(frequences(e, l).joinToString(",", "[", "]") { "[${it.first},${it.second}]" })
-                    append(",\"ft\":").append(ftJson(e, l)).append(",\"ftAff\":").append(ftAffJson(e.options.ft))
+                    append(",\"ft\":").append(ftJson(e, l)).append(",\"ftc\":").append(ftcJson(e, l)).append(",\"lia\":").append(liaJson(e, l)).append(",\"ftAff\":").append(ftAffJson(e.options.ft))
                         .append(",\"siteFt\":").append(runCatching { siteFtPret() }.getOrDefault(false))
-                    append(",\"voix\":").append(voixJson(e)).append(",\"voixTexte\":").append(transcritVoix != null)
+                    append(",\"voix\":").append(voixJson(e)).append(",\"voixTexte\":").append(transcritVoix != null).append(",\"voixTrad\":").append(moteurSt != null)
                     append(",\"genesis\":").append(genesisJson(e)).append(",\"relire\":").append(relireGenesis != null && e.enregistrements.isNotEmpty())
                     append(",\"doppler\":").append(station.dossierDoppler?.let { fr.f4ioz.satcombo.domain.JournalDoppler.duPassage(it, e.satName, e.debutMs, e.finMs) }
                         .orEmpty().joinToString(",", "[", "]") { "\"${js(it.name)}\"" })
@@ -372,6 +514,12 @@ class JournalWebPc(private val j: JournalPc, private val station: StationPc, pri
                 val e = j.passage(p("id")) ?: return NON
                 json(j.activite(e).joinToString(",", "[", "]") { "[${it.first},${it.last}]" })
             }
+            // The recording's FT4/FT8 waterfall (the replay's panel): rows of the whole file, one block.
+            "/cascade" -> {
+                val e = j.passage(p("id")) ?: return NON
+                val m = j.morceaux(e).getOrNull(p("n").toIntOrNull() ?: -1) ?: return NON
+                json(CascadeJournal.json(m.f))
+            }
             "/son" -> {
                 val e = j.passage(p("id")) ?: return NON
                 val m = j.morceaux(e).getOrNull(p("n").toIntOrNull() ?: -1) ?: return NON
@@ -390,7 +538,7 @@ class JournalWebPc(private val j: JournalPc, private val station: StationPc, pri
             }
             "/fabrique" -> {
                 val e = j.passage(p("id")) ?: return NON
-                p("quoi").takeIf { it in setOf("son", "image", "gif", "video", "paquet") } ?: return json("{\"ok\":false,\"raison\":\"telephone\"}")
+                p("quoi").takeIf { it in setOf("son", "image", "gif", "video", "paquet", "tableau") } ?: return json("{\"ok\":false,\"raison\":\"telephone\"}")
                 // The one editor's engine, a session of this pass ([fabriqueEditeur]). The phone's words read as they always
                 // were: « avant » / « apres » the accelerated replay's seconds around a contact, « carte=1 » the map, no
                 // margin unless asked (AOS to LOS), the sound unless refused, no format the phone's 3:4.
@@ -544,11 +692,23 @@ class JournalWebPc(private val j: JournalPc, private val station: StationPc, pri
                 val e = j.passage(p("id")) ?: return NON
                 json(voixJson(e))
             }
+            "/journal/traduis" -> {
+                if (methode != "POST") return ReponseWeb("400 Bad Request", "application/json", "{\"ok\":false}".toByteArray())
+                val e = j.passage(p("id")) ?: return NON
+                traduisVoix(e, p("nom"))
+            }
             "/voix/transcrit" -> {
                 if (methode != "POST") return ReponseWeb("400 Bad Request", "application/json", "{\"ok\":false}".toByteArray())
                 val o = AssemblageVoix.fichier(dossier, p("nom"), ".json")?.let { runCatching { org.json.JSONObject(it.readText()) }.getOrNull() } ?: return NON
                 val err = transcritVoix?.invoke(o) ?: if (transcritVoix == null) "absent" else null
                 json(if (err == null) "{\"ok\":true}" else "{\"ok\":false,\"erreur\":\"${js(err)}\"}")
+            }
+            // The pass's contacts and CQs between FT4/FT8 stations, as a CSV file.
+            "/contacts-ft" -> {
+                val e = j.passage(p("id")) ?: return NON
+                val csv = LiaisonsFt.csv(liaisons(e, j.liens(e)), p("en") == "1")
+                ReponseWeb("200 OK", "text/csv; charset=utf-8", csv.toByteArray(Charsets.UTF_8),
+                    entetes = "Content-Disposition: attachment; filename=\"contacts-${e.satName.replace(Regex("[^A-Za-z0-9]+"), "-")}-${e.debutMs / 1000}.csv\"\r\n")
             }
             // A Doppler/CAT log (CSV), by its name.
             "/doppler" -> {
@@ -582,6 +742,34 @@ class JournalWebPc(private val j: JournalPc, private val station: StationPc, pri
         }
     }
 
+    /** The FT4/FT8 stations placed on the map and the globe: [de, fin, lat, lon, callsign, locator, kind] ([StationsFt]). */
+    private fun ftcJson(e: JournalPassage.Entree, l: JournalPc.Liens): String =
+        StationsFt.presences(j.ft.duPassage(e), s.callsign, l.qsos.map { it.callsign }) { Maidenhead.centre(it) }.joinToString(",", "[", "]") { p ->
+            org.json.JSONArray().put(p.deMs).put(p.finMs).put(Math.round(p.lat * 1e4) / 1e4).put(Math.round(p.lon * 1e4) / 1e4)
+                .put(p.indicatif).put(p.locator).put(p.genre).toString()
+        }
+
+    /** The pass's FT4/FT8 links between stations, contacts and CQs ([LiaisonsFt]); the log's locators known from the start. */
+    private fun liaisons(e: JournalPassage.Entree, l: JournalPc.Liens): LiaisonsFt.Resultat =
+        LiaisonsFt.analyse(j.ft.duPassage(e), s.callsign, l.qsos.filter { it.theirLocator.isNotBlank() }.associate { it.callsign.trim().uppercase() to it.theirLocator.trim().uppercase() },
+            j.ft.locatorsDuJour(e)) { Maidenhead.centre(it) }
+
+    private fun iso(c: String) = runCatching { fr.f4ioz.satcombo.domain.Dxcc.entite(c)?.iso.orEmpty() }.getOrDefault("")
+
+    /** {l: the links [de, fin, tx, rx, txLat, txLon, rxLat, rxLon], c: the contacts (… messages, sides heard, where locator A and B came from), q: the CQs (… where the locator came from)}. */
+    private fun liaJson(e: JournalPassage.Entree, l: JournalPc.Liens): String {
+        val r = liaisons(e, l)
+        fun d(x: Double?) = x?.let { Math.round(it * 1e4) / 1e4 } ?: org.json.JSONObject.NULL
+        val o = org.json.JSONObject()
+        o.put("l", org.json.JSONArray(r.liens.map { k -> org.json.JSONArray().put(k.deMs).put(k.finMs).put(k.tx).put(k.rx).put(d(k.txLat)).put(d(k.txLon)).put(d(k.rxLat)).put(d(k.rxLon)) }))
+        o.put("c", org.json.JSONArray(r.contacts.map { c ->
+            org.json.JSONArray().put(c.debutMs).put(c.finMs).put(c.a).put(c.b).put(c.locA).put(c.locB).put(c.distanceKm ?: org.json.JSONObject.NULL).put(c.mode)
+                .put(org.json.JSONArray(c.etapes)).put(c.complet).put(c.avecMoi).put(iso(c.a)).put(iso(c.b)).put(c.messages).put(c.cotes).put(c.origA).put(c.origB) }))
+        o.put("q", org.json.JSONArray(r.cqs.map { c ->
+            org.json.JSONArray().put(c.premiereMs).put(c.derniereMs).put(c.qui).put(c.locator).put(c.nb).put(org.json.JSONArray(c.repondus)).put(c.moi).put(iso(c.qui)).put(c.orig) }))
+        return o.toString()
+    }
+
     private fun ftAffJson(a: JournalFt.Affichage) = "{\"aff\":${a.affiche},\"cadre\":\"${a.cadre?.texte() ?: ""}\",\"op\":${a.opacite},\"haut\":${a.recentEnHaut}}"
 
     /** The view asked: the globe (« vue=globe »), the map (« vue=carte » or the phone's « carte=1 »), the sky; else [defaut]. */
@@ -609,13 +797,16 @@ class JournalWebPc(private val j: JournalPc, private val station: StationPc, pri
      */
     private fun fabriqueEditeur(tous: List<JournalPassage.Entree>, p: (String) -> String): ReponseWeb {
         val q = SessionRenduPc.parametres(p)
-        val quoi = p("quoi").trim().takeIf { it in setOf("video", "gif", "image", "son", "paquet") } ?: "video"
+        val quoi = p("quoi").trim().takeIf { it in setOf("video", "gif", "image", "son", "paquet", "tableau") } ?: "video"
         if (quoi == "video" && RenduPc.ffmpeg() == null) return json("{\"ok\":false,\"raison\":\"ffmpeg\"}")
         val de = p("de").toLongOrNull(); val a = p("a").toLongOrNull()
         val morceau = if (de != null && a != null && a > de && quoi != "image" && quoi != "paquet") de..a else null
         val es = tous.filter { SessionRenduPc.touche(it, q.avant, q.apres, morceau) }
         if (es.isEmpty()) return json("{\"ok\":false,\"raison\":\"vide\"}")
+        if (quoi == "tableau") return fabriqueTableau(es, q, p)
         val (n, t) = travail()
+        // What the page asked, in the log: the squelch (« att »), the sound, the stretch, the markers (to see at once what an export was given).
+        System.err.println("journal : export $quoi de ${es.size} passage(s) : att=${p("att")} attN=${p("attN")} sil=${p("sil").length} act=${p("act").length} sup=${p("sup").length} autoOff=${p("autoOff")} avecSon=${p("avecSon")} morceau=${morceau != null} marq=${p("marq").isNotEmpty()} mus=${p("mus")} accelere=${p("accelere")}")
         kotlin.concurrent.thread(name = "JournalWebPc", isDaemon = true) {
             val sortie = File(dossier, "exports").apply { mkdirs() }
             val sons = HashMap<Int, fr.f4ioz.satcombo.domain.SonPassage>()
@@ -658,6 +849,23 @@ class JournalWebPc(private val j: JournalPc, private val station: StationPc, pri
     }
 
     /**
+     * Only the table of the pass's FT4/FT8 contacts and CQs as pictures: every contact and CQ, a page per picture (one PNG, or a ZIP of PNGs), or one
+     * tall picture ([p] « tabUne »), the dark card or a light one to print (« tabClair »), the frame the export's format gives.
+     */
+    private fun fabriqueTableau(es: List<JournalPassage.Entree>, q: SessionRenduPc.Parametres, p: (String) -> String): ReponseWeb {
+        val pg: (String) -> String = { k -> when (k) { "tabFt" -> "1"; "lia" -> "0"; else -> p(k) } }
+        val scenes = es.map { e -> scene(e, null, q.titre, true, pg) }
+        if (scenes.none { sc -> sc.liaisons?.let { it.contacts.isNotEmpty() || it.cqs.isNotEmpty() } == true }) return json("{\"ok\":false,\"raison\":\"tabvide\"}")
+        val (n, t) = travail()
+        kotlin.concurrent.thread(name = "JournalWebPc", isDaemon = true) {
+            t.fichier = runCatching { ContactsFtPc.exporte(scenes, p("tabUne") == "1", p("tabClair") == "1", File(dossier, "exports")) { t.progres = it } }
+                .onFailure { System.err.println("journal : tableau de ${es.size} passage(s) : $it") }.getOrNull()
+            t.progres = 1f; t.fini = true
+        }
+        return json("{\"ok\":true,\"travail\":\"$n\",\"passages\":${es.size}}")
+    }
+
+    /**
      * The editor's session as the files play it, from the page's words [p] ([q] read from them): the same for the
      * video, the GIF, the picture and the timeline the page previews ([chronologie]) — they cannot differ.
      */
@@ -683,7 +891,14 @@ class JournalWebPc(private val j: JournalPc, private val station: StationPc, pri
             GlobeRenduPc.Autre(nomA, java.awt.Color(GlobeRenduPc.COULEURS_AUTRES[i % GlobeRenduPc.COULEURS_AUTRES.size])) { tt -> j.positionDe(nomA, e0, tt) }
         }
         val avecSon = q.son && quoi == "video"
-        val accelere = if (morceau == null && quoi != "image" && opt(p, "accelere", false)) scenes.flatMap { it.segments.orEmpty() } else null
+        // The lines moved by the film's own setting (« stDec », ms): the same for the preview, the video and the real time they are heard at.
+        val soustitres = if (p("st") != "1" || quoi == "son") emptyList()
+            else SousTitresPc.decale(lisSousTitres(es, p("epel") == "1"), (p("stDec").toLongOrNull() ?: 0L).coerceIn(-10_000L, 10_000L))
+        val accelere = if (morceau == null && quoi != "image" && opt(p, "accelere", false)) scenes.flatMap { it.segments.orEmpty() }.let { base ->
+            // Corrected by hand (« act »: kept at ×1, « sup »: sped up, « autoOff »: the automatic ones set aside).
+            val act = SessionRenduPc.zonesSilence(p("act")).first; val sup = SessionRenduPc.zonesSilence(p("sup")).first
+            if (act.isEmpty() && sup.isEmpty() && p("autoOff") != "1") base
+            else SessionRenduPc.corrigeSegments(base, act, sup, p("autoOff") == "1", (p("rapide").toIntOrNull() ?: s.journalRapide).coerceIn(2, 100)) } else null
         return SessionRenduPc.Session(scenes, q.mode, q.v, q.titre, q.vignettes,
             ouverture = opt(p, "ouverture", s.journalOuverture), recap = opt(p, "recap", s.journalRecap) && morceau == null, transition = q.transition,
             zHors = q.zHors, zPassage = q.zPassage, autres = autres, tachesAutres = q.tachesAutres, son = avecSon, avant = q.avant, apres = q.apres,
@@ -694,7 +909,34 @@ class JournalWebPc(private val j: JournalPc, private val station: StationPc, pri
             // Held down to ×4 only where something is heard (the recordings' activity, a little around it): elsewhere the paces chosen.
             entendus = if (!avecSon || !q.sonAccelere) null else es.flatMap { e -> j.activite(e).map { (it.first - ENTENDU_AUTOUR_MS)..(it.last + ENTENDU_AUTOUR_MS) } },
             // The GENESIS voice messages: heard in real time at their moment.
-            voix = if (!avecSon) emptyList() else es.flatMap { e -> voixDe(e).map { (t, d) -> (t - 1_000L)..(t + d + 2_000L) } })
+            voix = if (!avecSon) emptyList() else es.flatMap { e -> voixDe(e).map { (t, d) -> (t - 1_000L)..(t + d + 2_000L) } } + SousTitresPc.plages(soustitres),
+            // The picture or logo the user chose, over every frame (« logo » 1, its place, width and opacity).
+            logo = LogoFilmPc.depuis(p, fichierLogo),
+            // The free texts written over the film (« txt »: a JSON list).
+            textes = TexteFilmPc.depuis(p("txt")),
+            // The subtitles asked (« st » 1, « stMode »): the lines of these passes written down earlier; each one's span is heard in real time to be read.
+            soustitres = soustitres, stStyle = SousTitresPc.style(p("stz")), stSurligne = p("epel") == "1",
+            // The music under the film (« mus » 1: its level « musN » %, lowered under a voice unless « musDuck » 0) and the fade through black (« fondu » 1).
+            musique = if (p("mus") != "1" || quoi != "video") null else {
+                // A piece of the library (made here by AI: credited on the closing card unless refused), else the file chosen by hand.
+                val ia = musiqueIa.morceau(p("musId"))
+                val f = ia?.fichier ?: fichierMusique.takeIf { it.isFile }
+                f?.let { MusiqueFilmPc.Reglage(it, ((p("musN").toFloatOrNull() ?: 25f) / 100f).coerceIn(0.02f, 1f), p("musDuck") != "0", if (ia != null && p("musCredit") != "0") t("pj_musia_credit") else null) }
+            },
+            // Where speech is (« musParole », on unless 0): the music full outside, lowered under it.
+            parole = if (avecSon && quoi == "video" && p("mus") == "1" && p("musParole") != "0") zonesParole(es).takeIf { it.isNotEmpty() } else null,
+            fondu = p("fondu") == "1" && quoi == "video",
+            // The two markers (« marq »): the pass begins and ends where the user put them, the replay fast before and after.
+            marqueurs = SessionRenduPc.marqueurs(p("marq")),
+            // The radio's noise lowered (« att » 1, by « attN » %) where there is no voice nor data, with the sound asked.
+            attenuation = if (p("att") == "1" && avecSon && quoi == "video") ((p("attN").toFloatOrNull() ?: 70f) / 100f).coerceIn(0f, 1f) else 0f,
+            gardes = if (p("att") == "1" && avecSon && quoi == "video") gardesBruit(es) else emptyList(),
+            // The zones drawn by hand (« sil »): cut, or kept whole; cut by the same amount (« attN »).
+            silences = if (avecSon && quoi == "video") SessionRenduPc.zonesSilence(p("sil")).first else emptyList(),
+            gardesMan = if (avecSon && quoi == "video") SessionRenduPc.zonesSilence(p("sil")).second else emptyList(),
+            silQuantite = ((p("attN").toFloatOrNull() ?: 100f) / 100f).coerceIn(0f, 1f),
+            // The animated opening with a mascot (« intro »: gamma, kepler or doppler; « introStyle »; « introS » 3, 6 or 10 s; « outro » 1).
+            intro = if (quoi == "video") IntroFilmPc.reglage(p("intro"), p("introStyle"), p("introS"), p("outro") == "1", p("introBulle"), p("introTexte")) else null)
     }
 
     /**
@@ -817,11 +1059,177 @@ class JournalWebPc(private val j: JournalPc, private val station: StationPc, pri
             paysage = p("format") == "paysage", vertical = p("format") == "telephone", cielEntier = p("format").isNotEmpty(),
             tuile = { z, x, y -> tuile(z, x, y)?.let { f -> runCatching { javax.imageio.ImageIO.read(f) }.getOrNull() } },
             options = e.options, donnees = if (elements) runCatching { sstv.donnees(e) }.getOrNull() else null,
-            etiquettes = sstv.etiquettes(e, montrees), ssdv = ssdvVideo(e))
+            etiquettes = sstv.etiquettes(e, montrees), ssdv = ssdvVideo(e),
+            ftc = if (p("ftc") == "1") StationsFt.presences(j.ft.duPassage(e), s.callsign, l.qsos.map { it.callsign }) { Maidenhead.centre(it) } else emptyList(),
+            ftcMode = p("ftcMode").takeIf { it in setOf("indicatif", "locator", "les-deux") } ?: "indicatif",
+            liaisons = if (p("lia") == "1" || p("tabFt") == "1") liaisons(e, l) else null, affLiens = p("lia") == "1", tableauFt = p("tabFt") == "1",
+            casc = if (p("casc") == "1") j.morceaux(e).mapNotNull { m -> CascadeJournal.lignes(m.f)?.let { CascadeVideoPc.Piece(m.origine, it) } } else null,
+            cascPlace = CascadeVideoPc.Place(p("cascX").toFloatOrNull() ?: 0.02f, p("cascY").toFloatOrNull() ?: 0.38f, p("cascL").toFloatOrNull() ?: 0.46f, p("cascH").toFloatOrNull() ?: 0.58f))
     }
 
     /** The SSTV picture's place sent with a request ("auto": by itself), else the one kept. */
     private fun cadreSstv(v: String): CadreSstv? = if (v.isBlank()) CadreSstv.lit(s.journalCadreSstv) else CadreSstv.lit(v)
+
+    private fun idsDe(p: (String) -> String) = p("ids").split(',').map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(150)
+        .mapNotNull { j.passage(it) }.sortedBy { it.debutMs }
+
+    /** Where a pass's subtitles are kept. */
+    private fun fichierSt(e: JournalPassage.Entree) = SousTitresPc.fichier(File(dossier, "journal/soustitres"), e.id)
+
+    /** The speech engine for the subtitles (set by Main: its own copy of « Phonie → texte »'s, at the lowest priority); null: none. */
+    @Volatile var moteurSt: ((Double) -> MoteurPhonie)? = null
+    /** What it is told ([traduire]: with the translation). */
+    @Volatile var reglagesSt: (Boolean, Boolean) -> SousTitresPc.Reglages = { _, _ -> SousTitresPc.Reglages("", "") }
+    private val stEnCours = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /**
+     * The subtitles of the passes' recordings written down, one pass after another, kept ([fichierSt]); one job at a time
+     * (the engine is heavy), seen through « /travail » (« trouves »: the lines written, -1 when it failed, « resultat »: why).
+     */
+    /**
+     * The lines of the passes [es], each kept as written then; with [epel] their words heard put through the spelling's reading again
+     * (the lines written before it existed get it too: nothing is written to the file).
+     */
+    private fun lisSousTitres(es: List<JournalPassage.Entree>, epel: Boolean): List<SousTitresPc.Replique> {
+        val corrige = if (epel) reglagesSt(false, true).corrige else null
+        return es.flatMap { e ->
+            val lu = SousTitresPc.lit(fichierSt(e)) ?: return@flatMap emptyList()
+            if (corrige == null) lu.repliques
+            else lu.repliques.map { r -> SousTitresPc.Replique(r.deMs, r.aMs, runCatching { corrige(r.texte, lu.langue) }.getOrDefault(r.texte), r.traduction, r.confiance) }
+        }.sortedBy { it.deMs }
+    }
+
+    private val tradStEnCours = java.util.concurrent.atomic.AtomicBoolean(false)
+    /** Why the last translation of the lines failed (moteur, langue, deja, echec); blank when it went well. */
+    private val tradStErreur = java.util.concurrent.atomic.AtomicReference("")
+
+    /**
+     * The written lines of the passes [es] without a translation put into English ([de]: only the one beginning at that time), in the background,
+     * by the subtitles' engine ([moteurSt]); each file is written again with them (kept: nothing translated twice). Answers at once:
+     * `ok`, or `raison` (moteur, occupe, vide).
+     */
+    private fun traduisSousTitres(es: List<JournalPassage.Entree>, de: Long?): ReponseWeb {
+        val fabrique = moteurSt ?: return json("{\"ok\":false,\"raison\":\"moteur\"}")
+        val a = es.mapNotNull { e -> SousTitresPc.lit(fichierSt(e))?.let { e to it } }
+            .filter { (_, l) -> l.repliques.any { (de == null || it.deMs == de) && it.texte.isNotBlank() && it.traduction.isBlank() } }
+        if (a.isEmpty()) return json("{\"ok\":false,\"raison\":\"vide\"}")
+        if (!tradStEnCours.compareAndSet(false, true)) return json("{\"ok\":false,\"raison\":\"occupe\"}")
+        tradStErreur.set("")
+        kotlin.concurrent.thread(name = "JournalWebPc-traduis-st", isDaemon = true) {
+            var moteur: MoteurPhonie? = null
+            try {
+                for ((e, l) in a) {
+                    val langue = l.langue.trim().lowercase().take(3).let { if (it.isEmpty() || it == "tou" || it == "aut") "fr" else it }
+                    if (langue == "en") { tradStErreur.set("deja"); continue }
+                    val idx = l.repliques.indices.filter { (de == null || l.repliques[it].deMs == de) && l.repliques[it].texte.isNotBlank() && l.repliques[it].traduction.isBlank() }
+                    if (moteur == null) moteur = fabrique(0.5).also { it.demarre() }
+                    val x = SousTitresPc.traduitLignes(moteur, -900_000L, idx.map { l.repliques[it].texte }, langue, "en")
+                    if (x == null || x.any { it.isBlank() }) { tradStErreur.set("echec"); continue }
+                    val neuf = l.repliques.toMutableList()
+                    idx.forEachIndexed { k, i -> val r = neuf[i]; neuf[i] = SousTitresPc.Replique(r.deMs, r.aMs, r.texte, x[k].trim(), r.confiance) }
+                    fichierSt(e).writeText(SousTitresPc.json(neuf, l.cible.ifBlank { "en" }, l.langue), Charsets.UTF_8)
+                }
+            } catch (x: Throwable) { tradStErreur.set("moteur")
+            } finally { runCatching { moteur?.arrete() }; tradStEnCours.set(false) }
+        }
+        return json("{\"ok\":true}")
+    }
+
+    private fun prepareSousTitres(es: List<JournalPassage.Entree>, traduire: Boolean, epel: Boolean, sens: Double, net: Boolean = true, langueP: String = ""): ReponseWeb {
+        val fabrique = moteurSt ?: return json("{\"ok\":false,\"raison\":\"moteur\"}")
+        if (es.isEmpty()) return json("{\"ok\":false,\"raison\":\"vide\"}")
+        if (!stEnCours.compareAndSet(false, true)) return json("{\"ok\":false,\"raison\":\"occupe\"}")
+        val (n, t) = travail()
+        kotlin.concurrent.thread(name = "JournalWebPc-soustitres", isDaemon = true) {
+            var moteur: MoteurPhonie? = null
+            try {
+                val avec = es.filter { j.morceaux(it).isNotEmpty() }
+                if (avec.isEmpty()) throw IllegalStateException("aucun enregistrement de ces passages")
+                moteur = fabrique(sens).also { it.demarre() }
+                val base = reglagesSt(traduire, epel)
+                val sortie = File(dossier, "tmp").apply { mkdirs() }
+                var total = 0
+                avec.forEachIndexed { i, e ->
+                    val m = j.morceaux(e)
+                    val d0 = m.minOf { it.origine }; val a0 = m.maxOf { it.origine + it.dureeMs }
+                    val sp = fr.f4ioz.satcombo.domain.SonPassage.fabrique(m, d0, a0, sortie, JournalPc.decodeur) ?: return@forEachIndexed
+                    try {
+                        val r = SousTitresPc.reglagesPassage(base, e.catnum, net, langueP, sens)
+                        val l = SousTitresPc.ecrit(sp.source(d0, null, 0), sp.rate, d0, moteur, r, progres = { x -> t.progres = (i + x) / avec.size }, dureeMs = a0 - d0)
+                        fichierSt(e).also { it.parentFile.mkdirs() }.writeText(SousTitresPc.json(l, r.cible, r.langue), Charsets.UTF_8)
+                        total += l.size
+                    } finally { sp.close() }
+                }
+                t.trouves = total
+            } catch (x: Exception) {
+                System.err.println("journal : sous-titres : $x")
+                t.trouves = -1; t.resultat = "{\"erreur\":\"${js((x.message ?: x.toString()).take(300))}\"}"
+            } finally {
+                runCatching { moteur?.arrete() }
+                stEnCours.set(false); t.progres = 1f; t.fini = true
+            }
+        }
+        return json("{\"ok\":true,\"travail\":\"$n\",\"passages\":${es.size}}")
+    }
+
+    /** The optional music engine (ACE-Step): its script as set (« pc_musique_script ») or beside SatMe's data; never in the demo. */
+    val musiqueIa = MusiqueGenereePc(File(dossier, "journal/musique"),
+        { station.stockage.getString("pc_musique_script", null)?.trim()?.takeIf { it.isNotEmpty() }?.let { File(it) } ?: File(dossier, "musique/genere.sh") },
+        { occupeMusique() })
+
+    /** Why a piece cannot be made now: a pass under way or within 10 minutes (the followed one and the next), in the script's own words. */
+    private fun occupeMusique(): String? {
+        val maintenant = System.currentTimeMillis(); val e = station.etat.value
+        return (listOfNotNull(e.passage) + e.passagesSuivi).firstOrNull { it.aosEpochMs - MusiqueGenereePc.MARGE_MS <= maintenant && maintenant <= it.losEpochMs + 60_000L }
+            ?.let { "Refus : passage de ${it.satName} dans ${maxOf(0L, (it.aosEpochMs - maintenant) / 60_000L)} min (ou en cours)." }
+    }
+
+    private fun musiqueIaEtat(): String {
+        val o = org.json.JSONObject().put("dispo", musiqueIa.disponible())
+        o.put("styles", org.json.JSONArray(MusiqueGenereePc.STYLES.map { it.id })).put("durees", org.json.JSONArray(MusiqueGenereePc.DUREES))
+        o.put("bibliotheque", org.json.JSONArray(musiqueIa.bibliotheque().map { it.json() }))
+        musiqueIa.travail?.let { w -> o.put("travail", org.json.JSONObject().put("etat", w.etat).put("message", w.message).put("style", w.style).put("progres", musiqueIa.progres().toDouble()).put("id", w.id)) }
+        return o.toString()
+    }
+
+    /**
+     * Where the sound of the passes is worth keeping whole (real time, ms): where the recordings show activity, the digital zones and
+     * voices, the pictures, contacts and packets, the GENESIS voices and the subtitles' lines, each a second around; merged.
+     */
+    private fun gardesBruit(es: List<JournalPassage.Entree>): List<LongRange> {
+        val l = ArrayList<LongRange>()
+        for (e in es) {
+            runCatching { l += j.activite(e) }
+            runCatching { l += j.zones(e).map { it.debutMs..it.finMs } }
+            runCatching { l += j.marques(j.liens(e)).filter { it.type != JournalPassage.TypeMarque.SIGNET }.map { it.debutMs..it.finMs } }
+            runCatching { l += voixDe(e).map { (t, d) -> t..(t + d) } }
+            runCatching { l += SousTitresPc.lit(fichierSt(e))?.repliques.orEmpty().map { it.deMs..it.aMs } }
+        }
+        val tri = l.map { (it.first - 1_000L)..(it.last + 1_000L) }.sortedBy { it.first }
+        val out = ArrayList<LongRange>()
+        for (r in tri) { val d = out.lastOrNull(); if (d != null && r.first <= d.last) out[out.size - 1] = d.first..maxOf(d.last, r.last) else out += r }
+        return out
+    }
+
+    /** Where speech is in the passes (real time, ms): the subtitles' lines and voice messages, else the voice zones; merged. */
+    private fun zonesParole(es: List<JournalPassage.Entree>): List<LongRange> {
+        val rep = ArrayList<LongRange>(); val voix = ArrayList<LongRange>(); val ph = ArrayList<LongRange>()
+        for (e in es) {
+            runCatching { rep += SousTitresPc.lit(fichierSt(e))?.repliques.orEmpty().map { it.deMs..it.aMs } }
+            runCatching { voix += voixDe(e).map { (t, d) -> t..(t + d) } }
+            runCatching { ph += j.zones(e).filter { it.mode == "PHONIE" }.map { it.debutMs..it.finMs } }
+        }
+        val z = MusiqueFilmPc.zonesParole(rep, voix, ph)
+        if (z.isNotEmpty()) return z
+        // Nothing written down: the sound itself (a voice's syllables, not the energy).
+        return MusiqueFilmPc.zonesParole(es.flatMap { runCatching { j.paroleSignal(it) }.getOrDefault(emptyList()) }, emptyList(), emptyList())
+    }
+
+    /** The music chosen for the films (the user's own file, as it was). */
+    private val fichierMusique get() = File(dossier, "journal/musique-film.dat")
+
+    /** The picture or logo chosen for the films, kept as a PNG in the data folder. */
+    private val fichierLogo get() = File(dossier, "journal/logo-film.png")
 
     /** Told of each video made by the editor (« Réglages › Envoyer vers un site web »). */
     @Volatile var videoFaite: (File) -> Unit = {}

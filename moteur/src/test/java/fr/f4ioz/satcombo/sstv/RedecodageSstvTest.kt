@@ -12,12 +12,21 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.After
+import org.junit.Before
 import org.junit.Test
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /** The whole-picture decoding ([RedecodageSstv]) on Robot 36 signals made here: clock drift, late start, noise. */
 class RedecodageSstvTest {
+
+    // These measure the decoder's exactness on clean, noise-free, hard-edged signals: the band-pass
+    // ([BandePasseSstv]) rounds such edges a little (and is tested in BandePasseSstvTest, on the real corpus).
+    private var bandeAvant = true
+    @Before fun sansBande() { bandeAvant = RedecodageSstv.bandeParDefaut; RedecodageSstv.bandeParDefaut = false }
+    @After fun rendLaBande() { RedecodageSstv.bandeParDefaut = bandeAvant }
+
 
     private val r36 = SstvMode.byName("Robot 36")!!
     private val rate = 12_000

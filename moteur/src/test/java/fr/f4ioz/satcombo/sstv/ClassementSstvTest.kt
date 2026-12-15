@@ -216,4 +216,30 @@ class ClassementSstvTest {
         assertEquals(mapOf(0 to "b", 1 to "c", 2 to "d"), Planche.remplitParReception(12, im, sig))
         assertEquals(mapOf(0 to "b"), Planche.remplitParReception(1, im, sig))
     }
+
+    @Test fun les_series_12_et_24_d_un_meme_passage_font_deux_blocs() {
+        fun lu(an: ClassementSstv.Analyse, n: Int, sur: Int) = ClassementSstv.avecLu(an, n, 35, LectureDiapo.Lecture(n, sur, 35, source = 2))
+        val d3 = diapo(3); val d20 = diapo(20)
+        // The same slide number in both series, the pictures received in turn.
+        val im = linkedMapOf(
+            "s3" to lu(a(d3), 3, 12), "t3" to lu(a(diapo(9)), 3, 24), "t20" to lu(a(d20), 20, 24),
+            "s20" to lu(a(diapo(11)), 11, 12))
+        val shots = im.keys.mapIndexed { i, n -> shot(n, 1000L + i) }
+        val g = ClassementSstv.groupe(shots, im)
+        assertEquals(listOf(12, 12, 24, 24), g.map { it.total })
+        assertEquals(listOf(3, 11, 3, 20), g.map { it.diapo })
+        assertEquals("3/24", ClassementSstv.badge(g[2].diapo, g[2].total, g[2].origine))
+    }
+
+    @Test fun un_numero_lu_au_dessus_de_12_n_est_pas_sur_12() {
+        val d = diapo(5)
+        val base = a(d)
+        val lec = { n: Int -> ClassementSstv.avecLu(base, n, 35, LectureDiapo.Lecture(n, 12, 35, source = 1)) }
+        val im = mutableMapOf("p" to lec(3), "q" to lec(22), "r" to lec(14))
+        val shots = listOf(shot("p", 1), shot("q", 2), shot("r", 3))
+        ClassementGalerie { null }.totauxLus(shots, im, mapOf("r" to LectureIaFile.Lue(14, 24, 35, 0L)))
+        assertEquals(12, im["p"]!!.lecture!!.sur)
+        assertEquals(24, im["q"]!!.lecture!!.sur)
+        assertEquals(24, im["r"]!!.lecture!!.sur)
+    }
 }

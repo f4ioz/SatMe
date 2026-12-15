@@ -55,7 +55,12 @@ object IaSstv {
      *    1024): smaller takes less memory, more tiles and time;
      *  - [recouvrement]: the overlap between tiles (8 to a quarter of a tile);
      *  - [avantCouleur]: the IA before the colour correction (its measures
-     *    then taken on the denoised picture), else after (the default).
+     *    then taken on the denoised picture), else after (the default);
+     *  - [nettete]: « Netteté après IA », 0 to 150 %: a soft unsharp mask
+     *    ([netteteDouce], radius 1 px) on the denoised picture — the model
+     *    smooths (about −56 % of the edges' contrast measured), the mask gives
+     *    it back; 100 % is the « douce » mask tried on 13 pictures, 80 % the
+     *    default, 0 off. It is part of the IA's work: the picture stays « IA ».
      * [borne] keeps each in its range.
      */
     data class Reglages(
@@ -63,15 +68,20 @@ object IaSstv {
         val tuile: Int = TUILE,
         val recouvrement: Int = RECOUVREMENT,
         val avantCouleur: Boolean = false,
+        val nettete: Int = NETTETE_DEFAUT,
     ) {
         fun borne(): Reglages {
             val t = (tuile.coerceIn(TUILE_MIN, TUILE_MAX) / MULTIPLE) * MULTIPLE
-            return Reglages(force.coerceIn(0, 100), t, recouvrement.coerceIn(RECOUVREMENT_MIN, t / 4), avantCouleur)
+            return Reglages(force.coerceIn(0, 100), t, recouvrement.coerceIn(RECOUVREMENT_MIN, t / 4), avantCouleur, nettete.coerceIn(0, NETTETE_MAX))
         }
 
         /** What the sidecars keep: another code makes the pictures again (the threads are not in it: the same picture). */
-        fun code(): String = "f" + force + "t" + tuile + "r" + recouvrement + (if (avantCouleur) "a" else "p")
+        fun code(): String = "f" + force + "t" + tuile + "r" + recouvrement + "n" + nettete + (if (avantCouleur) "a" else "p")
     }
+
+    /** « Netteté après IA »: its default and its largest, %. */
+    const val NETTETE_DEFAUT = 80
+    const val NETTETE_MAX = 150
 
     const val TUILE_MIN = 128
     const val TUILE_MAX = 1024
@@ -125,7 +135,7 @@ object IaSstv {
         }
         // Blended over the picture given at [Reglages.force].
         val f = r.force / 100f
-        return IntArray(w * h) { o ->
+        val melange = IntArray(w * h) { o ->
             val e = px[o]
             fun c(k: Int): Int {
                 val d = acc[k * w * h + o] / poids[o] * 255f
@@ -135,6 +145,37 @@ object IaSstv {
             }
             (0xFF shl 24) or (c(0) shl 16) or (c(1) shl 8) or c(2)
         }
+        return netteteDouce(melange, w, h, r.nettete)
+    }
+
+    /**
+     * A soft unsharp mask: each channel [v] becomes v + (v − blur) × [pour100] / 100, the blur a Gaussian of
+     * σ = 1 px (what the essai of 10/11/2026 used: radius 1, threshold 0), kept in 0..255. 0 gives the picture
+     * back as it is (a copy).
+     */
+    fun netteteDouce(px: IntArray, w: Int, h: Int, pour100: Int): IntArray {
+        if (pour100 <= 0 || w < 2 || h < 2) return px.copyOf()
+        val k = floatArrayOf(0.0044f, 0.0540f, 0.2420f, 0.3990f, 0.2420f, 0.0540f, 0.0044f)
+        val somme = k.sum(); for (i in k.indices) k[i] /= somme
+        val a = pour100 / 100f
+        val sortie = IntArray(w * h) { px[it] and (0xFF shl 24) }
+        val canal = FloatArray(w * h); val tmp = FloatArray(w * h)
+        for (c in 0..2) {
+            val dec = 16 - 8 * c
+            for (i in canal.indices) canal[i] = ((px[i] shr dec) and 0xFF).toFloat()
+            for (y in 0 until h) for (x in 0 until w) {
+                var s = 0f
+                for (j in -3..3) s += k[j + 3] * canal[y * w + (x + j).coerceIn(0, w - 1)]
+                tmp[y * w + x] = s
+            }
+            for (y in 0 until h) for (x in 0 until w) {
+                var s = 0f
+                for (j in -3..3) s += k[j + 3] * tmp[(y + j).coerceIn(0, h - 1) * w + x]
+                val v = canal[y * w + x]
+                sortie[y * w + x] = sortie[y * w + x] or (Math.round(v + (v - s) * a).coerceIn(0, 255) shl dec)
+            }
+        }
+        return sortie
     }
 
     /** Index [i] of a side [n] long, mirrored beyond its end. */

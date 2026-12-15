@@ -25,6 +25,7 @@ import fr.f4ioz.satcombo.domain.Convertisseur
 import fr.f4ioz.satcombo.domain.TableConversion
 import fr.f4ioz.satcombo.domain.UsageConversion
 import fr.f4ioz.satcombo.domain.Doppler
+import fr.f4ioz.satcombo.domain.MemoireLiaison
 import fr.f4ioz.satcombo.domain.PassPredictor
 import fr.f4ioz.satcombo.location.Maidenhead
 import fr.f4ioz.satcombo.plateforme.PortsSerie
@@ -43,6 +44,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -80,6 +83,8 @@ data class EtatPc(
     /** The link's state in words: silent since, next try, the last refusal (dated); "" when all is well. */
     val catLiaison: String = "",
     val maintienDoppler: Boolean = false,
+    /** « Direct (sans satellite) »: the hold above, named and kept across the passes; the modules work the rig's dial ([fr.f4ioz.satcombo.station.ModeDirect]). */
+    val direct: Boolean = false,
     /** The satellites marked ★ (catalog numbers). */
     val favoris: Set<Int> = emptySet(),
     /** amsat.org's status page: is each satellite heard these days (by AMSAT name). */
@@ -172,6 +177,9 @@ class StationPc(
      */
     @Volatile var afcSstvHz: Long = 0L
 
+    /** The telemetry automatic tuning's share (RX only, sky Hz), added beside the SSTV one ([TelemesurePc.calageActif]); 0 when off. */
+    @Volatile var afcTlmHz: Long = 0L
+
     /**
      * The access tone the Doppler loop arms (tenths of Hz; 0: none; -1: from
      * the transmitter's description, as always). Set by « Trafic satellite »
@@ -188,16 +196,20 @@ class StationPc(
         // A pair with only its TX rig: nothing to read back.
         override fun emetSeul() = _etat.value.catModele in PAIRES && !paire.rx.isOpen && paire.tx.isOpen
         override fun aprsEnEmission() = false
-        override fun satellite() = _etat.value.position
-        override fun catnum() = _etat.value.suivi?.catalogNumber
-        override fun transpondeur() = emetteurChoisi()
-        override fun sousHorizonAussi() = catSousHorizon
+        override fun texteCwEnCours() = texteCwTenu()
+        // In direct mode the loop is told of no satellite at all: it only reads the dial, as below the horizon.
+        override fun satellite() = _etat.value.let { if (it.direct) null else it.position }
+        override fun catnum() = _etat.value.let { if (it.direct) null else it.suivi?.catalogNumber }
+        override fun transpondeur() = if (_etat.value.direct) null else emetteurChoisi()
+        override fun sousHorizonAussi() = catSousHorizon && !_etat.value.direct
         override fun calibrationHz() = _etat.value.calibHz
         override fun decalageTxHz() = _etat.value.txShiftHz
         override fun poseDecalageTx(hz: Long) = reglageSat(txHz = hz)
         override fun decalageRxHz() = ecouteGenesisHz()
-        override fun afcRxHz() = afcSstvHz
-        override fun modeCw() = false
+        override fun afcRxHz() = afcSstvHz + afcTlmHz
+        // The CW module activated (the CW decoder switched on): a linear transponder's two legs in CW, until FT4/FT8 is activated.
+        override fun modeCw() = moduleTrafic == fr.f4ioz.satcombo.station.ModuleTrafic.Decodeur.CW
+        override fun monteeCw() = monteeCwTenue()
         // QO-100 drives the rig itself, when asked: the Doppler loop then holds.
         override fun maintienDoppler() = _etat.value.maintienDoppler || qo100.etat.value.auPoste
         override fun dopplerRx() = true
@@ -224,6 +236,11 @@ class StationPc(
         override fun donnees() = runCatching { donneesFt8() }.getOrDefault(false)
         override fun emissionEnCours() = runCatching { posteEmet() }.getOrDefault(false)
         override fun dopplerFin() = runCatching { dopplerFinFt8() }.getOrDefault(false)
+        // The range rate of the very instant the loop writes (the position above is a second old, more when the station is busy).
+        override fun vitesseRadialeA(tMs: Long): Double? {
+            val e = _etat.value
+            return predicteur.positionAt(e.suivi ?: return null, e.observateur ?: return null, tMs).rangeRateKmS
+        }
     }, horloge)
 
     // ---------------------------------------------------------------- data mode (USB-D) for FT8/FT4
@@ -261,12 +278,24 @@ class StationPc(
         return if (pilotageDoppler() && boucle != null) boucle else modeLu ?: boucle
     }
 
+    /** The rig seen keyed while SatMe held its data mode and was not keying it itself (the operator's own PTT, VOX): when. */
+    @Volatile private var pttPosteMs = Long.MIN_VALUE / 2
+    private var pttLuMs = Long.MIN_VALUE / 2
+
+    /** The operator keys the rig by hand now (read every second, only while the data mode is held for FT8/FT4 on an IC-9700). */
+    fun pttALaMain(): Boolean = horloge() - pttPosteMs < 3_000L
+
     /** Between two Doppler rounds: the data modes switched or put back, the mode read for the tab. */
     private suspend fun tourDonnees() {
         val poste = posteCourant()
         val emet = runCatching { posteEmet() }.getOrDefault(false)
-        basculeDonnees.tour(poste, runCatching { donneesFt8() }.getOrDefault(false), emet)
+        val voulu = runCatching { donneesFt8() }.getOrDefault(false)
+        basculeDonnees.tour(poste, voulu, emet)
         val t = horloge()
+        if (voulu && !emet && posteIc9700() && t - pttLuMs >= 1_000L) {
+            pttLuMs = t
+            if (civ.isTransmitting() == true) pttPosteMs = t
+        }
         if (posteIc9700() && !emet && !pilotageDoppler() && t - modeDemandeMs < 3_000L && t - modeLuMs >= 2_000L) {
             modeLuMs = t
             val m = civ.readMode()
@@ -345,8 +374,17 @@ class StationPc(
      * front of it (a 28 MHz transverter's, which no satellite rig band holds).
      */
     fun atteignableCat(posteHz: Long): Boolean =
-        (fr.f4ioz.satcombo.cat.BandPlan.band(posteHz) != fr.f4ioz.satcombo.cat.BandPlan.Band.AUTRE && couvertParLePoste(posteHz)) ||
+        ((fr.f4ioz.satcombo.cat.BandPlan.band(posteHz) != fr.f4ioz.satcombo.cat.BandPlan.Band.AUTRE || bandeSatelliteDuPoste(posteHz)) && couvertParLePoste(posteHz)) ||
             TableConversion.fiConnue(bandes(), posteHz, UsageConversion.CAT_RX) || TableConversion.fiConnue(bandes(), posteHz, UsageConversion.CAT_TX)
+
+    /**
+     * A band outside 2 m / 70 cm / 23 cm that the rig's own satellite mode works on (the TS-2000's 10 m: AO-7 mode A
+     * downlink at 29 MHz). Without it the guard dropped such a downlink, the loop saying « pilote » all the while.
+     */
+    private fun bandeSatelliteDuPoste(hz: Long): Boolean {
+        val m = _etat.value.catModele
+        return m != "PAIRE" && fr.f4ioz.satcombo.cat.BandesPoste.bandes(m)?.any { hz in it && it.satellite } == true
+    }
 
     /** The rig's own coverage ([fr.f4ioz.satcombo.cat.BandesPoste]): a pair, either of its two rigs. */
     private fun couvertParLePoste(hz: Long): Boolean {
@@ -380,6 +418,8 @@ class StationPc(
     private fun cielAttendu(descente: Boolean): Long? {
         val q = qo100.etat.value
         if (q.auPoste) return if (descente) q.descenteHz else q.monteeHz
+        // Direct mode: the dial is where the operator put it, no satellite's frequency is expected.
+        if (_etat.value.direct) return null
         val t = emetteurChoisi() ?: return null
         return if (descente) t.downlinkLowHz else t.uplinkLowHz
     }
@@ -554,6 +594,24 @@ class StationPc(
         return runCatching { predicteur.samplePositions(sat, obs, ts).map { it.azimuthDeg to it.elevationDeg } }.getOrNull()
     }
 
+    /**
+     * The pass of [catnum] that begins at [aosMs] (one of the lists'), looked at before it happens: its path, its
+     * culmination, the Doppler on its main downlink. Read only — nothing is followed, tuned or moved. Null when unknown.
+     */
+    fun apercuPassage(catnum: Int, aosMs: Long): org.json.JSONObject? {
+        val e = _etat.value
+        val p = fr.f4ioz.satcombo.domain.ApercuPassage.retrouve(listOfNotNull(e.passage) + e.passagesSuivi + suivi3j + e.passages, catnum, aosMs) ?: return null
+        val sat = e.satellites.firstOrNull { it.catalogNumber == catnum } ?: return null
+        val obs = e.observateur ?: return null
+        if (!PassPredictor.elementsUtilisables(sat)) return null
+        val a = runCatching { fr.f4ioz.satcombo.domain.ApercuPassage.calcule(predicteur, sat, obs, p) }.getOrNull() ?: return null
+        // The downlink the Doppler is told for: the one chosen when the satellite is followed, else the one kept for it, else its first live one known (nothing downloaded).
+        val emetteur = (if (e.suivi?.catalogNumber == catnum) emetteurChoisi() else null)?.takeIf { it.downlinkLowHz != null }
+            ?: runCatching { emetteursConnus()[catnum].orEmpty().filter { it.alive && it.downlinkLowHz != null } }.getOrDefault(emptyList())
+                .let { l -> val d = runCatching { emetteurChoisiPour(catnum) }.getOrNull(); l.firstOrNull { it.description == d } ?: l.firstOrNull() }
+        return fr.f4ioz.satcombo.demo.ApiStation.apercuPassage(p, a, emetteur, skedsDu(p), auAgenda(p), settings.masqueHorizon.elevationsDeg, sat.epochMs)
+    }
+
     /** The epoch of [catnum]'s elements, null unknown. */
     fun epoqueElements(catnum: Int): Long? = _etat.value.satellites.firstOrNull { it.catalogNumber == catnum }?.epochMs
 
@@ -630,6 +688,8 @@ class StationPc(
      */
     fun qo100AuPoste(on: Boolean) {
         if (on == qo100.etat.value.auPoste) return
+        // QO-100 taken at the rig is the operator's later gesture: the direct mode ends (QO-100 then holds the rig itself).
+        if (on && _etat.value.direct) quitteDirect()
         if (on) reposAvantQo100 = _etat.value.repos
         qo100.auPoste(on)
         if (!on) {
@@ -812,14 +872,20 @@ class StationPc(
         // Its next passes, again when they move on (one gone) or the satellite changed.
         val suivants = e.passagesSuivi
         val aRefaire = sat != null && obs != null && (suivants.isEmpty() || suivants.first().losEpochMs < maintenant ||
-            suivants.first().catalogNumber != sat.catalogNumber) && maintenant - derniereSuite >= 60_000L
+            suivants.first().catalogNumber != sat.catalogNumber) &&
+            // Another satellite chosen: worked out at once (the 72 h list of the page waits for it), not after the minute between two tries.
+            (maintenant - derniereSuite >= 60_000L || suiteCatnum != sat.catalogNumber)
         val nouveaux = if (aRefaire) {
             derniereSuite = maintenant
+            suiteCatnum = sat!!.catalogNumber
             val masque = settings.masqueHorizon
-            withContext(Dispatchers.Default) {
+            val tous = withContext(Dispatchers.Default) {
                 runCatching { predicteur.upcomingPasses(sat!!, obs!!, maintenant - 30 * 60_000L, 72, settings.minElevDeg.toDouble(), masque) }
-                    .getOrDefault(emptyList()).filter { it.losEpochMs >= maintenant }.take(8)
+                    .getOrDefault(emptyList()).filter { it.losEpochMs >= maintenant }
             }
+            // The whole 72 h kept as worked out (the state keeps 8 for /api/etat, polled every second); read on demand by /api/suivi/passages.
+            suivi3j = tous
+            tous.take(8)
         } else suivants
         val fini = e.passage?.takeIf { it.losEpochMs < maintenant && it != passage && it.catalogNumber == sat?.catalogNumber }
         change { copy(maintenant = maintenant, position = pos, passage = passage, arc = arc, passagesSuivi = nouveaux,
@@ -827,16 +893,42 @@ class StationPc(
         runCatching { noteDoppler(maintenant) }
     }
     @Volatile private var derniereSuite = 0L
+    /** The satellite the last 72 h were worked out for (0: none yet). */
+    @Volatile private var suiteCatnum = 0
+    @Volatile private var suivi3j: List<SatPass> = emptyList()
+
+    /** The followed satellite's passes of the next 72 h (already worked out for the state: no new calculation), grouped by day. */
+    fun passagesSuivi3j(decalageMin: Int): Pair<Long, List<fr.f4ioz.satcombo.domain.PassagesSuiviJours.Jour>> {
+        val e = _etat.value
+        val n = e.maintenant.takeIf { it > 0L } ?: System.currentTimeMillis()
+        val l = suivi3j.filter { it.catalogNumber == e.suivi?.catalogNumber }
+        return n to fr.f4ioz.satcombo.domain.PassagesSuiviJours.groupe(l, n, decalageMin * 60_000L)
+    }
 
     // --------------------------------------------------------------- agenda
 
     /** An appointment's satellite among the known ones (names compared on letters and digits). */
     private fun satDe(nom: String): TleEntry? {
-        fun n(s: String) = s.uppercase().replace(Regex("[^A-Z0-9]"), "")
-        val k = n(nom)
+        val k = nomNormalise(nom)
         if (k.isEmpty()) return null
         val l = _etat.value.satellites
-        return l.firstOrNull { n(it.name) == k } ?: if (k.contains("ISS")) l.firstOrNull { n(it.name) == "ISS" || it.catalogNumber == 25544 } else null
+        val index = indexNoms(l)
+        return index[k] ?: if (k.contains("ISS")) (index["ISS"] ?: l.firstOrNull { it.catalogNumber == 25544 }) else null
+    }
+
+    private fun nomNormalise(s: String) = s.uppercase().replace(NON_ALNUM, "")
+
+    /**
+     * The satellites by normalised name (the first of the list for a name), made once for each list: with SatNOGS' ~1700 satellites
+     * ticked, comparing every name with a new Regex for each pass of each appointment took twenty seconds to fill the passes list.
+     */
+    @Volatile private var indexNomsCache: Pair<List<TleEntry>, Map<String, TleEntry>>? = null
+    private fun indexNoms(l: List<TleEntry>): Map<String, TleEntry> {
+        indexNomsCache?.let { (liste, m) -> if (liste === l) return m }
+        val m = HashMap<String, TleEntry>(l.size * 2)
+        for (e in l) m.putIfAbsent(nomNormalise(e.name), e)
+        indexNomsCache = l to m
+        return m
     }
 
     /** The appointments already followed by themselves: each once, the operator free to change after. */
@@ -1057,11 +1149,103 @@ class StationPc(
     }
 
     /** A sked into the agenda (its window), as an appointment of kind SKED. */
-    fun skedAgenda(catnum: Int, locator: String, deMs: Long, aMs: Long) {
+    fun skedAgenda(catnum: Int, locator: String, deMs: Long, aMs: Long, indicatif: String = "", note: String = "") {
         val sat = _etat.value.satellites.firstOrNull { it.catalogNumber == catnum } ?: return
-        fr.f4ioz.satcombo.demo.ApiCalculs.skedAgenda(stockageAgenda, sat, locator, deMs, aMs, horloge())
+        fr.f4ioz.satcombo.demo.ApiCalculs.skedAgenda(stockageAgenda, sat, locator, deMs, aMs, horloge(), indicatif, note)
         change { copy(agenda = AgendaStore.load(stockageAgenda)) }
     }
+
+    /** The windows of the next 48 hours both stations see any of [catnums] (the engine's [fr.f4ioz.satcombo.domain.PlanningSked]); null: not a square. */
+    suspend fun skeds(catnums: List<Int>, locator: String, minElAutre: Double, deMs: Long = 0L, aMs: Long = 0L): List<fr.f4ioz.satcombo.demo.ApiCalculs.FenetreSked>? = withContext(Dispatchers.Default) {
+        val e = _etat.value
+        val sats = catnums.distinct().mapNotNull { n -> e.satellites.firstOrNull { it.catalogNumber == n } }
+        val a = e.observateur ?: return@withContext emptyList()
+        fr.f4ioz.satcombo.demo.ApiCalculs.skeds(predicteur, sats, a, locator, settings.minElevDeg.toDouble(), minElAutre, horloge(), deMs, aMs)
+    }
+
+    private fun emetteursSked(): Map<Int, List<fr.f4ioz.satcombo.data.Transmitter>> = runCatching { catalogue.emetteursConnus(horloge()) }.getOrDefault(emptyMap())
+
+    /** One window told in full (both passes, azimuths, Doppler, frequencies, distance): the Sked tab's panel. */
+    suspend fun detailSked(catnum: Int, locator: String, indicatif: String, deMs: Long, aMs: Long): fr.f4ioz.satcombo.domain.PlanningSked.Detail? = withContext(Dispatchers.Default) {
+        val e = _etat.value
+        val sat = e.satellites.firstOrNull { it.catalogNumber == catnum } ?: return@withContext null
+        val a = e.observateur ?: return@withContext null
+        val lui = fr.f4ioz.satcombo.domain.PlanningSked.correspondant(locator, indicatif) ?: return@withContext null
+        val f = fr.f4ioz.satcombo.domain.PlanningSked.retrouve(predicteur, sat, a, lui.obs, fr.f4ioz.satcombo.domain.PlanningSked.Choix(catnum, deMs, aMs)) ?: return@withContext null
+        fr.f4ioz.satcombo.domain.PlanningSked.detail(predicteur, f, a, lui, emetteursSked()[catnum].orEmpty())
+    }
+
+    /** What the Sked tab's exports are made of: the windows chosen, computed again, with the other station. */
+    class ExportSked(val obs: fr.f4ioz.satcombo.data.Observer, val lui: fr.f4ioz.satcombo.domain.PlanningSked.Correspondant,
+                     val fenetres: List<fr.f4ioz.satcombo.domain.PlanningSked.Fenetre>, val emetteurs: Map<Int, List<fr.f4ioz.satcombo.data.Transmitter>>,
+                     val indicatif: String, val locator: String, val distanceKm: Double)
+
+    /** The windows [choix] stands for, with [locator]'s station; null when my place or its square is unknown. */
+    suspend fun exportSked(choix: List<fr.f4ioz.satcombo.domain.PlanningSked.Choix>, locator: String, indicatif: String): ExportSked? = withContext(Dispatchers.Default) {
+        val e = _etat.value
+        val a = e.observateur ?: return@withContext null
+        val lui = fr.f4ioz.satcombo.domain.PlanningSked.correspondant(locator, indicatif) ?: return@withContext null
+        val l = fr.f4ioz.satcombo.domain.PlanningSked.retrouve(predicteur, e.satellites, a, lui.obs, choix)
+        ExportSked(a, lui, l, emetteursSked(), e.indicatif, e.locator, fr.f4ioz.satcombo.sonde.Geo.distanceKm(a.latDeg, a.lonDeg, lui.obs.latDeg, lui.obs.lonDeg))
+    }
+
+    /** The planning sheet ([fr.f4ioz.satcombo.domain.FichePlanning]) of [x]'s skeds. */
+    fun ficheSkeds(x: ExportSked, zone: java.time.ZoneId, note: String, minElAutre: Double, periode: Pair<Long, Long>? = null): fr.f4ioz.satcombo.domain.FichePlanning.Donnees =
+        fr.f4ioz.satcombo.domain.PlanningSked.fiche(predicteur, x.obs, x.lui, x.fenetres, x.emetteurs, zone, horloge(), x.indicatif, x.locator, minElAutre, note, periode)
+
+    /** Several skeds into the agenda (with their reminder); the number put in, those already there left. */
+    fun skedsAgenda(x: ExportSked, note: String, avanceMin: Int): Int {
+        val n = fr.f4ioz.satcombo.demo.ApiCalculs.skedsAgenda(stockageAgenda, _etat.value.agenda, x.fenetres.map { Triple(it.sat, it.deMs, it.aMs) },
+            x.lui.locator, x.lui.indicatif, note, avanceMin, horloge())
+        change { copy(agenda = AgendaStore.load(stockageAgenda)) }
+        return n
+    }
+
+    // ------------------------------------------------------- demo planning
+
+    /** The satellites to offer for the demo planning: name, catalogue number, favourite or not. */
+    fun satellitesPlanning(): List<Triple<String, Int, Boolean>> = _etat.value.let { e -> e.satellites.map { Triple(it.name, it.catalogNumber, it.catalogNumber in e.favoris) } }
+
+    /** The named places kept for the planning (a trip, a holiday): in the PC's settings file, shown by the page. */
+    fun lieuxPlanning(): fr.f4ioz.satcombo.domain.LieuxPlanning.Carnet = fr.f4ioz.satcombo.domain.LieuxPlanning.Carnet.charge(stockage)
+    fun enregistreLieuxPlanning(c: fr.f4ioz.satcombo.domain.LieuxPlanning.Carnet) = fr.f4ioz.satcombo.domain.LieuxPlanning.enregistre(stockage, c)
+
+    /** The time zone chosen for the planning's local hours ("" = automatic, the browser's or the PC's). */
+    fun fuseauPlanning(): String = fr.f4ioz.satcombo.domain.FuseauPlanning.charge(stockage)
+    fun enregistreFuseauPlanning(id: String) = fr.f4ioz.satcombo.domain.FuseauPlanning.enregistre(stockage, id)
+
+    /** The usual station as a place: the settings' (null when unknown). It is only read, never changed here. */
+    fun lieuHabituel(): fr.f4ioz.satcombo.domain.LieuPlanning? = _etat.value.let { e ->
+        e.observateur?.let { o -> fr.f4ioz.satcombo.domain.LieuPlanning("", e.locator.ifBlank { fr.f4ioz.satcombo.location.Maidenhead.fromLatLon(o.latDeg, o.lonDeg) }, o.latDeg, o.lonDeg, o.altMeters) }
+    }
+
+    /** Every pass of [catnums] between [deMs] and [aMs] above [minEl]°, the engine's [fr.f4ioz.satcombo.domain.PlanningDemo]; transmitters from what is already on disk. [lieu]: another place than the usual station. */
+    suspend fun planning(catnums: Set<Int>, deMs: Long, aMs: Long, minEl: Double, lieu: fr.f4ioz.satcombo.domain.LieuPlanning? = null): List<fr.f4ioz.satcombo.domain.PlanningDemo.Creneau> = withContext(Dispatchers.Default) {
+        val e = _etat.value
+        val obs = lieu?.observer ?: e.observateur ?: return@withContext emptyList()
+        val connus = runCatching { catalogue.emetteursConnus(horloge()) }.getOrDefault(emptyMap())
+        // The horizon mask is the usual station's: it does not apply to another place.
+        val masque = if (lieu == null || e.observateur?.let { fr.f4ioz.satcombo.domain.LieuxPlanning.estHabituel(lieu, it, e.locator) } == true) settings.masqueHorizon else null
+        fr.f4ioz.satcombo.domain.PlanningDemo.calcule(predicteur, obs, e.satellites.filter { it.catalogNumber in catnums }, deMs, aMs, minEl, connus, masque)
+    }
+
+    /**
+     * The planning sheet's data over [deMs]..[aMs] (cut at the longest window): the passes, their ages of
+     * elements, their sky traces and Doppler curves. Null when the station's place is unknown.
+     * [lieu]: compute for another place (a trip); the settings' place is left as it is.
+     */
+    suspend fun fichePlanning(catnums: Set<Int>, deMs: Long, aMs: Long, minEl: Double, zone: java.time.ZoneId,
+                              lieu: fr.f4ioz.satcombo.domain.LieuPlanning? = null): fr.f4ioz.satcombo.domain.FichePlanning.Donnees? =
+        withContext(Dispatchers.Default) {
+            val e = _etat.value
+            val obs = lieu?.observer ?: e.observateur ?: return@withContext null
+            val fin = fr.f4ioz.satcombo.domain.PlanningDemo.finEffective(deMs, aMs)
+            val l = planning(catnums, deMs, fin, minEl, lieu)
+            val tles = e.satellites.filter { it.catalogNumber in catnums }
+            val habituel = e.observateur?.let { q -> lieu == null || fr.f4ioz.satcombo.domain.LieuxPlanning.estHabituel(lieu, q, e.locator) } ?: true
+            fr.f4ioz.satcombo.domain.FichePlanning.construit(predicteur, obs, tles, l, deMs, fin, minEl, zone, horloge(), e.indicatif,
+                lieu?.locator ?: e.locator, tronque = aMs > fin, lieuNom = lieu?.nom.orEmpty(), lieuAutre = !habituel)
+        }
 
     // ---------------------------------------------------- each satellite's own
 
@@ -1129,6 +1313,8 @@ class StationPc(
                 stationCat.luDescenteHz.takeIf { it > 0 })
         } else null
         j.tic(actif, sat?.name.orEmpty(), sat?.catalogNumber ?: 0, ech)
+        // Each downlink write of the second, on its own row (dropped when no pass is logged).
+        j.ecritures(stationCat.ecrituresAJournaliser())
     }
 
     /** The log switched on or off (off: the pass under way closes at the next second). */
@@ -1155,10 +1341,13 @@ class StationPc(
     fun suis(sat: TleEntry, reposVoulu: Long? = null, emetteurVoulu: ((List<Transmitter>) -> Pair<List<Transmitter>, Int>)? = null) {
         // Chosen anew (by hand, or a programmed pass that marks itself after): no programmed pass holds it any more.
         prise = null
+        // Another satellite: the uplink held in CW for the one left is given back (its arming writes the transponder's modes).
+        if (_etat.value.suivi?.catalogNumber != sat.catalogNumber) rendMonteesCw()
         stockage.edit().putInt(CLE_SATELLITE, sat.catalogNumber).apply()
         stationCat.nouveauSatellite()
         // The SSTV tuning's share belonged to the old satellite.
         afcSstvHz = 0L
+        afcTlmHz = 0L
         stationCat.oublieArmement()
         derniereRecherche = 0L
         val c = satConfig.load(sat.catalogNumber)
@@ -1194,6 +1383,7 @@ class StationPc(
         val sat = e.satellites.firstOrNull { it.catalogNumber == catnum } ?: return false
         satConfig.saveTransmitter(catnum, description)
         suis(sat, reposVoulu = repos)
+        rotorAuSuivi()
         return true
     }
 
@@ -1249,9 +1439,11 @@ class StationPc(
      */
     fun neSuisRien() {
         prise = null
+        if (_etat.value.suivi != null) rendMonteesCw()
         stockage.edit().putInt(CLE_SATELLITE, 0).apply()
         stationCat.nouveauSatellite()
         afcSstvHz = 0L
+        afcTlmHz = 0L
         stationCat.oublieArmement()
         derniereRecherche = 0L
         derniereSuite = 0L
@@ -1262,7 +1454,7 @@ class StationPc(
 
     fun suis(catnum: Int): Boolean {
         val s = _etat.value.satellites.firstOrNull { it.catalogNumber == catnum } ?: return false
-        suis(s); return true
+        suis(s); rotorAuSuivi(); return true
     }
 
     fun choisitEmetteur(i: Int) {
@@ -1314,7 +1506,117 @@ class StationPc(
         change { copy(repos = (ici + dHz).coerceIn(minOf(lo, hi), maxOf(lo, hi))) }
     }
 
-    fun maintien(on: Boolean) = change { copy(maintienDoppler = on) }
+    fun maintien(on: Boolean) { if (!on && _etat.value.direct) quitteDirect() else change { copy(maintienDoppler = on) } }
+
+    // ------------------------------------------------------------ « Direct (sans satellite) »
+
+    /** What was said when the direct mode was last taken (satellite mode left on the IC-9700, or why not), and when. */
+    @Volatile var directDit: String = ""; private set
+    @Volatile private var directDitMs = Long.MIN_VALUE / 2
+    fun directDitRecent(): String = directDit.takeIf { horloge() - directDitMs < 60_000L }.orEmpty()
+
+    /**
+     * **The operator takes the direct mode** ([fr.f4ioz.satcombo.station.ModeDirect]): the Doppler loop on hold (the station's
+     * own « Maintien »), named, so that no pass takes the rig back; the loop is told of no satellite and only reads the dial.
+     * The uplink held in CW for a satellite is given back. On the IC-9700 satellite mode is left (the dial's own gesture):
+     * a transmission then leaves from the dial shown, not from the uplink's band. Null when taken, else why not.
+     */
+    fun prendDirect(): String? {
+        if (_etat.value.direct) return null
+        fr.f4ioz.satcombo.station.ModeDirect.refus(
+            emet = runCatching { posteEmet() }.getOrDefault(true) || texteCwTenu(), qo100 = qo100.etat.value.auPoste)?.let { return it }
+        rendMonteesCw()
+        change { copy(maintienDoppler = true, direct = true) }
+        // An FT4/FT8 preset of the satellite followed ends with the satellite work: the transmitter followed before it is taken
+        // back now (the list only: the loop is on hold, nothing is written), so nothing comes back out of it after the direct mode.
+        runCatching { retourneDuPrereglage() }
+        retourFt = null
+        stationCat.nouveauSatellite()
+        lectureLibreMs = 0L
+        directDit = ""
+        if (posteIc9700()) portee.launch {
+            val r = runCatching { manoeuvreCadran(ManoeuvrePoste(ManoeuvrePoste.Quoi.SATELLITE, on = false)) }.getOrElse { Result.failure(it) }
+            if (!_etat.value.direct) return@launch
+            directDit = r.fold({ "mode satellite quitté sur le poste : c'est MAIN (la fréquence affichée) qui émettrait" },
+                { "le mode satellite n'a pas pu être quitté (" + it.message.orEmpty().ifBlank { "poste muet" } + ") : regarde le poste, SUB émettrait" })
+            directDitMs = horloge()
+        }
+        return null
+    }
+
+    /**
+     * The direct mode left: the hand goes back to the pilot as « Rendre la main au pilote » does — the hold lifted, the arming
+     * forgotten, so the loop sets the rig up again (satellite mode, bands, modes) as soon as it drives.
+     */
+    fun quitteDirect() {
+        if (!_etat.value.direct) return
+        stationCat.nouveauSatellite()
+        avisDirect = null
+        change { copy(maintienDoppler = false, direct = false) }
+    }
+
+    /** What was said on a module's tab about the rig's mode when it was last activated in direct mode, and when. */
+    @Volatile private var avisDirect: Triple<fr.f4ioz.satcombo.station.ModuleTrafic.Decodeur, String, Boolean>? = null
+    @Volatile private var avisDirectMs = Long.MIN_VALUE / 2
+
+    /** The rig's mode read now, between two rounds (« CW », « USB-D »); null when this rig does not say. */
+    private suspend fun lisModeDirect(): String? = entreDeuxTours {
+        runCatching {
+            val p = posteCourant()
+            p.lisMode()?.let { fr.f4ioz.satcombo.cat.CatDecode.civModeName(it) + (if (p.donneesPossibles && p.lisDonnees() == true) "-D" else "") }
+        }.getOrNull()
+    } ?: modeLu ?: stationCat.etat.value.mode
+
+    /**
+     * **A module activated in direct mode** (the CW decoder switched on, FT4/FT8 started or chosen, the APRS of the ground):
+     * one module at a time as on a satellite ([arretes]: the decoders stopped for it), and the rig's mode follows it — written
+     * by the dial's own path, only when the mode the rig is in cannot serve the module, never a frequency, never while keyed.
+     */
+    fun moduleDirectParLOperateur(d: fr.f4ioz.satcombo.station.ModuleTrafic.Decodeur, arretes: List<fr.f4ioz.satcombo.station.ModuleTrafic.Decodeur> = emptyList()) {
+        moduleTrafic = d
+        portee.launch { runCatching { directRegleLeMode(d, arretes) } }
+    }
+
+    internal suspend fun directRegleLeMode(d: fr.f4ioz.satcombo.station.ModuleTrafic.Decodeur,
+                                           arretes: List<fr.f4ioz.satcombo.station.ModuleTrafic.Decodeur> = emptyList()): fr.f4ioz.satcombo.station.ModeDirect.Bascule {
+        moduleTrafic = d
+        val pour = fr.f4ioz.satcombo.station.ModeDirect.pour(d)
+        fun dit(texte: String?, fait: Boolean) {
+            avisDirect = texte?.let { Triple(d, it, fait) }; avisDirectMs = horloge()
+            // The same band as a module's change on a satellite (its own duration), for the rig's mode in direct mode.
+            texte?.let { runCatching { annonce("Mode direct — " + d.nom, it, alerte = !fait) } }
+        }
+        val stop = arretes.takeIf { it.isNotEmpty() }?.let { fr.f4ioz.satcombo.station.ModuleTrafic.ligneArret(it, "", pour)!!.substringBefore(" : le poste") }
+        val e = _etat.value
+        if (!e.catConnecte) { dit(stop?.let { "$it pour $pour" }, true); return fr.f4ioz.satcombo.station.ModeDirect.Bascule.Rien }
+        if (runCatching { posteEmet() }.getOrDefault(true) || texteCwTenu()) {
+            dit("le poste émet : son mode n'est pas changé maintenant", false); return fr.f4ioz.satcombo.station.ModeDirect.Bascule.Rien
+        }
+        val actuel = lisModeDirect()
+        val b = fr.f4ioz.satcombo.station.ModeDirect.bascule(d, actuel, fr.f4ioz.satcombo.station.CadranPoste.modes(e.catModele))
+        when (b) {
+            is fr.f4ioz.satcombo.station.ModeDirect.Bascule.Rien -> dit(stop?.let { it + " pour $pour" + (actuel?.let { m -> " (poste déjà en $m)" } ?: "") }, true)
+            is fr.f4ioz.satcombo.station.ModeDirect.Bascule.Avertit -> dit(b.texte, false)
+            is fr.f4ioz.satcombo.station.ModeDirect.Bascule.Ecrit -> {
+                val r = regleCadran(AccordPostePc.Demande(null, AccordPostePc.MODES.getValue(b.mode), false))
+                r.fold({ modeLu = b.mode; modeLuMs = horloge()
+                         dit((stop?.let { "$it : " } ?: "") + "poste passé en ${b.mode} pour $pour (mode direct)", true) },
+                    { dit("le poste n'a pas pris le mode ${b.mode} pour $pour : " + it.message.orEmpty().ifBlank { "pas de réponse" }, false) })
+            }
+        }
+        return b
+    }
+
+    /** A module's tab line in direct mode: what was done at its activation (for [AVIS_MODE_FT_MS]), else a warning while it listens in a mode that does not serve it. */
+    private fun avisDirectPage(d: fr.f4ioz.satcombo.station.ModuleTrafic.Decodeur, enMarche: Boolean): Pair<String, Boolean>? {
+        avisDirect?.let { (pour, texte, fait) -> if (pour == d && horloge() - avisDirectMs < AVIS_MODE_FT_MS) return texte to fait }
+        if (!enMarche || !_etat.value.catConnecte) return null
+        return fr.f4ioz.satcombo.station.ModeDirect.avertissement(d, modePoste())?.let { it to false }
+    }
+
+    /** The APRS tab's line about the rig's mode in direct mode (null out of it: the satellite's APRS is the loop's business). */
+    fun avisModeAprsPage(enMarche: Boolean): Pair<String, Boolean>? =
+        if (_etat.value.direct) avisDirectPage(fr.f4ioz.satcombo.station.ModuleTrafic.Decodeur.APRS, enMarche) else null
 
     /** My square (or exact place), then the passes again. */
     fun poseLocator(loc: String): Boolean {
@@ -1379,6 +1681,53 @@ class StationPc(
         catalogue.choix = choixSources()
         rafraichisCatalogue()
     }
+
+    /**
+     * A « Fréquences FT4/FT8 » preset ([PrereglageFt]): its satellite followed and its entry of the transmitter list chosen: the rig's
+     * receive on the downlink, its transmit on the uplink (typed, or read off the satellite's linear transponder), Doppler corrected on both,
+     * the uplink's mode mirrored when the satellite inverts. Only sets the rig's frequencies and modes: nothing is transmitted.
+     * Returns whether it was done and the line to show (or why not).
+     */
+    fun appliquePrereglage(id: String): Pair<Boolean, String> {
+        val p = catalogue.prereglages.trouve(id) ?: return false to "préréglage inconnu"
+        val sat = _etat.value.satellites.firstOrNull { it.catalogNumber == p.norad }
+            ?: return false to "satellite ${p.norad} inconnu du catalogue (Réglages › Satellites : Éléments orbitaux, ou Mes satellites)"
+        val r = fr.f4ioz.satcombo.data.PrereglageFt.resout(p, catalogue.emetteurs(p.norad))
+            ?: return false to "montée inconnue : aucun transpondeur linéaire connu pour ${sat.name} autour de cette descente (SatNOGS) ; saisir la montée dans le préréglage"
+        suis(sat, emetteurVoulu = { l ->
+            l to l.indexOfFirst { fr.f4ioz.satcombo.data.PrereglageFt.estPrereglage(it) && it.downlinkLowHz == p.descenteHz && it.uplinkLowHz == r.monteeHz }.coerceAtLeast(0)
+        })
+        val fin = System.currentTimeMillis() + 6_000L
+        while (System.currentTimeMillis() < fin) {
+            val e = _etat.value
+            if (e.suivi?.catalogNumber == sat.catalogNumber && fr.f4ioz.satcombo.data.PrereglageFt.estPrereglage(e.emetteurs.getOrNull(e.emetteur))) break
+            Thread.sleep(100)
+        }
+        val e = _etat.value
+        if (!fr.f4ioz.satcombo.data.PrereglageFt.estPrereglage(e.emetteurs.getOrNull(e.emetteur))) return false to "la liste d'émetteurs de ${sat.name} n'est pas prête : réessayer"
+        val mhz = fr.f4ioz.satcombo.domain.Doppler::formatMHzShort
+        val miroir = fr.f4ioz.satcombo.data.PrereglageFt.modeMontee(p.modePoste, r.inverse)
+        return true to "${sat.name} · RX ${mhz(p.descenteHz)} ${p.modePoste} · TX ${mhz(r.monteeHz)} $miroir" +
+            (if (r.calculee) " (déduite du transpondeur" + (if (r.inverse) " inverseur" else "") + ")" else "") + " · Doppler"
+    }
+
+    /** « Mes satellites » (typed by hand, [MesSatellites]). */
+    fun mesSatellites(): MesSatellites = catalogue.mes
+
+    /** The « Fréquences FT4/FT8 » presets ([PrereglagesFtPc]). */
+    fun catalogueFt(): PrereglagesFtPc = catalogue.prereglages
+
+    /** « Mes satellites » changed: the list of satellites and the predictions are worked out again. */
+    fun persoChange() {
+        catalogue.persoChange()
+        portee.launch(Dispatchers.IO) {
+            change { copy(satellites = this@StationPc.catalogue.satellites()) }
+            recalcule()
+        }
+    }
+
+    /** The SatMe GP server's own groups, asked again when the copy is older than [ageMaxMs] ([Catalogue.actualiseGroupes]). */
+    fun actualiseGroupes(ageMaxMs: Long) = catalogue.actualiseGroupes(ageMaxMs)
 
     fun rafraichisCatalogue() {
         portee.launch(Dispatchers.IO) {
@@ -1590,7 +1939,7 @@ class StationPc(
                     }
                 }
                 cheminsCat = listOfNotNull(p?.chemin, pTx?.chemin).filter { it.isNotBlank() }
-                if (_etat.value.catConnecte) lanceBoucleCat()
+                if (_etat.value.catConnecte) { memoriseCat(c, m, p, pTx); lanceBoucleCat(); runCatching { apresConnexionCat?.invoke() } }
             } } catch (x: kotlinx.coroutines.CancellationException) { throw x
             } catch (x: Exception) {
                 // Whatever broke (a port list that fails…), the page is told: never a silent « disconnected ».
@@ -1601,6 +1950,202 @@ class StationPc(
     }
 
     fun deconnecteCat() { portee.launch { fil.withLock { deconnecteCatDedans() } } }
+
+    // ---------------------------------------------------------- the last connections, opened again at the start
+
+    /** « Reconnecter au démarrage » (Facile › Station): on unless switched off; never for a simulated rig or in the demonstration. */
+    var reconnexionAuto: Boolean
+        get() = stockage.getBoolean(CLE_RECO_AUTO, true)
+        set(v) { stockage.edit().putBoolean(CLE_RECO_AUTO, v).apply() }
+
+    /** The rig as last connected for real (the adapter's identity, not its number), and whether the operator wants it kept. */
+    /** « Reconnecter le rotor au démarrage »: off unless asked (a mast never moves at the start by itself). */
+    var reconnexionRotor: Boolean
+        get() = stockage.getBoolean(CLE_RECO_ROTOR, false)
+        set(v) { stockage.edit().putBoolean(CLE_RECO_ROTOR, v).apply() }
+
+    /**
+     * « Connecter le rotor automatiquement quand je sélectionne un passage / un satellite » (Réglages › Poste et rotor): on
+     * unless switched off. Only the CONNECTION: nothing is moved, parked or disconnected, the pointing guards are unchanged.
+     */
+    var rotorAutoSelection: Boolean
+        get() = stockage.getBoolean(CLE_ROTOR_AUTO_SELECTION, true)
+        set(v) { stockage.edit().putBoolean(CLE_ROTOR_AUTO_SELECTION, v).apply() }
+
+    /** Where the last automatic connection of the mast stands (« essai », « ok », « abandon » + the words), for the page. */
+    @Volatile var rotorAutoEtat: MemoireLiaison.Etat = MemoireLiaison.Etat("", "")
+    @Volatile private var rotorAutoEchecMs = 0L
+    private val rotorAutoEnCours = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /**
+     * A satellite or a pass has just been picked by the operator: the mast is opened once if it is set up and not connected.
+     * Never a loop (a short pause after a failure), never a second connection over one under way, and a failure is only a
+     * message: the tracking is not held back. Returns what was decided (for the tests).
+     */
+    fun rotorAuSuivi(maintenant: Long = System.currentTimeMillis()): fr.f4ioz.satcombo.domain.RotorAuto.Decision {
+        val r = stationRotor.etat.value
+        val configure = r.rotorSim || stationRotor.simulationSeule || (r.rotorLink == "ROTCTLD" && r.rotorHost.isNotBlank()) || rotorMemorise != null
+        val d = fr.f4ioz.satcombo.domain.RotorAuto.decide(rotorAutoSelection, configure, r.rotorConnected,
+            rotorAutoEnCours.get() || recoRotor.etat == "essai" || recoRotor.etat == "attente" || stationRotor.connexionEnCours,
+            rotorAutoEchecMs, maintenant)
+        if (d != fr.f4ioz.satcombo.domain.RotorAuto.Decision.CONNECTER) return d
+        if (!rotorAutoEnCours.compareAndSet(false, true)) return fr.f4ioz.satcombo.domain.RotorAuto.Decision.EN_COURS
+        portee.launch {
+            try {
+                rotorAutoEtat = MemoireLiaison.Etat("essai", fr.f4ioz.satcombo.i18n.t("rotor_auto_essai"))
+                val refus = preparePourRotorMemorise()
+                if (refus != null) { rotorAutoFini(refus); return@launch }
+                val n = stationRotor.connecteRotorNumero()
+                var t = 0
+                while (stationRotor.essaiConnexionFini < n && t++ < 300) kotlinx.coroutines.delay(100)
+                val u = stationRotor.etat.value
+                rotorAutoFini(if (u.rotorConnected) null else u.rotorStatus.ifBlank { "?" })
+            } catch (x: Exception) {
+                rotorAutoFini(x.message ?: "?")
+            } finally { rotorAutoEnCours.set(false) }
+        }
+        return d
+    }
+
+    private fun rotorAutoFini(raison: String?) {
+        if (raison == null) { rotorAutoEchecMs = 0L; rotorAutoEtat = MemoireLiaison.Etat("ok", fr.f4ioz.satcombo.i18n.t("rotor_auto_ok")) }
+        else { rotorAutoEchecMs = System.currentTimeMillis()
+            rotorAutoEtat = MemoireLiaison.Etat("abandon", fr.f4ioz.satcombo.i18n.tf("rotor_auto_echec", raison)) }
+    }
+
+    /**
+     * Before opening the mast of a previous run: the way it was opened (port found by its adapter's identity, never a rig's
+     * cable) is set. Null when ready (or when the settings stand as they are: simulated, rotctld), else why not.
+     */
+    private fun preparePourRotorMemorise(): String? {
+        val r = stationRotor.etat.value
+        if (r.rotorSim || stationRotor.simulationSeule || (r.rotorLink == "ROTCTLD" && r.rotorHost.isNotBlank())) return null
+        val m = rotorMemorise ?: return fr.f4ioz.satcombo.i18n.t("rotor_auto_absent")
+        if (m.modele == "GS232") {
+            val p = MemoireLiaison.retrouve(ports.liste(), m.cle, m.port) ?: return fr.f4ioz.satcombo.i18n.t("rotor_auto_absent")
+            if (p.cle in clesPoste() || portDAutrePoste(p)) return "port d'un poste"
+            stationRotor.setRotorSim(false); stationRotor.setRotorLink("GS232")
+            stationRotor.setRotorAutoPort(false); stationRotor.setRotorUsbIndex(p.index)
+            if (m.baud > 0) stationRotor.setRotorBaud(m.baud)
+        } else { stationRotor.setRotorSim(false); stationRotor.setRotorLink("ROTCTLD") }
+        return null
+    }
+
+    private fun memoCat(): MemoireLiaison.Poste? = MemoireLiaison.deJson(stockage.getString(CLE_CAT_MEMO, null))
+    val catMemorise: MemoireLiaison.Poste? get() = memoCat()?.takeIf { stockage.getBoolean(CLE_CAT_VOULU, false) }
+    val rotorMemorise: MemoireLiaison.Poste? get() = MemoireLiaison.deJson(stockage.getString(CLE_ROTOR_MEMO, null))?.takeIf { stockage.getBoolean(CLE_ROTOR_VOULU, false) }
+
+    /** Where each automatic reconnection stands (« essai », « attente », « ok », « abandon »…), for the page. */
+    @Volatile var recoCat: MemoireLiaison.Etat = MemoireLiaison.Etat("", "")
+    @Volatile var recoRotor: MemoireLiaison.Etat = MemoireLiaison.Etat("", "")
+
+    /** A real rig opened: its adapter and port kept (a simulated one, or one over the network, is not). */
+    private fun memoriseCat(c: ChoixCat, m: String, p: fr.f4ioz.satcombo.plateforme.PortSerie?, pTx: fr.f4ioz.satcombo.plateforme.PortSerie?) {
+        if (m in SIMULES || ModeDemo.actif || catParReseau || (p == null && pTx == null)) return
+        val x = MemoireLiaison.Poste(m, p?.cle.orEmpty(), p?.port ?: 0, c.baud, pTx?.cle.orEmpty(), pTx?.port ?: 0, c.rxIc705, c.txIc705, c.bandeTx)
+        stockage.edit().putString(CLE_CAT_MEMO, MemoireLiaison.versJson(x)).putBoolean(CLE_CAT_VOULU, true).apply()
+        // And kept for this model alone: choosing it again later brings its port and speed back, whichever rig was used in between.
+        val tous = profilsCat().put(m, org.json.JSONObject(MemoireLiaison.versJson(x)))
+        stockage.edit().putString(CLE_CAT_PROFILS, tous.toString()).apply()
+    }
+
+    /** Called once a rig is connected (the sound kept for it is brought back). */
+    @Volatile var apresConnexionCat: (() -> Unit)? = null
+
+    /** The port and speed kept for [modele] forgotten (the next choice of it starts from nothing). */
+    fun oublieProfilCat(modele: String) {
+        stockage.edit().putString(CLE_CAT_PROFILS, profilsCat().also { it.remove(modele) }.toString()).apply()
+    }
+
+    private fun profilsCat(): org.json.JSONObject = runCatching { org.json.JSONObject(stockage.getString(CLE_CAT_PROFILS, "") ?: "") }.getOrDefault(org.json.JSONObject())
+
+    /**
+     * What each rig model had when it was last connected for real (its adapter, speed, the pair's sides), with the **port's number in the list now**
+     * (found by the adapter's identity, never by its old number; -1 and `absent` when it is not plugged). The page fills the rig's form from it
+     * when a model is chosen: one configuration per rig, kept.
+     */
+    fun profilsCatJson(): org.json.JSONObject {
+        val liste = ports.liste()
+        val o = org.json.JSONObject()
+        val tous = profilsCat()
+        for (m in tous.keys()) {
+            val x = MemoireLiaison.deJson(tous.optJSONObject(m)?.toString()) ?: continue
+            val p = if (x.cle.isBlank()) null else MemoireLiaison.retrouve(liste, x.cle, x.port)
+            val pTx = if (x.cleTx.isBlank()) null else MemoireLiaison.retrouve(liste, x.cleTx, x.portTx)
+            o.put(m, org.json.JSONObject().put("port", p?.index ?: -1).put("portTx", pTx?.index ?: -1).put("baud", x.baud).put("rxIc705", x.rxIc705).put("txIc705", x.txIc705)
+                .put("bandeTx", x.bandeTx).put("absent", (x.cle.isNotBlank() && p == null) || (x.cleTx.isNotBlank() && pTx == null))
+                .put("port_nom", p?.let { nomPort(it) } ?: ""))
+        }
+        return o
+    }
+
+    /** The operator disconnects the rig on purpose: it is not opened again at the next start. */
+    fun deconnecteCatVoulu() { stockage.edit().putBoolean(CLE_CAT_VOULU, false).apply(); recoCat = MemoireLiaison.Etat("", ""); deconnecteCat() }
+
+    /** Likewise for the mast. */
+    fun deconnecteRotorVoulu() { stockage.edit().putBoolean(CLE_ROTOR_VOULU, false).apply(); recoRotor = MemoireLiaison.Etat("", "") }
+
+    /** The mast opened for real (a port or rotctld): kept as the one to open again. */
+    private fun memoriseRotor() {
+        val r = stationRotor.etat.value
+        if (r.rotorSim || stationRotor.simulationSeule || ModeDemo.actif) return
+        val x = if (r.rotorLink == "ROTCTLD") MemoireLiaison.Poste("ROTCTLD") else {
+            val q = ports.liste().getOrNull(r.rotorUsbIndex) ?: return
+            MemoireLiaison.Poste("GS232", q.cle, q.port, r.rotorBaud)
+        }
+        stockage.edit().putString(CLE_ROTOR_MEMO, MemoireLiaison.versJson(x)).putBoolean(CLE_ROTOR_VOULU, true).apply()
+    }
+
+    /**
+     * At the start: the rig and the mast that were connected for real are opened again, the way the operator did it (the same
+     * code), nothing else: no transmission, no port but the remembered adapter's (found by its identity, never by its old number),
+     * a few tries spaced out, a clean give-up when it is not plugged. A hand connection meanwhile stops it. [attend] is the clock.
+     */
+    fun reconnecteAuDemarrage(attend: suspend (Long) -> Unit = { kotlinx.coroutines.delay(it) }) {
+        portee.launch { runCatching { stationRotor.etat.map { it.rotorConnected }.distinctUntilChanged().collect { if (it) memoriseRotor() } } }
+        if (ModeDemo.actif || fr.f4ioz.satcombo.pc.PortsSeriePc.sansSerie() || !reconnexionAuto) return
+        catMemorise?.let { m ->
+            portee.launch {
+                var vu = essaisCat.get()
+                MemoireLiaison.reconnecte(attend = attend, maj = { recoCat = it }, essai = { _ ->
+                    if (_etat.value.catConnecte || essaisCat.get() != vu) return@reconnecte MemoireLiaison.Essai.Annule
+                    val liste = ports.liste()
+                    val p = if (m.cle.isBlank()) null else MemoireLiaison.retrouve(liste, m.cle, m.port)
+                    val pTx = if (m.cleTx.isBlank()) null else MemoireLiaison.retrouve(liste, m.cleTx, m.portTx)
+                    if ((m.cle.isNotBlank() && p == null) || (m.cleTx.isNotBlank() && pTx == null)) return@reconnecte MemoireLiaison.Essai.Absent
+                    val n = connecteCat(ChoixCat(m.modele, p?.index ?: -1, m.baud, pTx?.index ?: -1, m.rxIc705, m.txIc705, m.bandeTx))
+                    vu = n
+                    var t = 0
+                    while (essaiCatFini < n && t++ < 300) kotlinx.coroutines.delay(100)
+                    if (_etat.value.catConnecte) MemoireLiaison.Essai.Connecte
+                    else MemoireLiaison.Essai.Echec(_etat.value.catStatut.removePrefix("échec : "))
+                })
+            }
+        }
+        rotorMemorise?.takeIf { reconnexionRotor }?.let { m ->
+            portee.launch {
+                var vu = stationRotor.essaiConnexionFini
+                MemoireLiaison.reconnecte(attend = attend, maj = { recoRotor = it }, essai = { _ ->
+                    if (stationRotor.etat.value.rotorConnected || stationRotor.essaiConnexionFini != vu) return@reconnecte MemoireLiaison.Essai.Annule
+                    if (m.modele == "GS232") {
+                        val liste = ports.liste()
+                        val p = MemoireLiaison.retrouve(liste, m.cle, m.port) ?: return@reconnecte MemoireLiaison.Essai.Absent
+                        // Never the rig's own cable (its RTS/DTR may key it), nor an interface named for a rig.
+                        if (p.cle in clesPoste() || portDAutrePoste(p)) return@reconnecte MemoireLiaison.Essai.Echec("port d'un poste")
+                        stationRotor.setRotorSim(false); stationRotor.setRotorLink("GS232")
+                        stationRotor.setRotorAutoPort(false); stationRotor.setRotorUsbIndex(p.index)
+                        if (m.baud > 0) stationRotor.setRotorBaud(m.baud)
+                    } else { stationRotor.setRotorSim(false); stationRotor.setRotorLink("ROTCTLD") }
+                    val n = stationRotor.connecteRotorNumero()
+                    var t = 0
+                    while (stationRotor.essaiConnexionFini < n && t++ < 300) kotlinx.coroutines.delay(100)
+                    vu = stationRotor.essaiConnexionFini
+                    if (stationRotor.etat.value.rotorConnected) MemoireLiaison.Essai.Connecte
+                    else MemoireLiaison.Essai.Echec(stationRotor.etat.value.rotorStatus)
+                })
+            }
+        }
+    }
 
     /** Called before the CAT closes (a disconnection, another connection): the PTT released while the rig still hears. */
     @Volatile var avantCoupureCat: (suspend () -> Unit)? = null
@@ -1632,6 +2177,9 @@ class StationPc(
         refusBandeTexte = ""; refusBandeMs = 0L
         gardeCat = fr.f4ioz.satcombo.cat.GardeLiaisonCat()
         gardeCat.ouvert(horlogeCat())
+        garde.oublie(); puissanceRamener = false; ramenerMsg = ""
+        txLu = null
+        vitesseCwEcrite = null
         val r = repriseCat(gardeCat)
         reprise = r
         boucleCat = portee.launch {
@@ -1639,13 +2187,43 @@ class StationPc(
                 val tourne = r == null || runCatching { r.avantTour() }.getOrDefault(true)
                 if (tourne) {
                     runCatching { stationCat.tour() }
+                    runCatching { demandesCatEnAttente() }
+                    // A waiting sequence (a CW text above all) does not wait for the whole round: it takes the line
+                    // between two of its steps, each of which leaves the rig on its receive side.
                     runCatching { tourDonnees() }
+                    demandesEntreDeuxEtapes()
                     runCatching { tourPoste() }
+                    demandesEntreDeuxEtapes()
                     runCatching { lisSmetre() }
+                    demandesEntreDeuxEtapes()
+                    runCatching { tourLecture() }
+                    demandesEntreDeuxEtapes()
+                    runCatching { tourLectureLibre() }
+                    demandesEntreDeuxEtapes()
                 }
                 runCatching { etatLiaison() }
-                delay(100)
+                pauseCat(100, tourne)
             }
+        }
+    }
+
+    /** Woken when a sequence is queued ([entreDeuxTours]): the loop's pause does not hold it back. */
+    private val reveilCat = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
+
+    /** The sequences waiting, between two steps of a round: only when the rig is on its receive side (MAIN), as each step leaves it. */
+    private suspend fun demandesEntreDeuxEtapes() {
+        if (demandesCat.isEmpty() || civ.surLaSousBande) return
+        runCatching { demandesCatEnAttente() }
+    }
+
+    /** The loop's pause between two rounds ([ms]); a sequence queued meanwhile runs at once ([tourne]: the rig may be asked now). */
+    private suspend fun pauseCat(ms: Long, tourne: Boolean) {
+        val fin = System.nanoTime() + ms * 1_000_000L
+        while (true) {
+            val reste = (fin - System.nanoTime()) / 1_000_000L
+            if (reste <= 0) return
+            kotlinx.coroutines.withTimeoutOrNull(reste) { reveilCat.receive() } ?: return
+            if (tourne) demandesEntreDeuxEtapes()
         }
     }
 
@@ -1719,6 +2297,8 @@ class StationPc(
                 rouvre = null, repris = revient, horloge = horlogeCat)
             e.catModele in ICOMS && usb != null -> {
                 val (cle, port, baud) = usb
+                // Three writes in a row refused by the port: it was closed; the guard asks for its reopening at once.
+                civ.surPortFerme = { g.portFerme(horlogeCat(), fr.f4ioz.satcombo.i18n.t("cat_port_ferme_note")) }
                 fr.f4ioz.satcombo.station.RepriseCat(g,
                     reponduMs = { civ.derniereReponseMs },
                     sonde = { civ.readFrequency() != null },
@@ -1730,6 +2310,7 @@ class StationPc(
             e.catModele == "TS2000" && usb != null -> {
                 val (cle, port, baud) = usb
                 val l = paire.lienTs2000 ?: return null
+                l.surPortFerme = { g.portFerme(horlogeCat(), fr.f4ioz.satcombo.i18n.t("cat_port_ferme_note")) }
                 fr.f4ioz.satcombo.station.RepriseCat(g,
                     reponduMs = { l.derniereReponseMs },
                     sonde = { l.commande("FA;") != null },
@@ -1767,11 +2348,14 @@ class StationPc(
             else -> "" to 0L
         }
         if (rq.isNotBlank() && rms != g.dernierRefusMs) g.refus(rq, rms)
-        val texte = g.message(t, nomPosteCat()).ifBlank {
+        val texte0 = g.message(t, nomPosteCat()).ifBlank {
             if (refusBandeTexte.isNotBlank() && t - refusBandeMs <= 30_000L) refusBandeTexte + " (" + fr.f4ioz.satcombo.cat.GardeLiaisonCat.ilYa(t - refusBandeMs) + ")"
             else g.messageRefus(t)
         }
         val muet = g.muet
+        val boucle = stationCat.etat.value
+        val incertaine = if (boucle.lectureIncertaine || boucle.modeIncertain) fr.f4ioz.satcombo.i18n.t("cat_lecture_incertaine") else ""
+        val texte = if (incertaine.isBlank()) texte0 else if (texte0.isBlank()) incertaine else "$texte0 · $incertaine"
         if (_etat.value.catLiaison != texte || _etat.value.catMuet != muet) change { copy(catLiaison = texte, catMuet = muet) }
     }
 
@@ -1810,6 +2394,132 @@ class StationPc(
     /** Read again soon (the page opened its panel, a level written). */
     @Volatile var puissanceARelire = true
 
+    /**
+     * « Puissance max »: what the rig says it is set to (read only, [tourPoste]) against the limit of Réglages; every
+     * way of transmitting asks [refusPuissance] ([EmissionPostePc]). See [fr.f4ioz.satcombo.station.GardePuissance].
+     */
+    val garde = fr.f4ioz.satcombo.station.GardePuissance(fr.f4ioz.satcombo.station.ReglagePuissance(stockage), horloge)
+    /** « Ramener le poste à Y W » asked: done by the CAT loop, then this says how it went. */
+    @Volatile private var puissanceRamener = false
+    @Volatile var ramenerMsg = ""; private set
+    private var puissanceTentativeMs = 0L
+
+    /** Why the power forbids transmitting now (CAT connected only: no rig, nothing to check), or null. */
+    fun refusPuissance(): String? = if (_etat.value.catConnecte) garde.refus() else null
+
+    /** The rig whose power is watched: the one that transmits (a pair's TX side), "" when none. */
+    private fun modelePuissance(): String {
+        val m = _etat.value.catModele
+        return when (m) {
+            "PAIRE" -> fr.f4ioz.satcombo.cat.BandesPoste.modelePaire(choixCat?.txIc705 == true)
+            "SIM" -> "IC9700"
+            else -> m
+        }
+    }
+
+    /**
+     * The RIG's frequency on the band that TRANSMITS (its own Hz, converters applied), for an Icom's full power by band
+     * (VHF 100 W, UHF 75 W): the uplink, never the downlink. With a satellite followed and the uplink unknown it is null
+     * (« TX band unknown »): the guard then takes the highest full power, the unfavourable case. Terrestrial (no satellite
+     * followed): the rig's dial is the TX.
+     */
+    private fun frequenceTxPoste(): Long? {
+        bandeTxLue()?.let { return it }
+        val ce = stationCat.etat.value
+        return fr.f4ioz.satcombo.cat.PuissancePostes.frequenceTx(ce.monteeHz?.let { posteTxCat(it) }, _etat.value.let { it.suivi != null && !it.direct }, ce.descenteHz?.let { posteRxCat(it) })
+    }
+
+    /** The TX band's frequency read off the IC-9700 (rig Hz), with the time of the reading. */
+    @Volatile private var bandeTxLueHz: Long? = null
+
+    /** What the rig said about its TX band, while the IC-9700 is connected and the reading is fresh (3 periods). */
+    fun bandeTxLue(): Long? =
+        if (posteIc9700() && horloge() - puissanceLueMs < 3 * periodePuissance()) bandeTxLueHz else null
+
+    // ------------------------------------------------------------ the rig read before a satellite transmission
+
+    /** What the rig last said of the leg that transmits ([relisTx]), and the loop's arming count then: an arming since makes it void. */
+    @Volatile private var txLu: fr.f4ioz.satcombo.station.GardeBandeTx.Lu? = null
+    @Volatile private var txLuArmements = -1L
+    private var armementsVus = -1L
+    /** Loop rounds since a reading that deviates from the uplink: read again soon, not ten seconds later. */
+    private var toursEcartTx = 0
+
+    /** The reading the guard may use: none once the loop armed the rig again (what was read is no longer what it is set to). */
+    fun etatTxLu(): fr.f4ioz.satcombo.station.GardeBandeTx.Lu? = txLu?.takeIf { txLuArmements == stationCat.armements }
+
+    /**
+     * What a transmission towards the satellite followed expects of the IC-9700 ([fr.f4ioz.satcombo.station.GardeBandeTx]):
+     * the uplink the loop computed, on the rig's side of the converters, while the conditions of the loop's round hold
+     * (a transmitter with an uplink the rig reaches, the satellite up or « sous l'horizon »), on hold or not. Null when
+     * nothing is expected: no satellite, QO-100 or the EME holding the rig, a beacon, another rig.
+     */
+    fun attenduTx(): fr.f4ioz.satcombo.station.GardeBandeTx.Attendu? {
+        val e = _etat.value
+        if (!posteIc9700() || qo100.etat.value.auPoste || emeCible != null) return null
+        // Direct mode: no satellite is transmitted to, whatever is followed on the map.
+        if (e.direct) return null
+        val sat = e.suivi ?: return null
+        val t = emetteurChoisi() ?: return null
+        if ((e.position?.elevationDeg ?: -1.0) < 0.0 && !catSousHorizon) return null
+        val bas = t.uplinkLowHz?.takeIf { it > 0L } ?: return null
+        val disposition = stationCat.dispositionPour(t)
+        if (disposition == fr.f4ioz.satcombo.cat.DispositionSat.BEACON) return null
+        val montee = stationCat.etat.value.monteeHz ?: return null
+        val poste = posteTxCat(montee)
+        if (!stationCat.atteignableParLePoste(poste)) return null
+        return fr.f4ioz.satcombo.station.GardeBandeTx.Attendu(sat.name, poste, fr.f4ioz.satcombo.station.GardeBandeTx.tolerance(bas, t.uplinkHighHz),
+            disposition == fr.f4ioz.satcombo.cat.DispositionSat.CROSS_BAND, e.maintienDoppler)
+    }
+
+    /** The guard's verdict now, from the loop's last reading: nothing is asked of the rig here (the PTT's path, FT4 on its half second). */
+    fun verdictBandeTx(): fr.f4ioz.satcombo.station.GardeBandeTx.Verdict =
+        fr.f4ioz.satcombo.station.GardeBandeTx.decide(attenduTx(), etatTxLu(), horloge())
+
+    /**
+     * The leg that transmits read off the rig (CAT loop only): its satellite mode, its power level, its frequency. A
+     * reading that deviates from the uplink expected would refuse a transmission: the rig is asked a second time at
+     * once, and believed only when it says the same.
+     */
+    private suspend fun relisTx() {
+        val g = fr.f4ioz.satcombo.station.GardeBandeTx
+        val a = runCatching { attenduTx() }.getOrNull()
+        val n = stationCat.armements
+        var e = civ.readEtatTx()
+        var niveau = e.niveau
+        var l = fr.f4ioz.satcombo.station.GardeBandeTx.Lu(e.satellite, e.split, e.txHz?.takeIf { it > 0 }, horloge())
+        if (g.ecart(a, l) != null) {
+            e = civ.readEtatTx()
+            niveau = e.niveau ?: niveau
+            val l2 = fr.f4ioz.satcombo.station.GardeBandeTx.Lu(e.satellite, e.split, e.txHz?.takeIf { it > 0 }, horloge())
+            l = if (g.memeEtat(l, l2)) l2.copy(confirme = true) else l2
+        }
+        niveau?.let { puissanceLue = it }
+        // The band that really transmits (SUB in satellite mode), read off the rig: not the dial (MAIN = receive).
+        bandeTxLueHz = e.hz?.takeIf { it > 0 }
+        puissanceLueMs = horloge()
+        txLu = l; txLuArmements = n
+        garde.note(niveau?.let { fr.f4ioz.satcombo.cat.PuissancePostes.deIcom(garde.modele, it, frequenceTxPoste()) })
+    }
+
+    /** « satellite followed, uplink unknown »: the TX band is not guessed. */
+    private fun bandeTxInconnue(): Boolean = frequenceTxPoste() == null
+
+    /** Asks to bring the rig's power down to the limit (the CAT loop does it, never a PTT). */
+    fun ramenePuissance(): String? {
+        val w = garde.cibleW() ?: return "aucune puissance max réglée"
+        if (!_etat.value.catConnecte) return "poste non connecté"
+        if (!fr.f4ioz.satcombo.cat.PuissancePostes.lisible(modelePuissance())) return "ce poste ne peut pas être réglé par la CAT"
+        ramenerMsg = ""; puissanceARelire = true
+        if (posteIc9700()) {
+            // The IC-9700's level goes through the panel's own writer (read back by the loop).
+            val n = fr.f4ioz.satcombo.cat.PuissancePostes.niveauIcom(modelePuissance(), w, frequenceTxPoste()) ?: return "bande inconnue : puissance non réglée"
+            puissanceAEcrire = n
+            ramenerMsg = "poste ramené à " + fr.f4ioz.satcombo.cat.PuissancePostes.texteW(w, false) + " au plus (demandé)"
+        } else puissanceRamener = true
+        return null
+    }
+
     /** The CAT connected through the rig's network server (not its USB cable): set at connection. */
     @Volatile var catParReseau = false; private set
 
@@ -1845,6 +2555,56 @@ class StationPc(
         qo100.etat.value.auPoste -> "QO-100 tient le poste dans SatMe-PC"
         runCatching { posteEmet() }.getOrDefault(true) -> "SatMe-PC émet avec le poste"
         else -> null
+    }
+
+    /**
+     * The manual dial of the « Poste » tab ([CadranPostePc]): a receive tuning asked by the operator. The IC-9700 goes through
+     * [accordePoste] (MAIN or SUB, the same refusals); another rig's receive side is written by the CAT loop between two rounds
+     * and read back. Never while the Doppler loop drives the rig, QO-100 holds it or it is keyed. Keys nothing.
+     */
+    suspend fun regleCadran(d: AccordPostePc.Demande): Result<org.json.JSONObject> {
+        if (posteIc9700()) return accordePoste(d)
+        refusCadran()?.let { return Result.failure(IllegalStateException(it)) }
+        return entreDeuxTours { runCatching { appliqueCadran(d) } }
+            ?: Result.failure(IllegalStateException("le poste n'a pas répondu à temps : rien de réglé"))
+    }
+
+    private fun refusCadran(): String? = when {
+        !_etat.value.catConnecte -> "poste non connecté"
+        _etat.value.catMuet -> "le poste ne répond plus à SatMe-PC"
+        pilotageDoppler() -> "SatMe-PC pilote le poste (Doppler de ${_etat.value.suivi?.name ?: "satellite"})"
+        qo100.etat.value.auPoste -> "QO-100 tient le poste dans SatMe-PC"
+        runCatching { posteEmet() }.getOrDefault(true) -> "SatMe-PC émet avec le poste"
+        else -> null
+    }
+
+    /** The receive side of a rig other than the IC-9700 (CAT loop only): frequency, mode, read back. */
+    private suspend fun appliqueCadran(d: AccordPostePc.Demande): org.json.JSONObject {
+        refusCadran()?.let { error(it) }
+        val enPaire = _etat.value.catModele in PAIRES
+        // Keyed (by hand, VOX, another program): a frequency or mode written now would move the transmission.
+        if (enPaire) {
+            if (listOf(paire.rx, paire.tx).any { it.isOpen && it.isTransmitting() == true }) error("le poste émet : rien de réglé")
+        } else when (civ.isTransmitting()) {
+            null -> error("le poste ne dit pas s'il émet : rien de réglé")
+            true -> error("le poste émet : rien de réglé")
+            false -> {}
+        }
+        val poste: PosteCat = if (enPaire) postePaire else posteCiv
+        // From here the rig is touched: SatMe sets it up again for its next pass (bands, modes).
+        stationCat.oublieArmement()
+        poste.oublieBandes()
+        modeLu = null
+        d.hz?.let { poste.ecrisDescente(it) }
+        d.mode?.let { m ->
+            if (enPaire) { if (!paire.rx.setMode(m.nom)) error("le poste refuse le mode ${m.nom}") }
+            else poste.ecrisMode(m.civ, m.donnees)
+        }
+        val f = poste.lisDescente(false)
+        if (d.hz != null && f != null && Math.abs(f - d.hz) > 10L) error("le poste est resté sur $f Hz : ${d.hz} Hz refusé")
+        val mo = if (enPaire) d.mode?.nom else poste.lisMode()?.let { fr.f4ioz.satcombo.cat.CatDecode.civModeName(it) + (if (poste.donneesPossibles && poste.lisDonnees() == true) "-D" else "") }
+        return org.json.JSONObject().put("ok", true).put("bande", "MAIN").put("satellite", false)
+            .put("hz", f ?: org.json.JSONObject.NULL).put("mode", mo ?: org.json.JSONObject.NULL)
     }
 
     /** The tunings waiting, applied one after the other (CAT loop only). */
@@ -1886,33 +2646,933 @@ class StationPc(
         } finally {
             // The operator's dial (and SatMe's reads) back on MAIN.
             if (d.sub) runCatching { civ.selectMainSub(false) }
+            // The leg that transmits may have moved: what the guard before a transmission knows is read again now.
+            runCatching { relisTx() }
         }
+    }
+
+    /**
+     * A gesture of the manual dial on the IC-9700's two receivers ([CadranPostePc], [ManoeuvrePoste]): its state read, satellite
+     * mode left or taken again, MAIN and SUB exchanged (07 B0), or the other receiver moved to the free band. Done by the
+     * CAT loop between two rounds, both receivers read back. Each one changes which VFO would transmit, so: on the
+     * operator's click only, with the refusals of [accordePoste] (never while the Doppler loop drives the rig, QO-100
+     * holds it or it is keyed). Keys nothing, touches neither power nor tone; the arming is forgotten, so the loop sets
+     * the rig up again (satellite mode, bands, modes) as soon as it drives.
+     */
+    suspend fun manoeuvreCadran(m: ManoeuvrePoste): Result<org.json.JSONObject> {
+        refusAccord()?.let { return Result.failure(IllegalStateException(it)) }
+        return entreDeuxTours(8_000L) { runCatching { appliqueManoeuvre(m) } }
+            ?: Result.failure(IllegalStateException("le poste n'a pas répondu à temps : regarde le poste avant de recommencer"))
+    }
+
+    private class Recepteur(val hz: Long?, val mode: Int?, val donnees: Boolean?)
+
+    /** The band selected now, read: frequency, mode, data flag. */
+    private suspend fun lisRecepteur(): Recepteur {
+        val m = civ.readMode()
+        return Recepteur(civ.readFrequency(), m, if (m != null && civ.modele.donnees) civ.readDataMode() else null)
+    }
+
+    /** MAIN then SUB read (SUB selected for its reading, MAIN again after). */
+    private suspend fun lisDeuxRecepteurs(): Pair<Recepteur, Recepteur> {
+        civ.selectMainSub(false)
+        val main = lisRecepteur()
+        civ.selectMainSub(true)
+        val sub = try { lisRecepteur() } finally { civ.selectMainSub(false) }
+        return main to sub
+    }
+
+    private fun jsonRecepteur(r: Recepteur) = org.json.JSONObject().put("hz", r.hz ?: org.json.JSONObject.NULL)
+        .put("mode", r.mode?.let { fr.f4ioz.satcombo.cat.CatDecode.civModeName(it) + (if (r.donnees == true) "-D" else "") } ?: org.json.JSONObject.NULL)
+
+    private suspend fun ecrisMode(mode: Int?, donnees: Boolean?) {
+        mode ?: return
+        if (!civ.setMode(mode)) return
+        if (civ.modele.donnees && (donnees == true || mode in fr.f4ioz.satcombo.cat.CivController.MODES_DONNEES)) civ.setDataMode(donnees == true)
+    }
+
+    private suspend fun appliqueManoeuvre(m: ManoeuvrePoste): org.json.JSONObject {
+        refusAccord()?.let { error(it) }
+        // Keyed (by hand, VOX, another program): never while it transmits.
+        when (civ.isTransmitting()) {
+            null -> error("l'IC-9700 ne dit pas s'il émet : rien de changé")
+            true -> error("l'IC-9700 émet : rien de changé")
+            false -> {}
+        }
+        var sat = civ.readSatelliteMode() ?: error("l'IC-9700 ne dit pas s'il est en mode satellite : rien de changé")
+        val bandes = fr.f4ioz.satcombo.cat.BandPlan.Band.entries.filter { it != fr.f4ioz.satcombo.cat.BandPlan.Band.AUTRE }
+        fun code(b: fr.f4ioz.satcombo.cat.BandPlan.Band) = bandes.indexOf(b) + 1
+        fun nom(sub: Boolean) = if (sub) "SUB" else "MAIN"
+        val presentes = org.json.JSONArray()
+        try {
+            when (m.quoi) {
+                ManoeuvrePoste.Quoi.ETAT -> {
+                    // The bands the rig confirms it has: those whose own register answers a frequency of that band. Reads only.
+                    for (b in bandes) if (civ.lisRegistreBande(code(b))?.let { fr.f4ioz.satcombo.cat.BandPlan.band(it.hz) == b } == true) presentes.put(b.name)
+                }
+                ManoeuvrePoste.Quoi.SATELLITE -> {
+                    stationCat.oublieArmement(); civ.forgetBands(); modeLu = null
+                    if (!civ.setSatelliteMode(m.on)) error("l'IC-9700 refuse de ${if (m.on) "passer en" else "quitter le"} mode satellite")
+                    sat = civ.readSatelliteMode() ?: error("l'IC-9700 ne dit plus s'il est en mode satellite : regarde le poste")
+                    if (sat != m.on) error("l'IC-9700 est resté ${if (sat) "en" else "hors du"} mode satellite")
+                }
+                ManoeuvrePoste.Quoi.ECHANGE -> {
+                    val (main, sub) = lisDeuxRecepteurs()
+                    stationCat.oublieArmement(); civ.forgetBands(); modeLu = null
+                    if (!civ.echangeMainSub()) error("l'IC-9700 refuse l'échange MAIN ⇄ SUB : rien de changé")
+                    civ.selectMainSub(false)
+                    val f = civ.readFrequency()
+                    if (f != null && main.hz != null && sub.hz != null && fr.f4ioz.satcombo.cat.BandPlan.band(f) != fr.f4ioz.satcombo.cat.BandPlan.band(sub.hz))
+                        error("l'IC-9700 a pris l'échange mais MAIN est resté sur $f Hz : rien n'a bougé")
+                }
+                ManoeuvrePoste.Quoi.DETOUR -> {
+                    val cible = m.bande ?: error("bande à libérer inconnue")
+                    if (sat) error("l'IC-9700 est en mode satellite : SUB y est la montée (l'émission), il ne se déplace pas d'ici ; échange MAIN ⇄ SUB, ou quitte le mode satellite")
+                    val (main, sub) = lisDeuxRecepteurs()
+                    val moi = if (m.sub) sub else main
+                    val autre = if (m.sub) main else sub
+                    val hzAutre = autre.hz ?: error("l'IC-9700 ne dit pas la fréquence de ${nom(!m.sub)} : rien de changé")
+                    val hzMoi = moi.hz ?: error("l'IC-9700 ne dit pas la fréquence de ${nom(m.sub)} : rien de changé")
+                    if (fr.f4ioz.satcombo.cat.BandPlan.band(hzAutre) != cible) error("${nom(!m.sub)} ne tient pas cette bande : rien à libérer")
+                    val libre = bandes.firstOrNull { it != cible && it != fr.f4ioz.satcombo.cat.BandPlan.band(hzMoi) } ?: error("pas de bande libre")
+                    // Where the other receiver goes: what the rig itself keeps for that band, which also proves the band is there.
+                    val reg = civ.lisRegistreBande(code(libre))?.takeIf { fr.f4ioz.satcombo.cat.BandPlan.band(it.hz) == libre }
+                        ?: error("l'IC-9700 ne confirme pas sa troisième bande (registre de bande muet) : échange MAIN ⇄ SUB seulement")
+                    stationCat.oublieArmement(); civ.forgetBands(); modeLu = null
+                    if (!civ.selectMainSub(!m.sub)) error("l'IC-9700 refuse de passer sur ${nom(!m.sub)}")
+                    if (!civ.setFrequency(reg.hz)) error("l'IC-9700 refuse ${reg.hz} Hz sur ${nom(!m.sub)} : rien de changé")
+                    ecrisMode(reg.mode, reg.donnees)
+                    // The band is free: this receiver takes it where the other one just was (the rig's own last word on that band).
+                    if (!civ.selectMainSub(m.sub)) error("l'IC-9700 refuse de passer sur ${nom(m.sub)} (${nom(!m.sub)} est déjà déplacé)")
+                    if (!civ.setFrequency(hzAutre)) error("l'IC-9700 refuse $hzAutre Hz sur ${nom(m.sub)} (${nom(!m.sub)} est déjà déplacé)")
+                    ecrisMode(autre.mode, autre.donnees)
+                }
+            }
+            val (main, sub) = lisDeuxRecepteurs()
+            return org.json.JSONObject().put("ok", true).put("satellite", sat).put("main", jsonRecepteur(main)).put("sub", jsonRecepteur(sub)).put("presentes", presentes)
+        } finally {
+            // The operator's dial (and SatMe's reads) back on MAIN.
+            runCatching { civ.selectMainSub(false) }
+            // Which receiver would transmit changed: what the guard before a transmission knows is read again now.
+            if (m.quoi != ManoeuvrePoste.Quoi.ETAT) runCatching { relisTx() }
+        }
+    }
+
+    // ------------------------------------------------------------ EME: the Moon's Doppler on the rig (split, never while keyed)
+
+    /** The frequencies the EME tab wants (RX on VFO A, TX on VFO B, Hz): null when nothing is asked. Written by the CAT loop only. */
+    @Volatile var emeCible: Pair<Long, Long>? = null
+    @Volatile var emeEtat: String = ""
+    @Volatile var emeAppliquee: Pair<Long, Long>? = null
+    private var emeInit = false
+
+    private suspend fun emeTour() {
+        val c = emeCible ?: run { emeInit = false; emeAppliquee = null; return }
+        val refus = refusAccord()
+        if (refus != null) { emeEtat = refus; emeInit = false; return }
+        // Keyed (by SatMe, by hand, VOX): a frequency written now would move the transmission.
+        when (civ.isTransmitting()) {
+            null -> { emeEtat = "le poste ne dit pas s'il émet : fréquences non touchées"; return }
+            true -> { emeEtat = "le poste émet : fréquences non touchées"; return }
+            false -> {}
+        }
+        val a = emeAppliquee
+        if (emeInit && a != null && Math.abs(a.first - c.first) < 2 && Math.abs(a.second - c.second) < 2) { emeEtat = ""; return }
+        if (!emeInit) {
+            // Once: out of the satellite mode, split on (A receives, B sends).
+            stationCat.oublieArmement(); civ.forgetBands()
+            civ.setSatelliteMode(false); civ.setSplitOn(true)
+            emeInit = true
+            txLu = null; puissanceARelire = true
+        }
+        civ.setSplitPair(c.first, c.second)
+        emeAppliquee = c; emeEtat = ""
     }
 
     private suspend fun tourPoste() {
         accordsEnAttente()
+        runCatching { emeTour() }.onFailure { emeEtat = it.message ?: "erreur" }
         val poste: PosteCat = if (_etat.value.catModele in PAIRES) postePaire else posteCiv
         if (accordDirect.attente != 0L) {
             if (pilotageDoppler()) accordDirect.applique({ null }, {})
             else accordDirect.applique({ poste.lisDescente(false) }, { poste.ecrisDescente(it) })
         }
+        garde.modele = modelePuissance()
+        garde.bande = fr.f4ioz.satcombo.cat.PuissancePostes.nomBande(frequenceTxPoste())
+        tourPuissance(poste)
         if (!posteIc9700()) return
         puissanceAEcrire?.let { v ->
             puissanceAEcrire = null
-            if (civ.setRfPowerTx(v)) { puissanceLue = v; puissanceLueMs = horloge() }
+            if (civ.setRfPowerTx(v)) { puissanceLue = v; puissanceLueMs = horloge(); puissanceARelire = true }
         }
-        if (puissanceARelire || horloge() - puissanceLueMs > 10_000L) {
-            puissanceARelire = false
-            civ.readRfPowerTx()?.let { puissanceLue = it }
-            puissanceLueMs = horloge()
+        // The periodic read selects SUB: not during the calm that follows a dial gesture (an explicit read, before a key-down or a setting, goes on).
+        // The loop armed the rig again (satellite mode, bands): what was read before says nothing of it, read again now.
+        stationCat.armements.let { if (it != armementsVus) { armementsVus = it; txLu = null; puissanceARelire = true } }
+        // A reading that deviates from the uplink (it refuses the transmissions): read again within two seconds, so a rig put right is seen at once.
+        if (fr.f4ioz.satcombo.station.GardeBandeTx.ecart(runCatching { attenduTx() }.getOrNull(), etatTxLu()) != null && !stationCat.calmeActif()) toursEcartTx++ else toursEcartTx = 0
+        if (puissanceARelire || toursEcartTx >= TOURS_RELECTURE_ECART || (horloge() - puissanceLueMs > periodePuissance() && !stationCat.calmeActif())) {
+            puissanceARelire = false; toursEcartTx = 0
+            relisTx()
         }
+    }
+
+    /** Reads again every 10 s, every 5 s under a limit (an over-limit rig is seen within seconds, keyed or not). */
+    private fun periodePuissance(): Long = if (garde.limite() != null) 5_000L else 10_000L
+
+    /**
+     * The power of the rigs other than the IC-9700 (the IC-9700 is read just below, with the panel's own level): read only,
+     * slowly, never while SatMe keys. A rig whose CAT cannot say ([fr.f4ioz.satcombo.cat.PuissancePostes.NON_LISIBLE]) is not asked.
+     * « Ramener » writes the power setting (never a PTT), read back.
+     */
+    private suspend fun tourPuissance(poste: PosteCat) {
+        val m = garde.modele
+        if (m.isBlank() || posteIc9700() || !fr.f4ioz.satcombo.cat.PuissancePostes.lisible(m)) return
+        val hz = frequenceTxPoste()
+        if (puissanceRamener) {
+            puissanceRamener = false
+            val w = garde.cibleW()
+            ramenerMsg = if (w == null) "" else if (runCatching { poste.ramenePuissance(w, hz) }.getOrDefault(false)) "poste ramené à " + fr.f4ioz.satcombo.cat.PuissancePostes.texteW(w, false) + " au plus"
+                else "le poste n'a pas pu être ramené à " + fr.f4ioz.satcombo.cat.PuissancePostes.texteW(w, false) + " (réglage refusé ou trop bas pour ce poste)"
+            puissanceARelire = true
+        }
+        val t = horloge()
+        if (!puissanceARelire && t - puissanceTentativeMs < periodePuissance()) return
+        if (runCatching { posteEmet() }.getOrDefault(false)) return
+        puissanceARelire = false
+        puissanceTentativeMs = t
+        garde.note(runCatching { poste.lisPuissance(hz) }.getOrNull())
     }
 
     /** Keys or unkeys the IC-9700 (CI-V 1C 00 01/00, behind the network link's guard); true when it took it. */
     suspend fun pttPoste(on: Boolean): Boolean = if (_etat.value.catModele in ICOMS && _etat.value.catConnecte) civ.setTransmit(on) else false
 
+    /**
+     * CW by the rig's own keyer (CI-V 17), USB only: why it cannot be used now (null: it can). Never on the network link
+     * (refused there anyway), never on the simulated rig (nothing real to key), only the IC-9700.
+     */
+    fun refusCwPoste(): String? {
+        val e = _etat.value
+        return when {
+            !e.catConnecte -> "poste non connecté (Réglages › Poste)"
+            e.catSimule -> "poste simulé : pas de vraie manipulation"
+            catParReseau -> "CW par CI-V 17 : liaison USB seulement (refusée par le réseau)"
+            e.catModele != "IC9700" -> "CW par le poste : IC-9700 seulement"
+            else -> null
+        }
+    }
+
+    /** Until when (PC clock, ms) the rig's settings are held for its CW text; 0 = not held. A hold never outlives its limit. */
+    @Volatile private var dopplerTenuJusquaMs = 0L
+
+    /**
+     * The rig's CW text is going out: the CAT loop goes on with the Doppler (frequencies) but writes no setting that would
+     * cut the text (arming, mode put back), see [fr.f4ioz.satcombo.station.MondeCat.texteCwEnCours].
+     */
+    fun texteCwTenu(): Boolean { val j = dopplerTenuJusquaMs; return j != 0L && horlogeCat() < j }
+
+    /**
+     * Holds ([on]) or gives back the rig's settings around its CW text (the Doppler frequencies go on). The hold carries a
+     * limit ([limiteMs]) so that a caller that never comes back to release it cannot hold them for good.
+     */
+    fun tientDopplerPourTexteCw(on: Boolean, limiteMs: Long = 200_000L) {
+        dopplerTenuJusquaMs = if (on) horlogeCat() + limiteMs else 0L
+    }
+
+    /**
+     * One CW message (30 characters at most) keyed by the rig; the speed first. True when the rig took them. Called only by
+     * the CW emission's guards.
+     *
+     * The speed and the text go together **between two Doppler rounds** ([entreDeuxTours]), never inside one: a round on the
+     * IC-9700 selects SUB to write the uplink (07 D1 … 07 D0), and a frame of ours slipped in there would land on the band
+     * the round left selected. Not taken within [DELAI_TEXTE_CW_MS] (rig silent, loop stuck): refused, and dropped from the
+     * queue — never sent late, where an immediate STOP would clip it.
+     */
+    suspend fun cwPosteEnvoie(texte: String, wpm: Int?): Boolean {
+        if (refusCwPoste() != null) return false
+        return texteCwEntreDeuxTours(texte, wpm)
+    }
+
+    /** The frames of [cwPosteEnvoie], its guards passed: only it calls this (and the tests, on a simulated rig). */
+    internal suspend fun texteCwEntreDeuxTours(texte: String, wpm: Int?): Boolean =
+        entreDeuxTours(DELAI_TEXTE_CW_MS) {
+            // The speed only when it changed: the same value written by us less than [VITESSE_CW_FRAICHE_MS] ago on this
+            // connection is still the rig's (counted from the write itself, never prolonged by the messages that skip it).
+            if (wpm != null) {
+                val v = vitesseCwEcrite; val t = horlogeCat()
+                if (v == null || v.first != wpm || t - v.second > VITESSE_CW_FRAICHE_MS)
+                    vitesseCwEcrite = if (civ.reglevitesseCw(wpm)) wpm to t else null
+            }
+            civ.envoieMessageCw(texte)
+        } == true
+
+    /** The CW speed SatMe wrote last ([texteCwEntreDeuxTours]) and when; forgotten on each connection. */
+    @Volatile private var vitesseCwEcrite: Pair<Int, Long>? = null
+
+    /** STOP: the rig's CW message cut, then the PTT released. Always tried, never refused. */
+    suspend fun cwPosteArrete() {
+        try {
+            if (_etat.value.catModele !in ICOMS || !_etat.value.catConnecte || _etat.value.catSimule) return
+            runCatching { civ.arreteMessageCw() }
+            runCatching { civ.setTransmit(false) }
+        } finally {
+            // After the stop, never before: no Doppler write may land between the two. Given back whatever happened.
+            tientDopplerPourTexteCw(false)
+        }
+    }
+
+    // ------------------------------------------------------------ CW by the rig's keyer: the break-in, the uplink's mode
+
+    /** The satellites (catalogue numbers; 0: none followed) whose uplink the operator put in CW and has not taken back. This session's. */
+    private val monteeCwPour = java.util.concurrent.ConcurrentHashMap.newKeySet<Int>()
+    /** The uplink's mode read just before each of those switches (a CI-V byte): what is put back when no transponder says better. */
+    private val modeMonteeAvant = java.util.concurrent.ConcurrentHashMap<Int, Int>()
+    private fun cleMonteeCw(): Int = _etat.value.suivi?.catalogNumber ?: 0
+
+    /** The uplink is held in CW for the satellite followed now (the Doppler loop's armings write CW there, see [MondeCat.monteeCw]). */
+    fun monteeCwTenue(): Boolean = cleMonteeCw() in monteeCwPour
+
+    /** A change of satellite: no uplink stays held in CW (the hold was for the satellite left; it never survives to another pass of another one). */
+    private fun rendMonteesCw() { monteeCwPour.clear(); modeMonteeAvant.clear() }
+
+    /**
+     * Why SatMe-PC neither reads nor sets this rig's break-in (null: it does). Icom rigs whose manual documents `16 47` with
+     * off/semi/full ([fr.f4ioz.satcombo.cat.ModeleIcom.breakIn]); the others are said « non piloté », never guessed.
+     */
+    fun refusBreakIn(): String? {
+        val e = _etat.value
+        return when {
+            !e.catConnecte -> "poste non connecté"
+            e.catModele !in ICOMS -> "non piloté pour ce poste"
+            !civ.modele.breakIn -> "non piloté pour ce poste (" + civ.modele.libelle + " : pas de break-in semi/full par CI-V dans son manuel)"
+            else -> null
+        }
+    }
+
+    /** Why a setting of the rig (break-in, uplink mode) cannot be written now, null when it can. */
+    private fun refusReglageCw(): String? = refusBreakIn() ?: when {
+        catParReseau -> "réglage par la liaison USB seulement (pas par le réseau)"
+        runCatching { posteEmet() }.getOrDefault(true) -> "le poste émet : pas de réglage maintenant"
+        else -> null
+    }
+
+    /** A few frames for the rig waiting for the CAT loop, and who waits for their result. */
+    private class DemandeCat(val bloc: suspend () -> Any?, val fait: kotlinx.coroutines.CompletableDeferred<Any?>) { @Volatile var abandonnee = false }
+    private val demandesCat = java.util.concurrent.ConcurrentLinkedQueue<DemandeCat>()
+
+    /**
+     * Runs [bloc] in the CAT loop **between two Doppler rounds**, never in the middle of one: a sequence that selects the
+     * transmit band (07 D1 … 07 D0) must not be crossed by the loop's own reads and writes, which would then land on the
+     * wrong band. Null when the loop did not take it in time (rig silent, not connected).
+     */
+    @Suppress("UNCHECKED_CAST")
+    private suspend fun <T> entreDeuxTours(delaiMs: Long = 4_000L, bloc: suspend () -> T): T? {
+        if (!_etat.value.catConnecte) return null
+        val d = DemandeCat(bloc, kotlinx.coroutines.CompletableDeferred())
+        demandesCat += d
+        reveilCat.trySend(Unit)
+        return kotlinx.coroutines.withTimeoutOrNull(delaiMs) { d.fait.await() }.also { if (it == null) { d.abandonnee = true; demandesCat.remove(d) } } as T?
+    }
+
+    /**
+     * The functions page's turn on the rig's line ([FonctionsPostePc]): [bloc] (blocking reads and writes of the function tables) runs between
+     * two rounds of the CAT loop, which stays the line's one owner. Null when the loop did not take it in time or [bloc] failed.
+     */
+    fun <T : Any> tourSurLaLigne(delaiMs: Long = 12_000L, bloc: () -> T): T? =
+        kotlinx.coroutines.runBlocking { entreDeuxTours(delaiMs) { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { bloc() } } }
+
+    /** The Icom's CI-V controller and the TS-2000's line, for the function tables ([FonctionsPostePc]); only used inside [tourSurLaLigne]. */
+    internal val civCat: CivController get() = civ
+    internal fun lienTs2000Cat(): fr.f4ioz.satcombo.cat.Ts2000Lien? = paire.lienTs2000
+    /** The frequency of the band that transmits (rig Hz), null when unknown: for the power ceiling of the functions. */
+    fun frequenceTxFonctions(): Long? = frequenceTxPoste()
+
+    /** The sequences waiting, one after the other (CAT loop only). */
+    private suspend fun demandesCatEnAttente() {
+        while (true) {
+            val d = demandesCat.poll() ?: return
+            // Whoever waited gave up (timed out): not run late, a CW text then an immediate stop would be clipped.
+            if (d.abandonnee) { d.fait.cancel(); continue }
+            d.fait.complete(runCatching { d.bloc() }.getOrNull())
+        }
+    }
+
+    /** The mode and the break-in of the leg that transmits, read now (null: this rig is not read, see [refusBreakIn], or did not answer in time). */
+    suspend fun cwPosteLis(): fr.f4ioz.satcombo.cat.CivController.EtatCwTx? =
+        if (refusBreakIn() != null) null else entreDeuxTours { civ.readEtatCwTx() }
+
+    /** Sets the break-in (0 off, 1 semi, 2 full) and reads it back: (taken by the rig, what it says after). Called on a gesture, or by the CW emission around one message. */
+    suspend fun cwPosteBreakIn(n: Int): Pair<Boolean, Int?> {
+        if (refusBreakIn() != null || catParReseau) return false to null
+        return entreDeuxTours { civ.setBreakInTx(n) } ?: (false to null)
+    }
+
+    /**
+     * **The operator's gesture**: the uplink in CW ([on]), held for the satellite followed until he takes it back (off: the
+     * transponder's mode again, or the mode read before the switch). Only the leg that transmits is written — SUB in
+     * satellite mode — the receive side keeps its mode. Null when done, else why not.
+     */
+    suspend fun cwPosteMonteeCw(on: Boolean): String? {
+        refusReglageCw()?.let { return it }
+        val r = entreDeuxTours { monteeCwDansLaBoucle(on) ?: "" } ?: return "le poste n'a pas répondu à temps : rien de changé"
+        return r.ifEmpty { null }
+    }
+
+    private suspend fun monteeCwDansLaBoucle(on: Boolean): String? {
+        val cle = cleMonteeCw()
+        if (on) {
+            val avant = civ.readEtatCwTx().mode
+            val (ok, relu) = civ.setModeTx(0x03)
+            if (!ok || (relu != null && relu != 0x03)) return "le poste a refusé le mode CW sur la voie d'émission"
+            if (avant != null && avant != 0x03 && avant != 0x07) modeMonteeAvant[cle] = avant
+            monteeCwPour += cle
+            return null
+        }
+        monteeCwPour -= cle
+        // While the loop drives the rig: the transponder's mode; else (nothing followed, satellite below the horizon) the mode read before the switch.
+        val voulu = if (pilotageDoppler()) stationCat.modeMonteeVoulu() else null
+        val civMode = voulu?.civ ?: modeMonteeAvant.remove(cle) ?: 0x01
+        val (ok, _) = civ.setModeTx(civMode, voulu?.donnees == true)
+        return if (ok) null else "le poste a refusé de remettre le mode de la voie d'émission"
+    }
+
+    // ------------------------------------------------------------ FT8/FT4 started: the rig out of CW (the operator's last gesture)
+
+    /** What was said on the FT8/FT4 tab about the rig's mode when the operator last started it, and when (PC clock, ms). */
+    @Volatile private var avisModeFt: Pair<String, Boolean>? = null
+    @Volatile private var avisModeFtMs = Long.MIN_VALUE / 2
+
+    private fun nomModePoste(m: fr.f4ioz.satcombo.cat.ModePoste): String = fr.f4ioz.satcombo.cat.CatDecode.civModeName(m.civ) + (if (m.donnees) "-D" else "")
+
+    /** The downlink's mode of the transponder followed, when it is a linear one (USB or LSB), else null (FM, a CW beacon, nothing followed). */
+    private fun descenteLineaire(): fr.f4ioz.satcombo.cat.ModePoste? =
+        stationCat.modeDescenteVoulu()?.takeIf { it.civ == 0x00 || it.civ == 0x01 }
+
+    /** The transponder's modes said for the page: « USB », or « USB (montée en LSB) » on an inverting one. */
+    private fun texteVoulu(): String {
+        val d = descenteLineaire() ?: return "USB"
+        val m = stationCat.modeMonteeVoulu()?.takeIf { !monteeCwTenue() && it.civ != d.civ }
+        return nomModePoste(d) + (m?.let { " (montée en " + nomModePoste(it) + ")" } ?: "")
+    }
+
+    /**
+     * **The operator started FT8/FT4** (the decoder switched on, or FT8/FT4 chosen in its tab: a gesture on the page, never
+     * the restart of SatMe-PC): the rig is put back in the transponder's modes in the CAT loop's own time. See [ft8RemetLePoste].
+     */
+    fun ft8ChoisiParLOperateur(modeFt: String, arretes: List<fr.f4ioz.satcombo.station.ModuleTrafic.Decodeur> = emptyList(), ecoute: Boolean = true) {
+        // Direct mode: no transponder to arm and no satellite's preset to go to, the rig's own mode follows the module (the dial's path).
+        if (_etat.value.direct) { moduleDirectParLOperateur(fr.f4ioz.satcombo.station.ModuleTrafic.Decodeur.FT, arretes); return }
+        // The module chosen at once (the loop's next look at the mode already wants the transponder's), the rig in the loop's own time.
+        val avant = moduleTrafic
+        moduleTrafic = fr.f4ioz.satcombo.station.ModuleTrafic.Decodeur.FT
+        // Listening started: the satellite's FT4/FT8 preset followed (module-frequence-popup), then the notice once the rig is armed.
+        val armementsAvant = stationCat.armements
+        val raison = raisonSansEcriture()
+        val frequence = if (ecoute && raison == null) ftVaAuPrereglage(modeFt) else null
+        portee.launch {
+            val dec = runCatching { ft8RemetLePoste(modeFt, arretes, avant) }.getOrNull()
+            if (!ecoute) return@launch
+            val sat = _etat.value.suivi?.name ?: return@launch
+            val arrete = fr.f4ioz.satcombo.station.ModuleTrafic.ligneArret(arretes, "", "")?.substringBefore(" :")
+            runCatching {
+                annonceApresEcriture("$modeFt sur $sat", armementsAvant, raison?.let { r -> "$r : fréquence $modeFt et mode du poste non changés" },
+                    attendArmement = frequence?.second == true || dec?.action == fr.f4ioz.satcombo.station.ModePosteFt.Action.REMET,
+                    avant = listOfNotNull(arrete, frequence?.first).joinToString(" · ").ifEmpty { null })
+            }
+        }
+    }
+
+    /**
+     * The module working the rig now (the operator's last activation: the CW decoder, or FT4/FT8), null before any. Kept across
+     * satellites: the next satellite is worked the same way until another module is activated.
+     */
+    @Volatile var moduleTrafic: fr.f4ioz.satcombo.station.ModuleTrafic.Decodeur? = null; private set
+
+    /** A linear transponder followed (not FM, not a CW beacon): the one kind of satellite whose rig mode a module changes. */
+    private fun transpondeurLineaire(): Boolean = emetteurChoisi()?.let { t ->
+        val m = t.mode?.uppercase().orEmpty()
+        (t.isTransponder && !fr.f4ioz.satcombo.domain.ModeRadio.surFm(t.mode, t.baud)) || ((t.uplinkLowHz ?: 0L) > 0L && (m.contains("USB") || m.contains("LSB")))
+    } == true
+
+    /** What was said on the CW tab when the CW module was last activated, and when. */
+    @Volatile private var avisModeCw: Pair<String, Boolean>? = null
+    @Volatile private var avisModeCwMs = Long.MIN_VALUE / 2
+
+    /**
+     * **The operator activated the CW module** (the CW decoder switched on; [arretes]: the decoders stopped for it): on a linear
+     * transponder both legs go to CW at the loop's next arming, when SatMe-PC drives the rig; on the operator's hold, nothing is
+     * written and the page says what to do. The arming itself waits for the end of any transmission (never a mode while keyed).
+     */
+    fun cwActiveParLOperateur(arretes: List<fr.f4ioz.satcombo.station.ModuleTrafic.Decodeur> = emptyList()): Pair<String, Boolean>? {
+        if (_etat.value.direct) { moduleDirectParLOperateur(fr.f4ioz.satcombo.station.ModuleTrafic.Decodeur.CW, arretes); return null }
+        moduleTrafic = fr.f4ioz.satcombo.station.ModuleTrafic.Decodeur.CW
+        val armementsAvant = stationCat.armements
+        // FT4/FT8 stopped for the CW: off its preset, back to the transponder followed before (module-frequence-popup).
+        val raison = raisonSansEcriture()
+        val repris = if (fr.f4ioz.satcombo.station.ModuleTrafic.Decodeur.FT in arretes && raison == null) retourneDuPrereglage() else null
+        val avis = cwActiveAvis(arretes)
+        if (_etat.value.catConnecte) _etat.value.suivi?.let { s ->
+            val lineaire = transpondeurLineaire()
+            val alerte = raison?.let { "$it : le poste passera en CW à la fin de l'émission" }?.takeIf { lineaire && raison.startsWith("le poste émet") && !_etat.value.maintienDoppler && !qo100.etat.value.auPoste }
+                ?: raison ?: avis?.takeIf { !it.second }?.first
+            portee.launch { runCatching {
+                annonceApresEcriture("CW sur ${s.name}", armementsAvant, alerte, attendArmement = lineaire,
+                    avant = listOfNotNull(avis?.first?.takeIf { avis.second }, repris,
+                        if (lineaire) "fréquence inchangée (aucun segment CW connu pour ${s.name})" else "pas de transpondeur linéaire suivi : mode du poste inchangé")
+                        .joinToString(" · "))
+            } }
+        }
+        return avis
+    }
+
+    private fun cwActiveAvis(arretes: List<fr.f4ioz.satcombo.station.ModuleTrafic.Decodeur>): Pair<String, Boolean>? {
+        val e = _etat.value
+        val avis: Pair<String, Boolean>? = when {
+            !e.catConnecte || e.suivi == null || !transpondeurLineaire() ->
+                fr.f4ioz.satcombo.station.ModuleTrafic.ligneArret(arretes, "CW", "la CW")?.let { it.substringBefore(" : le poste") + " pour la CW" to true }
+            e.maintienDoppler || qo100.etat.value.auPoste ->
+                "le poste n'est pas piloté par SatMe-PC : passe-le en CW, ou rends la main au pilote" to false
+            else -> {
+                stationCat.oublieArmement()
+                (fr.f4ioz.satcombo.station.ModuleTrafic.ligneArret(arretes, "CW", "la CW") ?: "poste passé en CW pour la CW") to true
+            }
+        }
+        avisModeCw = avis; avisModeCwMs = horloge()
+        return avis
+    }
+
+    /**
+     * The CW tab's line about the rig's mode: what was done at the activation (for [AVIS_MODE_FT_MS]), else a warning while the
+     * CW decoder runs ([enMarche]) on a linear transponder and the downlink is not in CW (an SSB filter: the CW is there, but
+     * wide and noisy; the rig is then not driven, or another module was activated).
+     */
+    fun avisModeCwPage(enMarche: Boolean): Pair<String, Boolean>? {
+        val e = _etat.value
+        if (e.direct) return avisDirectPage(fr.f4ioz.satcombo.station.ModuleTrafic.Decodeur.CW, enMarche)
+        if (!e.catConnecte || e.suivi == null || !enMarche) return null
+        avisModeCw?.let { if (horloge() - avisModeCwMs < AVIS_MODE_FT_MS) return it }
+        if (!transpondeurLineaire()) return null
+        val lu = stationCat.etat.value.mode ?: return null
+        if (fr.f4ioz.satcombo.station.ModePosteFt.estCw(lu)) return null
+        return if (moduleTrafic == fr.f4ioz.satcombo.station.ModuleTrafic.Decodeur.CW)
+            "le poste est en $lu : passe-le en CW, ou rends la main au pilote" to false
+        else "le poste est en $lu (pour le FT4/FT8) : le décodeur CW écoute quand même" to false
+    }
+
+    /**
+     * The rule ([fr.f4ioz.satcombo.station.ModePosteFt]): on a linear satellite, an uplink held in CW by the CW tab is given back
+     * and the rig armed again in the transponder's modes (USB/LSB, -D when FT8/FT4 transmits in data mode) when SatMe-PC drives it;
+     * the operator's own hold (« Maintien », QO-100 at the rig) or a transmission: nothing written, said on the page. Returns the
+     * decision, for the tests.
+     */
+    internal suspend fun ft8RemetLePoste(modeFt: String, arretes: List<fr.f4ioz.satcombo.station.ModuleTrafic.Decodeur> = emptyList(),
+                                         avant: fr.f4ioz.satcombo.station.ModuleTrafic.Decodeur? = moduleTrafic): fr.f4ioz.satcombo.station.ModePosteFt.Decision {
+        moduleTrafic = fr.f4ioz.satcombo.station.ModuleTrafic.Decodeur.FT
+        val e = _etat.value
+        val rien = fr.f4ioz.satcombo.station.ModePosteFt.Decision(fr.f4ioz.satcombo.station.ModePosteFt.Action.RIEN)
+        if (!e.catConnecte || e.suivi == null) return rien
+        val lineaire = descenteLineaire() != null
+        val tenueParOperateur = e.maintienDoppler || qo100.etat.value.auPoste
+        val emission = runCatching { posteEmet() }.getOrDefault(true) || texteCwTenu()
+        // The CW module was the last one: its armings wrote CW on both legs, as a held uplink does on one.
+        val tenue = monteeCwTenue() || avant == fr.f4ioz.satcombo.station.ModuleTrafic.Decodeur.CW
+        val pilote = pilotageDoppler()
+        var descente = stationCat.etat.value.mode
+        var montee: String? = null
+        // Both legs read now, between two Doppler rounds (the uplink by selecting SUB, as the CW tab does): only while SatMe drives.
+        if (lineaire && pilote && !emission && e.catModele in ICOMS) {
+            entreDeuxTours { civ.readMode() to civ.readEtatCwTx().mode }?.let { (d, m) ->
+                d?.let { descente = fr.f4ioz.satcombo.cat.CatDecode.civModeName(it) }
+                montee = m?.let { fr.f4ioz.satcombo.cat.CatDecode.civModeName(it) }
+            }
+        }
+        val dec = fr.f4ioz.satcombo.station.ModePosteFt.auDemarrage(lineaire, !tenueParOperateur, emission, tenue, descente, montee, texteVoulu(), modeFt)
+        when (dec.action) {
+            fr.f4ioz.satcombo.station.ModePosteFt.Action.REMET -> {
+                // The CW tab's hold given back (its last gesture is older than this one), then the arming written again by the loop.
+                val cle = cleMonteeCw()
+                monteeCwPour -= cle; modeMonteeAvant.remove(cle)
+                stationCat.oublieArmement()
+                val texte = if (pilote) (fr.f4ioz.satcombo.station.ModuleTrafic.ligneArret(arretes, texteVoulu(), "le $modeFt")
+                        ?: ("poste remis en " + texteVoulu() + " pour le " + modeFt))
+                    else "montée en CW rendue : le poste sera en " + texteVoulu() + " au lever du satellite, pour le " + modeFt
+                avisModeFt = texte to true
+            }
+            fr.f4ioz.satcombo.station.ModePosteFt.Action.AVERTIT -> avisModeFt = dec.texte!! to false
+            fr.f4ioz.satcombo.station.ModePosteFt.Action.RIEN -> {
+                // Nothing to change on the rig; what was stopped for FT4/FT8 is still said.
+                avisModeFt = arretes.takeIf { it.isNotEmpty() }?.let { fr.f4ioz.satcombo.station.ModuleTrafic.ligneArret(it, texteVoulu(), "le $modeFt")!!
+                    .replace(" : le poste passe en ", " : le poste est déjà en ") to true }
+                if (avisModeFt == null) return dec
+            }
+        }
+        avisModeFtMs = horloge()
+        return dec.copy(texte = avisModeFt?.first)
+    }
+
+    /**
+     * The FT8/FT4 tab's line about the rig's mode: what was done at the operator's start (for [AVIS_MODE_FT_MS]), else a
+     * warning while the decoder runs ([enMarche]) and the rig stays in CW — a CW filter lets no FT4 through, and an uplink in
+     * CW would key FT4 in CW. (text, done) or null.
+     */
+    fun avisModeFtPage(enMarche: Boolean): Pair<String, Boolean>? {
+        val e = _etat.value
+        if (e.direct) return avisDirectPage(fr.f4ioz.satcombo.station.ModuleTrafic.Decodeur.FT, enMarche)
+        if (!e.catConnecte || e.suivi == null) return null
+        avisModeFt?.let { if (horloge() - avisModeFtMs < AVIS_MODE_FT_MS) return it }
+        val texte = fr.f4ioz.satcombo.station.ModePosteFt.avertissement(enMarche, descenteLineaire() != null, monteeCwTenue(),
+            stationCat.etat.value.mode, null, texteVoulu()) ?: return null
+        return texte to false
+    }
+
+    // ------------------------------------------------------------ a module's frequency, and the page's short notice (ModuleFrequence)
+
+    /** The page's short notice about what SatMe-PC did to the rig: numbered (the page shows each new one once), wall-clock time. */
+    data class AvisPoste(val n: Long, val titre: String, val texte: String, val alerte: Boolean, val ms: Long)
+
+    @Volatile var avisPoste: AvisPoste? = null; private set
+    private val compteAvisPoste = java.util.concurrent.atomic.AtomicLong()
+
+    /** A notice for the page ([avisPoste]). */
+    fun annonce(titre: String, texte: String, alerte: Boolean = false) {
+        avisPoste = AvisPoste(compteAvisPoste.incrementAndGet(), titre, texte, alerte, System.currentTimeMillis())
+    }
+
+    /** How long the page shows the notice, seconds (Réglages › Apparence; 0: never). */
+    var dureeAvisPosteS: Int
+        get() = fr.f4ioz.satcombo.station.ModuleFrequence.borneDuree(stockage.getInt(CLE_DUREE_AVIS_POSTE, fr.f4ioz.satcombo.station.ModuleFrequence.DUREE_DEFAUT_S))
+        set(v) { stockage.edit().putInt(CLE_DUREE_AVIS_POSTE, fr.f4ioz.satcombo.station.ModuleFrequence.borneDuree(v)).apply() }
+
+    /** The transmitter followed before an FT4/FT8 preset, to come back to at the stop. */
+    @Volatile private var retourFt: fr.f4ioz.satcombo.station.ModuleFrequence.Retour? = null
+
+    /** Why SatMe-PC does not write to the rig now (the operator holds it, QO-100 drives it, it transmits); null: it may. */
+    private fun raisonSansEcriture(): String? {
+        val e = _etat.value
+        return when {
+            !e.catConnecte -> null
+            e.maintienDoppler -> "« Maintien » : le poste est à l'opérateur, SatMe-PC n'y écrit rien"
+            qo100.etat.value.auPoste -> "QO-100 tient le poste : SatMe-PC n'y écrit rien pour le satellite"
+            runCatching { posteEmet() }.getOrDefault(true) || texteCwTenu() -> "le poste émet : rien n'y est écrit pendant une émission"
+            else -> null
+        }
+    }
+
+    /** Before a preset is applied by hand (« Fréquences FT4/FT8 › Appliquer »): the transmitter followed now, kept to come back to. */
+    fun noteRetourAvantFt() {
+        val e = _etat.value
+        val t = emetteurChoisi() ?: return
+        val s = e.suivi ?: return
+        if (!fr.f4ioz.satcombo.data.PrereglageFt.estPrereglage(t)) retourFt = fr.f4ioz.satcombo.station.ModuleFrequence.Retour(s.catalogNumber, t.description, e.repos)
+    }
+
+    /**
+     * FT4/FT8 listening started in [modeFt]: the satellite's preset of that mode followed (the one left kept for the stop). Returns
+     * what to say and whether the transmitter followed changed (the rig armed again), or null when nothing changed.
+     */
+    private fun ftVaAuPrereglage(modeFt: String): Pair<String, Boolean>? {
+        val e = _etat.value
+        val sat = e.suivi ?: return null
+        val actuel = emetteurChoisi()
+        val i = fr.f4ioz.satcombo.station.ModuleFrequence.indexPrereglage(e.emetteurs, modeFt)
+        if (i == null) {
+            // Another mode's preset followed (FT4 then FT8): back to the transponder; no preset of this mode: the frequency stays.
+            val repris = if (fr.f4ioz.satcombo.station.ModuleFrequence.modePrereglage(actuel) != null) retourneDuPrereglage() else null
+            return ("pas de préréglage $modeFt pour ${sat.name} (Réglages › Satellites › Fréquences FT4/FT8) : " +
+                (repris ?: "fréquence inchangée")) to (repris != null)
+        }
+        if (i == e.emetteur) return null
+        if (actuel != null && !fr.f4ioz.satcombo.data.PrereglageFt.estPrereglage(actuel))
+            retourFt = fr.f4ioz.satcombo.station.ModuleFrequence.Retour(sat.catalogNumber, actuel.description, e.repos)
+        choisitEmetteur(i)
+        return "préréglage $modeFt de ${sat.name}" to true
+    }
+
+    /** Off an FT4/FT8 preset, back to the transmitter followed before it (at its rest). What was taken back, said; null: nothing. */
+    private fun retourneDuPrereglage(): String? {
+        val r = retourFt ?: return null
+        retourFt = null
+        val e = _etat.value
+        if (e.suivi?.catalogNumber != r.catnum || !fr.f4ioz.satcombo.data.PrereglageFt.estPrereglage(emetteurChoisi())) return null
+        val i = fr.f4ioz.satcombo.station.ModuleFrequence.indexRetour(e.emetteurs, r) ?: return null
+        choisitEmetteur(i)
+        r.reposHz?.let { h -> change { copy(repos = h) } }
+        return "« ${r.description} » repris " + (r.reposHz?.let { "à " + fr.f4ioz.satcombo.station.ModuleFrequence.mhz(it) + " (où tu étais)" } ?: "au milieu de sa bande")
+    }
+
+    /**
+     * **The operator stopped FT4/FT8 listening**: back to the transmitter followed before its preset (where the operator was in the
+     * passband, else its middle), the rig armed again in the transponder's ordinary modes (no -D: the data mode is FT4/FT8's).
+     */
+    fun ft8ArreteParLOperateur(modeFt: String) {
+        if (moduleTrafic == fr.f4ioz.satcombo.station.ModuleTrafic.Decodeur.FT) moduleTrafic = null
+        val e = _etat.value
+        // « Direct (sans satellite) »: no preset to leave, no transponder to go back to; the rig stays where the operator put it.
+        if (e.direct) return
+        val sat = e.suivi ?: run { retourFt = null; return }
+        val armementsAvant = stationCat.armements
+        val raison = raisonSansEcriture()
+        val repris = if (raison == null) retourneDuPrereglage() else null
+        // No preset left: the same transmitter armed again, its modes written without the data flag.
+        if (raison == null && repris == null && transpondeurLineaire() && pilotageDoppler()) stationCat.oublieArmement()
+        if (!e.catConnecte) return
+        portee.launch { runCatching {
+            annonceApresEcriture("Écoute $modeFt arrêtée", armementsAvant, raison?.let { "$it : le poste reste où il est" },
+                attendArmement = transpondeurLineaire(), avant = repris ?: "${sat.name} : fréquence inchangée", sansDonnees = true,
+                titreLu = { d, m -> "Écoute $modeFt arrêtée — retour en " + listOfNotNull(d, m).distinct().joinToString(" / ") })
+        } }
+    }
+
+    /**
+     * **The operator stopped the CW decoder**: the CW module off, the uplink held in CW given back, a linear transponder's legs back
+     * in its own SSB modes (USB / LSB on an inverting one, USB / USB otherwise).
+     */
+    fun cwArreteParLOperateur() {
+        val tenue = monteeCwTenue()
+        if (moduleTrafic != fr.f4ioz.satcombo.station.ModuleTrafic.Decodeur.CW && !tenue) return
+        if (moduleTrafic == fr.f4ioz.satcombo.station.ModuleTrafic.Decodeur.CW) moduleTrafic = null
+        val e = _etat.value
+        // « Direct (sans satellite) »: no transponder's modes to go back to; the rig stays in the mode it is in.
+        if (e.direct) return
+        val sat = e.suivi ?: return
+        if (!e.catConnecte || !transpondeurLineaire()) return
+        val armementsAvant = stationCat.armements
+        val raison = raisonSansEcriture()
+        if (raison == null && pilotageDoppler()) {
+            // The CW tab's hold given back with the module (its arming wrote CW on the uplink).
+            val cle = cleMonteeCw()
+            monteeCwPour -= cle; modeMonteeAvant.remove(cle)
+            stationCat.oublieArmement()
+        }
+        portee.launch { runCatching {
+            annonceApresEcriture("CW arrêtée", armementsAvant, raison?.let { "$it : le poste reste en CW, à repasser à la main" },
+                attendArmement = true, avant = "${sat.name} : fréquence inchangée",
+                titreLu = { d, m -> "CW arrêtée — retour en " + listOfNotNull(d, m).distinct().joinToString(" / ") })
+        } }
+    }
+
+    /**
+     * The notice, from what the rig was given: [raison] (nothing written) at once, as a warning; else, once the loop armed the
+     * rig again ([attendArmement]) and wrote its frequencies, the frequencies written and the modes read back on each leg.
+     */
+    private suspend fun annonceApresEcriture(titre: String, armementsAvant: Long, raison: String?, attendArmement: Boolean, avant: String?,
+                                             sansDonnees: Boolean = false, titreLu: ((String?, String?) -> String)? = null) {
+        if (raison != null) { annonce(titre, listOfNotNull(avant, raison).joinToString(" · "), alerte = true); return }
+        if (!_etat.value.catConnecte) return
+        val p = _etat.value.position
+        if ((p?.elevationDeg ?: -1.0) < 0.0 && !catSousHorizon) {
+            annonce(titre, listOfNotNull(avant, "satellite sous l'horizon : rien écrit au poste avant son lever").joinToString(" · "))
+            return
+        }
+        if (attendArmement) {
+            val fin = System.currentTimeMillis() + 4_000L
+            while (stationCat.armements == armementsAvant && System.currentTimeMillis() < fin) kotlinx.coroutines.delay(100)
+            if (stationCat.armements == armementsAvant) {
+                annonce(titre, listOfNotNull(avant, "le poste n'a pas été réglé (pas d'armement dans les 4 s) : regarde-le").joinToString(" · "), alerte = true)
+                return
+            }
+        }
+        // The frequencies written in the rounds after the arming, the data flag switched by its own look.
+        kotlinx.coroutines.delay(if (attendArmement) 700L else 1_200L)
+        if (raisonSansEcriture() != null) return
+        // FT4/FT8 stopped: the data flag taken off both legs (the arming writes the mode only, and the flag put back by
+        // [basculeDonnees] is the one read after the arming had already set it), unless something still wants it.
+        if (sansDonnees && !runCatching { donneesFt8() }.getOrDefault(true) && _etat.value.catModele in ICOMS && pilotageDoppler())
+            entreDeuxTours {
+                civ.setDataMode(false)
+                if ((emetteurChoisi()?.uplinkLowHz ?: 0L) > 0L) civ.surVoieTx { civ.setDataMode(false) }
+            }
+        val (md, mm) = modesLus()
+        val sc = stationCat
+        val aMontee = (emetteurChoisi()?.uplinkLowHz ?: 0L) > 0L
+        val dl = sc.ecritDescenteHz.takeIf { it > 0 } ?: sc.etat.value.descenteHz
+        val ul = if (aMontee) sc.ecritMonteeHz.takeIf { it > 0 } ?: sc.etat.value.monteeHz else null
+        val voies = fr.f4ioz.satcombo.station.ModuleFrequence.voies(dl, md, ul, if (aMontee) mm else null)
+        annonce(titreLu?.invoke(md, mm.takeIf { aMontee }) ?: titre,
+            listOfNotNull(avant, voies.ifEmpty { null }?.let { it + if (dl != null) " (Doppler compris)" else "" }).joinToString(" · "))
+    }
+
+    /** The modes on the downlink and the uplink (« USB-D », « LSB-D »): read back on an Icom between two rounds, else what was written. */
+    private suspend fun modesLus(): Pair<String?, String?> {
+        val nom = { m: Int?, d: Boolean? -> m?.let { fr.f4ioz.satcombo.cat.CatDecode.civModeName(it) + if (d == true) "-D" else "" } }
+        if (_etat.value.catModele in ICOMS && pilotageDoppler()) {
+            entreDeuxTours {
+                val d = nom(civ.readMode(), civ.readDataMode())
+                val m = if ((emetteurChoisi()?.uplinkLowHz ?: 0L) > 0L) civ.surVoieTx { nom(civ.readMode(), civ.readDataMode()) } else null
+                d to m
+            }?.let { return it }
+        }
+        return (stationCat.etat.value.mode ?: stationCat.modeDescenteVoulu()?.let { nomModePoste(it) }) to stationCat.modeMonteeVoulu()?.let { nomModePoste(it) }
+    }
+
+    /** The rig's ALC meter (CI-V 15 13), read while it is keyed; null when not an IC-9700 or not answered. */
+    suspend fun alcMetrePoste(): Int? = if (_etat.value.catModele == "IC9700" && _etat.value.catConnecte) civ.readAlcMeter() else null
+
+    /** The rig's own output meter (CI-V 15 11), read while it is keyed; null when not an Icom or not answered. */
+    suspend fun poMetrePoste(): Int? = if (_etat.value.catModele in ICOMS && _etat.value.catConnecte) civ.readPoMeter() else null
+
+    /** The IC-9700's menus (DATA MOD, USB MOD Level, the sound output's AF/IF), read only; null when not an IC-9700 or not answered. */
+    suspend fun menusModulationPoste(): fr.f4ioz.satcombo.station.MenusModulation? {
+        if (_etat.value.catModele != "IC9700" || !_etat.value.catConnecte) return null
+        val d = civ.readDataMod(); val u = civ.readUsbModLevel(); val o = civ.readOutputSelect(catParReseau)
+        return if (d == null && u == null && o == null) null else fr.f4ioz.satcombo.station.MenusModulation(d, u, o)
+    }
+
+    /** The rig takes the USB MOD Level write: an IC-9700 answering by CAT. */
+    fun usbModEcrivablePoste(): Boolean = _etat.value.catModele == "IC9700" && _etat.value.catConnecte
+
+    /** USB MOD Level written (0..255), the operator's click in « Régler le niveau » only; false when not an IC-9700 or refused. */
+    suspend fun ecritUsbModLevelPoste(valeur: Int): Boolean = usbModEcrivablePoste() && civ.writeUsbModLevel(valeur)
+
+    /** ALC and Po meters of the rig, read while it is keyed; null when not an IC-9700 or not answered. */
+    suspend fun metresEmissionPoste(): fr.f4ioz.satcombo.station.Mesure? {
+        if (_etat.value.catModele != "IC9700" || !_etat.value.catConnecte) return null
+        val a = civ.readAlcMeter(); val p = civ.readPoMeter()
+        return if (a == null && p == null) null else fr.f4ioz.satcombo.station.Mesure(a, p)
+    }
+
+    /** The data flag of the leg that transmits, read back from the rig (SUB in satellite mode); null when not an IC-9700 or not answered. */
+    suspend fun donneesTxPoste(): Boolean? {
+        if (_etat.value.catModele != "IC9700" || !_etat.value.catConnecte) return null
+        return civ.surVoieTx { civ.readDataMode() }
+    }
+
+    /** The data flags SatMe switched are back (or none was asked for, or FT8/FT4 still wants them): the end of « Régler le niveau ». */
+    fun donneesRemises(): Boolean = !_etat.value.catConnecte || !basculeDonnees.actif || runCatching { donneesFt8() }.getOrDefault(false)
+
+    /** [bloc] with the leg that transmits selected (SUB in satellite mode), the receive side selected again after. */
+    suspend fun <T> surVoieTxPoste(bloc: suspend () -> T): T = civ.surVoieTx { bloc() }
+
     /** The rig's TX state read back (CI-V 1C 00), null when it does not answer. */
     suspend fun etatTxPoste(): Boolean? = if (_etat.value.catModele in ICOMS && _etat.value.catConnecte) civ.isTransmitting() else null
+
+    // ------------------------------------------------------- the rig read for another program (receive only)
+
+    /** What the rig's dial says now (MAIN), read for TellusMe & co: frequency, mode (with « -D »), S-meter, TX state. */
+    class LecturePoste(val hz: Long?, val mode: String?, val smetre: Int?, val emet: Boolean?, val ms: Long, val filtre: Int? = null,
+                       /** Satellite mode as the rig said it with the dial (16 5A), null when not read. */
+                       val satellite: Boolean? = null)
+
+    @Volatile var lecturePoste: LecturePoste? = null; private set
+    @Volatile private var lectureDemandeeMs = Long.MIN_VALUE / 2
+    @Volatile private var scopeDemandeMs = Long.MIN_VALUE / 2
+    private var lectureCadreMs = 0L; private var lectureSmetreMs = 0L; private var scopeLuMs = 0L; private var scopeDureeMs = 0L
+    private var permisMs = Long.MIN_VALUE / 2; private var permis = false
+    private var infoMs = 0L; private var infoIndice = 0; private var scopeBonMs = 0L
+    private val infosLues = java.util.concurrent.ConcurrentHashMap<String, Pair<Any, Long>>()
+
+    /** The receiver settings read in the last 30 s (a full round takes about 10 s), by key ([fr.f4ioz.satcombo.cat.InfosIcom]). */
+    fun infosRecentes(): Map<String, Any> { val t = horlogeCat(); return infosLues.filterValues { t - it.second < 30_000L }.mapValues { it.value.first } }
+
+    /** Scope sweeps per second at most (1..5): the line's volume, not the rig's rate. */
+    @Volatile var scopeParSeconde = 3
+
+    /** Set by the server: the rig is not SatMe-PC's now (no pass, no Doppler, no QO-100, no transmission, no agenda…). */
+    @Volatile var lecturePermise: () -> Boolean = { !pilotageDoppler() }
+
+    /** Someone reads the dial (and the S-meter) now; with [scope] the scope too. Returns the last reading. */
+    fun demandeLecture(scope: Boolean): LecturePoste? {
+        val t = horlogeCat()
+        lectureDemandeeMs = t
+        if (scope) scopeDemandeMs = t
+        return lecturePoste
+    }
+
+    /** How old a reading is (ms), on the CAT loop's own clock. */
+    fun ageLecture(l: LecturePoste): Long = horlogeCat() - l.ms
+
+    /** The last scope sweep read, null when none lately (3 s). */
+    fun balayageRecent(): fr.f4ioz.satcombo.cat.icomreseau.SpectrePoste.Balayage? =
+        civ.spectre.dernier?.takeIf { horlogeCat() - it.ms <= 3_000L }
+
+    fun refusScope(): String = civ.refusScope
+
+    /** Why no sweep is there now, in words (blank when one is recent): nothing asked yet, the rig is taken, the rig says nothing, waiting. */
+    fun raisonSansBalayage(): String {
+        if (balayageRecent() != null) return ""
+        val t = horlogeCat()
+        return when {
+            t - scopeDemandeMs > 6_000L -> "le scope n'est lu que sur demande : en attente d'une requête"
+            civ.refusScope.isNotBlank() -> civ.refusScope
+            scopeLuMs == 0L -> "en attente du premier balayage"
+            else -> "dernier balayage il y a ${(System.currentTimeMillis() - (civ.spectre.dernier?.ms ?: 0L)) / 1000} s : le poste n'en envoie plus (scope éteint ou autre réglage ?)"
+        }
+    }
+    fun balayagesLus(): Long = civ.spectre.balayages
+
+    /**
+     * One unit of work per round, only while somebody asks (within 6 s) and
+     * the rig is free of SatMe-PC's own needs: the dial and the mode (1.2 s),
+     * the S-meter (0.7 s), a scope sweep (a few a second at most, never
+     * more than a third of the line's time). Receive only — reads, and the
+     * scope's data output switched on and off around one sweep.
+     */
+    private suspend fun tourLecture() {
+        val t = horlogeCat()
+        val voulu = t - lectureDemandeeMs < 6_000L
+        val scopeVoulu = t - scopeDemandeMs < 6_000L
+        if (!voulu && !scopeVoulu) return
+        if (!posteIc9700() || accordsPoste.isNotEmpty()) return
+        // Direct mode: the rig is the operator's whatever pass goes by, its dial is read.
+        if (t - permisMs > 1_000L) { permisMs = t; permis = _etat.value.direct || runCatching { lecturePermise() }.getOrDefault(false) }
+        if (!permis || pilotageDoppler()) return
+        val dernier = lecturePoste
+        // The scope first: a sweep is what the waterfall lives on. The dial, the S-meter and the settings take the rounds it leaves
+        // (the settings wait while sweeps come in; a rig that answers a question late must not starve them: seen on the real rig).
+        val recent = civ.spectre.dernier?.let { t - it.ms < 2_000L } == true
+        if (scopeVoulu && dernier?.emet != true && t - scopeLuMs >= maxOf(1_000L / scopeParSeconde.coerceIn(1, 5), 2 * scopeDureeMs)) {
+            val d0 = System.currentTimeMillis()
+            val b = civ.lisBalayage()
+            scopeDureeMs = System.currentTimeMillis() - d0
+            scopeLuMs = horlogeCat()
+            if (b != null) scopeBonMs = scopeLuMs
+            return
+        }
+        if (voulu && t - lectureCadreMs >= 1_200L) {
+            lectureCadreMs = t
+            val tx = civ.isTransmitting()
+            val hz = civ.readFrequency()
+            val mf = civ.readModeFiltre()
+            val m = mf?.first
+            val d = if (m != null) civ.readDataMode() else null
+            val mode = m?.let { fr.f4ioz.satcombo.cat.CatDecode.civModeName(it) + (if (d == true) "-D" else "") }
+            val sat = civ.readSatelliteMode()
+            lecturePoste = LecturePoste(hz ?: dernier?.hz, mode ?: dernier?.mode, dernier?.smetre, tx, horlogeCat(), mf?.second ?: dernier?.filtre, sat)
+            return
+        }
+        if (voulu && t - lectureSmetreMs >= 700L && dernier?.emet != true) {
+            lectureSmetreMs = t
+            val v = civ.readSMeter()
+            lecturePoste = LecturePoste(dernier?.hz, dernier?.mode, v, dernier?.emet, horlogeCat(), dernier?.filtre, dernier?.satellite)
+            return
+        }
+        // The receiver's settings, one question at a time in a slow round (a few a second at most, never while it transmits).
+        if (voulu && dernier?.emet != true && t - infoMs >= 450L && (recent || !scopeVoulu || t - scopeBonMs > 30_000L)) {
+            infoMs = t
+            val l = fr.f4ioz.satcombo.cat.InfosIcom.LECTEURS[infoIndice++ % fr.f4ioz.satcombo.cat.InfosIcom.LECTEURS.size]
+            val v = civ.lisInfo(l)
+            if (v != null) infosLues[l.cle] = v to horlogeCat() else infosLues.remove(l.cle)
+            return
+        }
+    }
+
+    private var lectureLibreMs = 0L
+
+    /**
+     * No satellite followed: where the rig stands (its dial, the TX VFO in split), once a second, READ ONLY ([StationCat.lisLibre]), so the
+     * top bar, FT4 on the ground and the EME know the frequency. Never while a satellite is followed (the Doppler loop owns the state), a
+     * knob tuning is under way, the rig is keyed or another operation holds it.
+     */
+    private suspend fun tourLectureLibre() {
+        val e = _etat.value
+        // Direct mode: a satellite may stay followed (the map, the times), the rig is read as with none.
+        if (!e.catConnecte || e.catModele !in ICOMS || (e.suivi != null && !e.direct)) return
+        val t = horlogeCat()
+        if (t - lectureLibreMs < 1_000L) return
+        if (accordsPoste.isNotEmpty() || runCatching { posteEmet() }.getOrDefault(false)) return
+        if (!e.direct && !runCatching { lecturePermise() }.getOrDefault(false)) return
+        lectureLibreMs = t
+        stationCat.lisLibre()
+    }
 
     /** The S-meter, read once a second for the journal (0..241, the Icom scale); when it was read. */
     @Volatile private var smetre: Int? = null
@@ -1947,12 +3607,23 @@ class StationPc(
     }
 
     companion object {
+        private val NON_ALNUM = Regex("[^A-Z0-9]")
+        /** How long the FT8/FT4 tab shows what was done to the rig's mode when the operator started it ([avisModeFtPage]). */
+        const val AVIS_MODE_FT_MS = 20_000L
+        /** The page's short notice's duration, seconds ([dureeAvisPosteS]). */
+        const val CLE_DUREE_AVIS_POSTE = "pc_avis_poste_s"
         /** Where the rig listens below a GENESIS transmitter's frequency ([ecouteGenesisHz]). */
         const val ECOUTE_GENESIS_HZ = -300L
+        /** How long a piece of CW text waits for its turn between two Doppler rounds before it is refused ([cwPosteEnvoie]). */
+        const val DELAI_TEXTE_CW_MS = 2_000L
+        /** The CW speed SatMe wrote is taken as the rig's this long (ms): a knob turned meanwhile is caught at the next write. */
+        const val VITESSE_CW_FRAICHE_MS = 30_000L
         /** The rigs the PC drives: the Icom family on CI-V, the pairs (TS-2000, FT-817 / IC-705, TH-D72), and simulators. */
         val MODELES = listOf("IC9700", "IC9100", "IC910", "TS2000", "PAIRE", "THD72", "SIM", "TS2000SIM")
         /** Driven as a pair: each leg its own rig or VFO. */
         val PAIRES = setOf("TS2000", "PAIRE", "THD72")
+        /** Loop rounds (about 100 ms each) between two readings of the leg that transmits while it deviates from the uplink. */
+        const val TOURS_RELECTURE_ECART = 20
         val SIMULES = setOf("SIM", "TS2000SIM")
         /** The Icom family on CI-V. */
         val ICOMS = setOf("IC9700", "IC9100", "IC910")
@@ -1966,6 +3637,16 @@ class StationPc(
         const val CLE_ENTRE_RIEN = "pc_entre_passages_rien"
         /** « Émission par le réseau autorisée »: this PC's alone, never taken from a phone's backup. */
         const val CLE_TX_RESEAU = "pc_tx_poste_reseau"
+        /** The last real connections (adapter identity), whether they are wanted back, and the switch. */
+        const val CLE_CAT_MEMO = "pc_cat_memo"
+        const val CLE_CAT_VOULU = "pc_cat_voulu"
+        /** One saved configuration per rig model (adapter, speed, sides of a pair): the rig's form is filled from it when the model is chosen. */
+        const val CLE_CAT_PROFILS = "pc_cat_profils"
+        const val CLE_ROTOR_MEMO = "pc_rotor_memo"
+        const val CLE_ROTOR_VOULU = "pc_rotor_voulu"
+        const val CLE_RECO_AUTO = "pc_reconnexion_auto"
+        const val CLE_RECO_ROTOR = "pc_reconnexion_rotor"
+        const val CLE_ROTOR_AUTO_SELECTION = "pc_rotor_auto_selection"
         fun modeleDe(id: String): String = id.takeIf { it in MODELES } ?: "IC9700"
     }
 }

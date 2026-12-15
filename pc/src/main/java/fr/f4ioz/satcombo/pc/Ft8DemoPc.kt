@@ -8,6 +8,7 @@
  */
 package fr.f4ioz.satcombo.pc
 
+import fr.f4ioz.satcombo.station.Ft8Entendu
 import fr.f4ioz.satcombo.domain.Ft8Qso
 
 /**
@@ -31,8 +32,12 @@ class Ft8DemoPc(
     private val alea = java.util.Random(graine)
     private val stations = STATIONS.mapIndexed { i, (c, g) -> Fausse(c, g, 450 + (i * 337) % 2_100, i % 2 == 0, -4 - (i * 7) % 18) }
     /** Lines to show once their slot closes: slot start → lines. */
-    private val aVenir = HashMap<Long, MutableList<Ft8Pc.Entendu>>()
+    private val aVenir = HashMap<Long, MutableList<Ft8Entendu>>()
     private var derniere = Long.MIN_VALUE
+    /** Two made-up stations in a contact with each other now and then (its own dice, the rest of the band unchanged): the slot after its last line. */
+    private val aleaContact = java.util.Random(graine + 1)
+    private var contactFin = Long.MIN_VALUE
+    private fun dtC() = 0.5 + aleaContact.nextGaussian() * 0.08
 
     private fun ft4() = ft8.mode == "FT4"
     private fun duree() = Ft8Qso.dureeTrancheMs(ft4())
@@ -69,7 +74,7 @@ class Ft8DemoPc(
     }
 
     private fun ligne(tranche: Long, texte: String, de: String?, a: String?, loc: String?, hz: Int, snr: Int, dt: Double = 0.5 + alea.nextGaussian() * 0.08) {
-        aVenir.getOrPut(tranche) { ArrayList() } += Ft8Pc.Entendu(tranche, texte, de, a, loc, hz, snr, dt, ft8.mode)
+        aVenir.getOrPut(tranche) { ArrayList() } += Ft8Entendu(tranche, texte, de, a, loc, hz, snr, dt, ft8.mode)
     }
 
     /** Each second or so: the slot just closed gets its CQs and its answers. */
@@ -84,6 +89,19 @@ class Ft8DemoPc(
         if (alea.nextDouble() < 0.7) {
             val s = stations.filter { it.pair == Ft8Qso.estPaire(k) }
             if (s.isNotEmpty()) { val f = s[alea.nextInt(s.size)]; ligne(debut, "CQ ${f.indicatif} ${f.carre}", f.indicatif, null, f.carre, f.hz, f.snr + alea.nextInt(7) - 3) }
+        }
+        // A contact between two of them, over six slots: the page shows « en contact avec », a call to one of them waits for its end.
+        if (k >= contactFin && aleaContact.nextDouble() < 0.3) {
+            val a = stations.filter { it.pair == Ft8Qso.estPaire(k) }.let { it[aleaContact.nextInt(it.size)] }
+            val b = stations.filter { it.pair != a.pair }.let { it[aleaContact.nextInt(it.size)] }
+            val ra = Ft8Qso.rapport(-5 - aleaContact.nextInt(12)); val rb = Ft8Qso.rapport(-5 - aleaContact.nextInt(12))
+            ligne(debut, "CQ ${a.indicatif} ${a.carre}", a.indicatif, null, a.carre, a.hz, a.snr, dtC())
+            ligne(debut + d, "${a.indicatif} ${b.indicatif} ${b.carre}", b.indicatif, a.indicatif, b.carre, b.hz, b.snr, dtC())
+            ligne(debut + 2 * d, "${b.indicatif} ${a.indicatif} $ra", a.indicatif, b.indicatif, null, a.hz, a.snr, dtC())
+            ligne(debut + 3 * d, "${a.indicatif} ${b.indicatif} R$rb", b.indicatif, a.indicatif, null, b.hz, b.snr, dtC())
+            ligne(debut + 4 * d, "${b.indicatif} ${a.indicatif} RR73", a.indicatif, b.indicatif, null, a.hz, a.snr, dtC())
+            ligne(debut + 5 * d, "${a.indicatif} ${b.indicatif} 73", b.indicatif, a.indicatif, null, b.hz, b.snr, dtC())
+            contactFin = k + 6
         }
         val l = aVenir.remove(debut).orEmpty()
         aVenir.keys.filter { it < debut }.forEach { aVenir.remove(it) }

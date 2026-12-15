@@ -42,6 +42,8 @@ object PlancheRendu {
             Planche.Champ.NOM_LOCATOR -> listOf(nom, if (nom.isNotBlank() && locator.isNotBlank()) "@ $locator" else locator)
                 .filter { it.isNotBlank() }.joinToString("\n")
             Planche.Champ.DATES -> dates
+            Planche.Champ.NOM -> nom
+            Planche.Champ.LOCATOR -> locator
             Planche.Champ.TITRE -> titre
             Planche.Champ.LIBRE -> t.libre
         }

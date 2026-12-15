@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SatMe · VARA SAT</title>
+<style>
+:root { --fond:#0b1016; --s1:#121a23; --s2:#182330; --ligne:#263444; --texte:#e8eef5; --texte2:#9fb0c3; --rx:#3ddc97; --tx:#ff5a4f; --or:#f5c451; --bleu:#5ab0ff; --violet:#b79bff; --cyan:#4fd8e8; }
+* { box-sizing:border-box; }
+html, body { height:100%; margin:0; background:radial-gradient(1200px 500px at 15% -10%, #16283c 0%, transparent 60%), radial-gradient(900px 500px at 100% 110%, #2a1830 0%, transparent 55%), var(--fond); color:var(--texte); font:16px/1.4 system-ui, "Segoe UI", Roboto, sans-serif; }
+body { display:grid; grid-template-rows:auto auto auto minmax(0,1fr); gap:10px; padding:10px 14px; overflow:hidden; }
+button, select, input, textarea { font:inherit; color:inherit; }
+button { cursor:pointer; border:1px solid var(--ligne); background:var(--s2); border-radius:10px; padding:.5rem 1rem; min-height:2.6rem; font-weight:600; }
+button:hover:not(:disabled) { border-color:var(--bleu); }
+button:disabled { opacity:.4; cursor:not-allowed; }
+select, input, textarea { background:var(--s1); border:1px solid var(--ligne); border-radius:10px; padding:.45rem .7rem; min-height:2.6rem; }
+[hidden] { display:none !important; }
+.mono { font-family:ui-monospace, Consolas, monospace; }
+header { display:flex; align-items:center; gap:10px; flex-wrap:wrap; min-width:0; }
+header h1 { font-size:1.3rem; margin:0 6px 0 0; } header h1 b { color:var(--rx); }
+.pilule { display:inline-flex; align-items:center; gap:8px; padding:.35rem .9rem; border-radius:999px; background:var(--s1); border:1px solid var(--ligne); font-weight:600; }
+.pilule i { width:.7rem; height:.7rem; border-radius:50%; background:#55606c; } .pilule.ok i { background:var(--rx); } .pilule.mal i { background:var(--or); } .pilule.tx i { background:var(--tx); }
+.esp { flex:1; }
+#retour { color:var(--texte2); }
+#session-z { display:inline-flex; align-items:center; gap:8px; padding:.25rem .35rem .25rem .9rem; border-radius:999px; background:var(--s1); border:1px solid var(--ligne); }
+#session-z.ouverte { border-color:var(--or); } #compte { font-size:1.25rem; min-width:4.2rem; text-align:right; color:var(--or); }
+#plus { min-height:2.2rem; padding:.1rem .8rem; border-color:var(--or); color:var(--or); background:none; }
+#stop { background:var(--tx); border-color:var(--tx); color:#fff; font-size:1.25rem; font-weight:800; padding:.5rem 1.8rem; min-height:3.2rem; letter-spacing:.04em; }
+#chute-z { position:relative; height:110px; border-radius:12px; overflow:hidden; border:1px solid var(--ligne); background:#04070b; }
+#chute { width:100%; height:100%; display:block; }
+#chute-l { position:absolute; left:0; right:0; bottom:0; display:flex; justify-content:space-between; padding:0 8px; font-size:.72rem; color:var(--texte2); pointer-events:none; }
+#chute-n { position:absolute; right:10px; top:6px; font-size:.78rem; color:var(--texte2); }
+#jauges { display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:10px; }
+.jauge { background:var(--s1); border:1px solid var(--ligne); border-radius:12px; padding:6px 12px; min-width:0; }
+.jauge small { display:block; color:var(--texte2); font-size:.72rem; text-transform:uppercase; letter-spacing:.06em; }
+.jauge b { font-size:1.3rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; display:block; }
+.jauge .barre { height:6px; border-radius:3px; background:#0c131b; margin-top:4px; overflow:hidden; } .jauge .barre i { display:block; height:100%; width:0; background:var(--rx); transition:width .4s; }
+main { display:grid; grid-template-columns:minmax(200px, 15rem) minmax(0, 1fr) minmax(300px, 26rem); gap:12px; min-height:0; }
+section { --ac:var(--bleu); background:var(--s1); border:1px solid var(--ligne); border-top:3px solid var(--ac); border-radius:14px; min-height:0; display:flex; flex-direction:column; overflow:hidden; }
+section h2 { margin:0; padding:8px 14px; font-size:.82rem; letter-spacing:.08em; text-transform:uppercase; color:var(--ac); border-bottom:1px solid var(--ligne); display:flex; align-items:center; gap:8px;
+  background:linear-gradient(90deg, color-mix(in srgb, var(--ac) 24%, transparent), transparent 70%); }
+.onglet { min-height:1.9rem; padding:.1rem .7rem; border-radius:999px; background:none; color:var(--texte2); font-size:.74rem; letter-spacing:.04em; text-transform:uppercase; }
+.onglet.actif { background:var(--ac); color:#0b0f16; border-color:transparent; }
+#entendus { overflow-y:auto; flex:1; }
+#entendus div { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:0 8px; padding:.4rem .8rem; border-bottom:1px solid var(--ligne); border-left:5px solid #35465a; }
+#entendus div.CQ { border-left-color:var(--cyan); } #entendus div.LIAISON { border-left-color:var(--rx); } #entendus div.SESSION, #entendus div.PTT { border-left-color:var(--or); }
+#entendus b { font-weight:700; } #entendus small { color:var(--texte2); font-size:.78rem; grid-column:1 / 3; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } #entendus span { color:var(--texte2); font-size:.8rem; }
+.vide { padding:16px 14px; color:var(--texte2); }
+#conv { flex:1; min-height:0; display:flex; flex-direction:column; }
+#dialogue { flex:1; overflow-y:auto; padding:12px; display:flex; flex-direction:column; gap:8px; }
+.bulle { max-width:80%; padding:.45rem .8rem; border-radius:14px; white-space:pre-wrap; word-break:break-word; }
+.bulle small { display:block; color:var(--texte2); font-size:.72rem; } .bulle small b { color:var(--texte); margin-right:.4rem; }
+.bulle.tx { align-self:flex-end; background:#3a1f1d; border:1px solid #6b2f2a; border-bottom-right-radius:4px; }
+.bulle.rx { align-self:flex-start; background:#143326; border:1px solid #1f5a41; border-bottom-left-radius:4px; }
+.bulle.etat { align-self:center; background:none; color:var(--texte2); font-size:.82rem; padding:0; text-align:center; }
+#saisie { display:flex; gap:8px; padding:10px; border-top:1px solid var(--ligne); align-items:center; } #texte { flex:1; min-width:0; }
+#envoie { background:#3a1f1d; border-color:var(--tx); }
+#pourquoi { padding:0 12px 10px; color:var(--or); font-size:.85rem; }
+#fichiers { display:flex; flex-direction:column; gap:6px; padding:0 10px; max-height:46%; overflow-y:auto; } #fichiers:empty { display:none; }
+.fichier { display:grid; grid-template-columns:auto 1fr auto; gap:4px 10px; align-items:center; padding:8px 10px; border-radius:12px; background:var(--s2); border:1px solid var(--ligne); }
+.fichier.tx { border-color:#6b2f2a; } .fichier.rx { border-color:#1f5a41; }
+.fichier img { grid-row:span 2; max-width:160px; max-height:120px; border-radius:8px; background:#04070b; } .fichier .ico { grid-row:span 2; font-size:1.6rem; } .fichier .nom { font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.fichier small { color:var(--texte2); grid-column:2 / 4; } .fichier .barre { grid-column:2 / 4; height:6px; border-radius:3px; background:#0c131b; overflow:hidden; } .fichier .barre i { display:block; height:100%; background:var(--rx); }
+.fichier button, .fichier a { min-height:2rem; padding:.2rem .7rem; font-size:.85rem; color:inherit; border:1px solid var(--ligne); border-radius:10px; background:var(--s1); text-decoration:none; font-weight:600; }
+#prepa { display:flex; align-items:center; gap:10px; padding:8px 10px; border-top:1px solid var(--ligne); } #prepa img { max-height:56px; border-radius:6px; } #prepa span { flex:1; color:var(--texte2); font-size:.9rem; }
+#trombone { display:inline-flex; align-items:center; justify-content:center; cursor:pointer; border:1px solid var(--ligne); background:var(--s2); border-radius:10px; min-width:2.6rem; min-height:2.6rem; font-size:1.2rem; flex:none; }
+#trombone.off { opacity:.4; pointer-events:none; }
+#cote { flex:1; min-height:0; overflow-y:auto; padding:10px 12px; display:flex; flex-direction:column; gap:10px; }
+.bloc { background:var(--s2); border-radius:12px; padding:10px 12px; } .bloc > b { display:block; margin-bottom:6px; font-size:.9rem; }
+.bloc p { margin:.2rem 0; color:var(--texte2); font-size:.85rem; line-height:1.4; }
+.rang { display:flex; gap:6px; align-items:center; flex-wrap:wrap; } .rang input { flex:1; min-width:6rem; }
+.emet { background:#3a1f1d; border-color:var(--tx); }
+#etat-s { color:var(--texte2); font-size:.85rem; } #erreur { color:var(--or); font-weight:600; font-size:.9rem; min-height:1.2em; }
+#bandeau { display:none; padding:.35rem .9rem; border-radius:999px; background:var(--tx); color:#fff; font-weight:800; letter-spacing:.06em; } #bandeau.vu { display:inline-block; }
+.wl-dossiers { display:flex; gap:4px; } .wl-dossiers button { flex:1; min-height:2rem; padding:.1rem .3rem; font-size:.8rem; background:none; color:var(--texte2); } .wl-dossiers button.actif { background:var(--s1); color:var(--texte); border-color:var(--violet); }
+#wl-liste { display:flex; flex-direction:column; gap:6px; margin-top:8px; max-height:13rem; overflow-y:auto; }
+.lettre { display:grid; grid-template-columns:1fr auto; gap:2px 8px; text-align:left; font-weight:400; border-left:5px solid var(--violet); background:var(--s1); border-radius:10px; padding:.4rem .7rem; min-height:0; }
+.lettre.out { border-left-color:var(--or); } .lettre b { font-weight:700; } .lettre small { color:var(--texte2); } .lettre em { grid-column:1 / 3; font-style:normal; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+#p-winlink .bloc { padding:8px 10px; } #p-winlink .bloc + .bloc { margin-top:8px !important; } #p-winlink button { min-height:2.2rem; padding:.25rem .7rem; font-size:.88rem; } #p-winlink input { min-height:2.2rem; padding:.3rem .6rem; }
+#p-winlink p { font-size:.8rem; } #wl-mdp { width:100%; } #wl-khz { max-width:8.5rem; } #wl-connecte { font-size:.95rem !important; min-height:2.6rem !important; }
+#wl-journal { font-size:.74rem; color:var(--texte2); max-height:7rem; overflow-y:auto; white-space:pre-wrap; margin:6px 0 0; }
+#wl-ecrit input, #wl-ecrit textarea { width:100%; margin-top:6px; } #wl-texte { min-height:7rem; resize:vertical; background:var(--s1); color:var(--texte); }
+#wl-lu-t { white-space:pre-wrap; word-break:break-word; background:var(--s1); border-radius:10px; padding:8px 10px; max-height:14rem; overflow-y:auto; font-size:.9rem; margin-top:6px; }
+#wl-lu a { color:var(--cyan); margin-right:10px; } .ok-t { color:var(--rx); } .mal-t { color:var(--or); }
+@media (max-width:1100px) { body { overflow:auto; grid-template-rows:auto; } main { grid-template-columns:1fr; } section { min-height:320px; } #jauges { grid-template-columns:repeat(2, minmax(0,1fr)); } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Sat<b>Me</b> · VARA SAT</h1>
+  <span class="pilule" id="modem"><i></i><span id="modem-t">—</span></span>
+  <span class="pilule" id="lie"><i></i><span id="lie-t" class="mono">—</span></span>
+  <span id="bandeau">ÉMISSION</span>
+  <span class="esp"></span>
+  <a href="/" id="retour">← SatMe</a>
+  <span id="session-z"><span id="session-t">Session</span> <b class="mono" id="compte">—</b><button id="plus" title="Dix minutes de plus pour la session ouverte">+10 min</button></span>
+  <button id="stop" title="Coupe le PTT, ferme la session, dit au modem de s’arrêter">STOP</button>
+</header>
+<div id="chute-z"><canvas id="chute"></canvas><span id="chute-n"></span><div id="chute-l" class="mono"><span>0</span><span>500</span><span>1000</span><span>1500</span><span>2000</span><span>2500</span><span>3000 Hz</span></div></div>
+<div id="jauges">
+  <div class="jauge"><small>Signal / bruit</small><b class="mono" id="j-sn">—</b><div class="barre"><i id="j-sn-b"></i></div></div>
+  <div class="jauge"><small>Débit</small><b class="mono" id="j-bps">—</b><div class="barre"><i id="j-bps-b" style="background:var(--violet)"></i></div></div>
+  <div class="jauge"><small>Liaison</small><b id="j-lie">—</b></div>
+  <div class="jauge"><small>Canal · émission</small><b id="j-tx">—</b></div>
+</div>
+<main>
+  <section style="--ac:var(--cyan)"><h2>Entendus</h2><div id="entendus"></div></section>
+  <section style="--ac:var(--rx)"><h2>Conversation <span class="esp"></span><span id="avec" class="mono" style="text-transform:none;letter-spacing:0"></span></h2>
+    <div id="conv">
+      <div id="dialogue"></div>
+      <div id="fichiers"></div>
+      <div id="prepa" hidden><img id="prepa-img" alt=""><span id="prepa-t"></span><button id="envoie-fichier" class="emet">Envoyer ce fichier</button><button id="annule-fichier" title="Oublier ce fichier">×</button></div>
+      <div id="saisie"><label id="trombone" class="off" title="Un fichier ou une image pour la station reliée (un SatMe ou un TellusMe)"><input id="choix" type="file" hidden>📎</label><input id="texte" maxlength="400" autocomplete="off" placeholder="Une ligne pour la station reliée…"><button id="envoie">Envoyer</button></div>
+      <div id="pourquoi"></div>
+    </div>
+  </section>
+  <section style="--ac:var(--violet)"><h2><span id="onglets"><button class="onglet actif" id="o-session">Session</button> <button class="onglet" id="o-winlink">Winlink</button></span></h2>
+    <div id="cote">
+      <div id="p-session">
+        <div class="bloc"><b>Ouvrir une session d’émission</b>
+          <div class="rang"><input id="appel" class="mono" maxlength="10" autocomplete="off" spellcheck="false" placeholder="indicatif" style="text-transform:uppercase"><button id="b-conn" class="emet">Connecter à…</button></div>
+          <div class="rang" style="margin-top:6px"><button id="b-cq" class="emet">CQ</button><button id="b-ecoute" class="emet">Accepter les appels</button></div>
+          <p id="note-s"></p>
+        </div>
+        <div class="bloc" style="margin-top:10px"><b>État</b><div id="etat-s"></div><div id="erreur"></div></div>
+        <div class="bloc" style="margin-top:10px"><b>Règles</b><p>Rien ne part sans votre clic. Le texte n’est envoyé que dans une session que vous avez ouverte, une fois la station reliée ; il passe par le port de données du modem. STOP coupe tout, à tout moment.</p></div>
+      </div>
+      <div id="p-winlink" hidden>
+        <div class="bloc"><b>Compte Winlink <span id="wl-ind" class="mono"></span></b>
+          <p id="wl-mdp-etat"></p>
+          <div class="rang"><input id="wl-mdp" type="password" maxlength="64" autocomplete="off" placeholder="mot de passe Winlink" title="Gardé sur ce PC seulement, jamais affiché ; seule la réponse au défi de la passerelle part sur l’air"></div>
+          <div class="rang" style="margin-top:6px"><button id="wl-mdp-ok">Enregistrer</button><button id="wl-mdp-oublie">Oublier</button><span style="flex:1;color:var(--texte2);font-size:.75rem;line-height:1.25">Gardé sur ce PC, jamais affiché ; seule la réponse au défi part sur l’air.</span></div>
+        </div>
+        <div class="bloc" style="margin-top:10px"><b>Passerelle (RMS)</b>
+          <div class="rang"><input id="wl-pass" class="mono" maxlength="10" autocomplete="off" spellcheck="false" placeholder="indicatif" style="text-transform:uppercase"><input id="wl-khz" class="mono" inputmode="decimal" autocomplete="off" placeholder="kHz (descente)"></div>
+          <div class="rang" style="margin-top:6px"><button id="wl-pass-ok">Enregistrer</button><button id="wl-accorde" title="Accorde le récepteur QO-100 sur cette fréquence (réception seule)">Accorder le récepteur</button></div>
+          <div class="rang" style="margin-top:6px"><button id="wl-connecte" class="emet" style="flex:1">Connecter : relever et envoyer</button></div>
+          <p id="wl-etat"></p><div id="wl-journal" class="mono"></div>
+        </div>
+        <div class="bloc" style="margin-top:10px"><b>Messages</b>
+          <div class="rang"><div class="wl-dossiers" style="flex:1"><button data-d="in" class="actif">Reçus</button><button data-d="out">À envoyer</button><button data-d="sent">Envoyés</button></div><button id="wl-ecrire">Écrire</button></div>
+          <div id="wl-ecrit" hidden><input id="wl-a" autocomplete="off" spellcheck="false" placeholder="À : indicatif(s) ou adresse(s) électronique(s)"><input id="wl-sujet" maxlength="120" autocomplete="off" placeholder="Objet">
+            <textarea id="wl-texte" maxlength="6000" placeholder="Texte"></textarea>
+            <div class="rang" style="margin-top:6px"><label id="wl-pj-t" style="flex:1;color:var(--texte2);font-size:.85rem;cursor:pointer">📎 Pièce jointe… <input id="wl-pj" type="file" hidden></label><button id="wl-depose">Mettre dans la boîte d’envoi</button></div></div>
+          <div id="wl-liste"></div>
+          <div id="wl-lu" hidden><div id="wl-lu-e"></div><div id="wl-lu-t"></div><div id="wl-lu-p"></div><div class="rang" style="margin-top:6px"><button id="wl-efface" hidden>Effacer</button><button id="wl-ferme">Fermer</button></div></div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+<script src="/vara-sat/page.js"></script>
+</body>
+</html>

@@ -10,6 +10,7 @@ package fr.f4ioz.satcombo.pc
 
 import fr.f4ioz.satcombo.demo.ReponseWeb
 import fr.f4ioz.satcombo.station.ActiviteMontage
+import fr.f4ioz.satcombo.station.CheminMontage
 import fr.f4ioz.satcombo.station.DessinMontage
 import fr.f4ioz.satcombo.station.DetectionMontage
 import fr.f4ioz.satcombo.station.Detourage
@@ -147,6 +148,7 @@ class MontagePc(dossier: File, private val lectures: () -> ActiviteMontage.Lectu
                 else { garde(plan, c); json(JSONObject().put("ok", true).put("historique", etatHistorique(plan))) }
             }
             "/detection" -> json(detection(plan))
+            "/miseajour" -> if (methode != "POST") refus("POST seulement") else miseAJour(plan, p("correctif"))
             "/fusion" -> if (methode != "POST") refus("POST seulement") else fusion(plan, corps(MAX_CHAINE))
             "/plans" -> plansRoute(methode, p)
             "/profils" -> profils(methode, p)
@@ -207,6 +209,23 @@ class MontagePc(dossier: File, private val lectures: () -> ActiviteMontage.Lectu
             historique(plan).pousse(avant, r.chaine)
             if (r.chaine != avant) garde(plan, r.chaine)
             return json(JSONObject().put("ok", true).put("id", r.id ?: "").put("dit", r.dit).put("historique", etatHistorique(plan)))
+        }
+    }
+
+    /**
+     * « Mettre le plan à jour »: the one difference [cle] between the plan and the real use mended
+     * (a piece added, a cable drawn), kept for « Annuler ». Only on the owner's click.
+     */
+    private fun miseAJour(plan: String, cle: String): ReponseWeb {
+        if (cle.isBlank()) return refus("quel écart ?")
+        synchronized(this) {
+            val avant = chaine(plan)
+            val apres = CheminMontage.corrige(avant, activite(lectures()), cle) ?: return refus("ce plan ne peut pas être mis à jour ainsi : dessine le câble à la main")
+            val net = Montage.nettoie(apres)
+            historique(plan).pousse(avant, net)
+            if (net != avant) garde(plan, net)
+            return json(JSONObject().put("ok", true).put("elements", net.elements.size - avant.elements.size).put("liens", net.liens.size - avant.liens.size)
+                .put("historique", etatHistorique(plan)))
         }
     }
 
@@ -376,7 +395,8 @@ class MontagePc(dossier: File, private val lectures: () -> ActiviteMontage.Lectu
             .put("plan", DispositionMontage.json(DispositionMontage.dispose(c, garde)))
             .put("ports", Montage.portsJson(c)).put("historique", if (plan == "") JSONObject().put("annuler", false).put("refaire", false) else etatHistorique(plan))
             .put("etat", ActiviteMontage.json(a, al))
-            .put("verification", VerificationMontage.json(VerificationMontage.verifie(c)))
+            .put("verification", VerificationMontage.json(verification(c, a, plan != "" && !demo)))
+            .put("chemins", CheminMontage.json(a.chemins, c))
             .put("simple", simple).put("simpleVide", simple && garde == null)
             .put("essai", if (demo) essai else "")
             .put("photos", JSONArray(c.elements.filter { plan != "" && photo(plan, it.id) != null }.map { it.id }))
@@ -392,6 +412,10 @@ class MontagePc(dossier: File, private val lectures: () -> ActiviteMontage.Lectu
         }
         return json(o)
     }
+
+    /** « Ce qui manque » and the differences between the plan and what really happens (a plan only: the chain detected has none). */
+    private fun verification(c: Montage.Chaine, a: ActiviteMontage.Activite, plan: Boolean): List<VerificationMontage.Remarque> =
+        (VerificationMontage.verifie(c) + (if (plan) CheminMontage.ecarts(c, a) else emptyList())).sortedBy { it.niveau.ordinal }
 
     /** The state now for a gesture: never a demonstration. */
     private fun maintenant(): FonctionsMontage.Instantane? = instantane?.let { f -> runCatching { f(lectures()) }.getOrNull() }

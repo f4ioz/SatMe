@@ -1079,6 +1079,57 @@ object GlobeRenduPc {
             boites += etiquette(g, m.texte, x + 8 * dp, yy, c, style, dp)
         }
 
+        // The FT4/FT8 stations heard: where their locators say, named, fading when heard no more (never more than the labels' room allows).
+        if (sc.ftc.isNotEmpty()) {
+            val SF = fr.f4ioz.satcombo.domain.StationsFt
+            val avant = g.composite
+            for (p in SF.visibles(sc.ftc, t)) {
+                val v = vec(p.lat, p.lon)
+                if (cam.profondeur(v) < 0.05) continue
+                val x = cam.x(v); val y = cam.y(v); val c = RenduPc.couleurFt(p.genre)
+                g.composite = java.awt.AlphaComposite.getInstance(java.awt.AlphaComposite.SRC_OVER, SF.alpha(p, t).toFloat())
+                val sm = sousSatellite(sc.sol, p.deMs)?.first
+                if (sm != null && t - p.deMs < 8_000L && cam.profondeur(sm) > 0) {
+                    g.color = Color(c.red, c.green, c.blue, 150); g.stroke = BasicStroke(1f * dp); g.draw(Line2D.Float(x, y, cam.x(sm), cam.y(sm)))
+                }
+                g.color = Color.WHITE; g.fill(rond(x, y, 4.2f * dp)); g.color = c; g.fill(rond(x, y, 3f * dp))
+                val tx = SF.libelle(p, sc.ftcMode)
+                var yy = y; var b: Rectangle2D.Float; var essais = 0
+                do {
+                    b = Rectangle2D.Float(x + 7 * dp, yy - 9 * dp, (tx.length * 7f + 12) * dp, 18 * dp)
+                    if (libre(b)) break; yy += 19 * dp
+                } while (++essais < 4)
+                if (essais < 4) boites += etiquette(g, tx, x + 7 * dp, yy, c, style, dp)
+            }
+            g.composite = avant
+        }
+
+        // The links between the FT4/FT8 stations through the satellite: the sender up (orange), the one called down (cyan), a ring on a CQ.
+        if (sc.affLiens && sc.liaisons != null) {
+            val LF = fr.f4ioz.satcombo.domain.LiaisonsFt
+            val avant = g.composite
+            val sp = satP
+            for (k in LF.visibles(sc.liaisons.liens, t)) {
+                g.composite = java.awt.AlphaComposite.getInstance(java.awt.AlphaComposite.SRC_OVER, LF.alpha(k, t).toFloat())
+                if (sp == null || cam.profondeur(sp) < 0.0) continue
+                val sx = cam.x(sp); val sy = cam.y(sp)
+                val tla = k.txLat; val tlo = k.txLon; val rla = k.rxLat; val rlo = k.rxLon
+                if (tla != null && tlo != null) { val v = vec(tla, tlo); if (cam.profondeur(v) > 0.05) RenduPc.traitFleche(g, cam.x(v), cam.y(v), sx, sy, RenduPc.COUL_MONTEE, dp) }
+                if (rla != null && rlo != null) { val v = vec(rla, rlo); if (cam.profondeur(v) > 0.05) RenduPc.traitFleche(g, sx, sy, cam.x(v), cam.y(v), RenduPc.COUL_DESCENTE, dp) }
+            }
+            for (d in sc.ft) {
+                if (!fr.f4ioz.satcombo.domain.JournalFt.estCq(d)) continue
+                val age = t - fr.f4ioz.satcombo.domain.JournalFt.instant(d); if (age !in 0..6_000L) continue
+                val c = d.locator?.let { fr.f4ioz.satcombo.location.Maidenhead.centre(it) } ?: continue
+                val v = vec(c.first, c.second); if (cam.profondeur(v) < 0.05) continue
+                val u = age / 6_000f; val rr = (4 + 20 * u) * dp
+                g.composite = java.awt.AlphaComposite.getInstance(java.awt.AlphaComposite.SRC_OVER, 1f - u)
+                g.color = Color(63, 190, 110); g.stroke = BasicStroke(1.6f * dp); g.draw(java.awt.geom.Ellipse2D.Float(cam.x(v) - rr, cam.y(v) - rr, 2 * rr, 2 * rr))
+            }
+            g.composite = avant
+            RenduPc.legendeLiens(g, 10f * dp, (g.clipBounds?.height ?: 0) - 12f * dp, dp)
+        }
+
         // The station.
         if (qth != null && cam.profondeur(qth) > 0.02) {
             val x = cam.x(qth); val y = cam.y(qth)

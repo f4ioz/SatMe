@@ -47,9 +47,11 @@ class BasculeDonnees(private val horloge: () -> Long = System::currentTimeMillis
             if (lu == null) { echecMs = t; return }
             avant = lu; actif = true
         } else if (!voulu && actif) {
+            // Put back first, then said done: « !actif » read elsewhere (donneesRemises, the end of « Régler le niveau ») meant « put back »
+            // while the CAT write was still under way (Ft8EmissionPcTest, flaky under load, 14/12).
             val a = avant
-            actif = false; avant = null
             if (a != null) runCatching { poste.remetDonnees(a) }
+            actif = false; avant = null
         }
     }
 

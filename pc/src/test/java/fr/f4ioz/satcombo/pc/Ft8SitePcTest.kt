@@ -8,6 +8,7 @@
  */
 package fr.f4ioz.satcombo.pc
 
+import fr.f4ioz.satcombo.station.Ft8Entendu
 import fr.f4ioz.satcombo.domain.Ft8Cascade
 import fr.f4ioz.satcombo.domain.JournalFt
 import fr.f4ioz.satcombo.domain.JournalPassage
@@ -34,15 +35,37 @@ class Ft8SitePcTest {
     /** A slot's start (FT8 and FT4 alike). */
     private var t = 1_800_000_010_000L / 15_000L * 15_000L
 
-    private fun entendu(debut: Long, texte: String, hz: Int, db: Int, mode: String = "FT8"): Ft8Pc.Entendu {
+    private fun entendu(debut: Long, texte: String, hz: Int, db: Int, mode: String = "FT8"): Ft8Entendu {
         val (de, a, loc) = JournalFt.analyse(texte)
-        return Ft8Pc.Entendu(debut, texte, de, a, loc, hz, db, 0.3, mode)
+        return Ft8Entendu(debut, texte, de, a, loc, hz, db, 0.3, mode)
     }
 
     private fun contexte() = Ft8SitePc.Contexte("RS-44", 44909, false, t - 300_000L, t + 600_000L, 54.36, 435_640_000L, "Mode V/U lineaire\u0007")
 
+    @Test fun `principal only when the main listening is FT8 or FT4 and not from a channel`() {
+        val p = Ft8SitePc::estPrincipale
+        // QO-100 in phone: the background decoder does not make it principal.
+        assertFalse(p(true, false, true, "SSB", "USB", null, false))
+        assertFalse(p(true, false, true, "", "USB", "phonie", false))
+        assertTrue(p(true, false, true, "FT8", "USB", null, false))
+        assertTrue(p(true, false, true, "ft4", "USB", null, false))
+        assertTrue(p(true, false, true, "SSB", "USB", "ft8", false))
+        assertTrue(p(true, false, true, "SSB", "USB", null, true))
+        // A channel of the multiple decoders, or no listening: never.
+        assertFalse(p(true, true, true, "FT8", "USB", "ft8", true))
+        assertFalse(p(false, false, true, "FT8", "USB", "ft8", true))
+        // Off QO-100 the decoder listening is the choice.
+        assertTrue(p(true, false, false, null, null, null, false))
+    }
+
+    @Test fun `the slot says whether it is principal`() {
+        assertTrue(Ft8SitePc.trancheJson(t, "FT8", emptyList(), "", null, null, true).getBoolean("principal"))
+        val o = Ft8SitePc.trancheJson(t, "FT8", emptyList(), "", null, null, false)
+        assertFalse(o.getBoolean("principal")); assertTrue(Ft8SitePc.CLES_TRANCHE.containsAll(o.keySet()))
+    }
+
     @Test fun `a slot carries only its keys, its strongest messages, CQ and for me`() {
-        val l = ArrayList<Ft8Pc.Entendu>()
+        val l = ArrayList<Ft8Entendu>()
         l += entendu(t, "CQ EA4XYZ IM79", 1200, -8)
         l += entendu(t, "F4IOZ DL1ABC JO62", 800, -15)
         l += entendu(t, "F4IOZ/P G4XYZ -12", 1500, -3)
@@ -128,7 +151,7 @@ class Ft8SitePcTest {
         val (site, d, f) = direct()
         var ecoute = true
         var mode = "FT8"
-        val lignes = ArrayList<Ft8Pc.Entendu>()
+        val lignes = ArrayList<Ft8Entendu>()
         f.ecoute = { ecoute }; f.mode = { mode }; f.entendus = { lignes.sortedByDescending { it.tranche } }; f.moi = { "F4IOZ" }
         f.contexte = { contexte() }
         val base = t

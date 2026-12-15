@@ -80,8 +80,24 @@ class GardeLiaisonCat(
      */
     @Volatile var noteReouverture: String = ""
 
+    /** Why the port was closed on purpose (repeated write failures), in words; "" otherwise. Shown on the silent line. */
+    @Volatile var fermeture: String = ""; private set
+
+    /**
+     * The port was closed after repeated write failures ([EchecsEcriture]) at [t]: the rig is
+     * taken as silent and the very next round reopens the port (same adapter) instead of waiting
+     * for the first try's delay. [raison]: the words for the status line.
+     */
+    fun portFerme(t: Long, raison: String) {
+        fermeture = raison
+        if (muetDepuisMs == null) muetDepuisMs = t
+        essais = maxOf(essais, 1)
+        prochainEssaiMs = t
+    }
+
     /** The link was (re)opened at [t]: counted from there. */
     fun ouvert(t: Long) {
+        fermeture = ""
         ouvertMs = t
         muetDepuisMs = null; essais = 0; absentDepuisMs = null
         derniereSondeMs = Long.MIN_VALUE / 2
@@ -126,6 +142,7 @@ class GardeLiaisonCat(
     fun resultat(t: Long, repondu: Boolean): Boolean {
         if (repondu) {
             sondeOkMs = t
+            fermeture = ""
             val revient = muetDepuisMs != null
             muetDepuisMs = null; essais = 0; absentDepuisMs = null
             if (revient) { reprisMs = t; reprises++ }
@@ -151,6 +168,7 @@ class GardeLiaisonCat(
     fun message(t: Long, nom: String = "poste"): String {
         val depuis = muetDepuisMs ?: return ""
         val absent = absentDepuisMs
+        if (fermeture.isNotBlank() && absent == null) return "$nom : $fermeture"
         if (absent != null) return "$nom muet depuis ${duree(t - depuis)} : son port USB a disparu (câble débranché, poste éteint ?) — repris dès son retour" +
             (if (noteReouverture.isNotBlank()) " ($noteReouverture)" else "")
         val dans = (prochainEssaiMs - t).coerceAtLeast(0L)

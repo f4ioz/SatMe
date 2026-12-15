@@ -250,7 +250,7 @@ function dpCarte(d) {
 async function dpReglage(k, on) { await post('api/diplomes/reglage?k=' + k + '&on=' + (on ? 1 : 0)); dpVu = ''; dpCharge(); }
 async function dpActualise() { await post('api/diplomes/rafraichit'); annonce('Sources des diplômes demandées'); setTimeout(dpCharge, 10000); }
 async function dpSuivi(id, etat) { await post('api/diplomes/suivi?id=' + enc(id) + '&etat=' + etat); dpVu = ''; dpCharge(); }
-async function dpRetire(id) { if (!confirm('Retirer ce diplôme ?')) return; await post('api/diplomes/retire?id=' + enc(id)); dpVu = ''; dpCharge(); }
+async function dpRetire(id) { if (!(await msgDemande('Retirer ce diplôme ?'))) return; await post('api/diplomes/retire?id=' + enc(id)); dpVu = ''; dpCharge(); }
 ['dp-nom', 'dp-courriel'].forEach(i => { const e = g(i); if (e) e.addEventListener('input', () => { e.dataset.touche = '1'; }); });
 async function dpIdentite() {
   const j = await post('api/diplomes/identite?nom=' + enc(g('dp-nom').value.trim()) + '&courriel=' + enc(g('dp-courriel').value.trim()));

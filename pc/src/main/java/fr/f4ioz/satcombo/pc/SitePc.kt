@@ -120,7 +120,9 @@ class SitePc(
         VIDEO("journal-video", "Vidéos du journal", Mode.CLIC, "journal"),
         SSDV("ssdv-image", "Images SSDV", Mode.CLIC, "ssdv"),
         /** A journal's pass with its FT8 / FT4 messages ([Ft8SitePc]). */
-        FT8("ft8-passage", "Passages FT8/FT4", Mode.CLIC, "ft8");
+        FT8("ft8-passage", "Passages FT8/FT4", Mode.CLIC, "ft8"),
+        /** A satellite's telemetry, a pass a document ([PublicationTelemetrie]). */
+        TELEMETRIE("telemetrie", "Télémétrie", Mode.CLIC, "telemetrie");
 
         companion object { fun de(n: String) = values().firstOrNull { it.nom == n } }
     }
@@ -145,6 +147,9 @@ class SitePc(
 
     /** FT8 / FT4's passes for the FT8 tab's list (`GET api/site/ft8`), set by Main. */
     @Volatile var ft8: Ft8SitePc? = null
+
+    /** The telemetry's settings and « Publier maintenant » (`api/site/telemetrie…`), set by Main. */
+    @Volatile var telemetrie: PublicationTelemetrie? = null
 
     // ------------------------------------------------------------------ settings
 
@@ -435,14 +440,15 @@ class SitePc(
      * `direct-efface`), JSON [o] or a JPEG [jpeg]. Its answer, or null when the target is not set or the demonstration
      * forbids it. Never queued: live data that does not go is dropped.
      */
-    fun envoieDirect(type: String, o: JSONObject?, jpeg: ByteArray? = null): Pair<Int, String>? {
+    fun envoieDirect(type: String, o: JSONObject?, jpeg: ByteArray? = null, mime: String = "image/jpeg", nomFichier: String = "image.jpg"): Pair<Int, String>? {
         if (refus() != null) return null
         if (cible == Cible.DOSSIER) return ecrivain.direct(type, o, jpeg)
         val id = UUID.randomUUID().toString()
         if (jpeg != null) {
-            val meta = JSONObject().put("version", VERSION_API).put("type", type).put("id", id).put("t", horloge())
-                .put("fichier", JSONObject().put("nom", "image.jpg").put("type", "image/jpeg").put("taille", jpeg.size))
-            val (ct, corps) = Corps.multipart(type, meta, "image.jpg", "image/jpeg", jpeg)
+            // [o], when given, rides in the multipart's `meta` beside the file (the digital picture's and the voice message's figures).
+            val meta = JSONObject(o?.toString() ?: "{}").put("version", VERSION_API).put("type", type).put("id", id).put("t", horloge())
+                .put("fichier", JSONObject().put("nom", nomFichier).put("type", mime).put("taille", jpeg.size))
+            val (ct, corps) = Corps.multipart(type, meta, nomFichier, mime, jpeg)
             return transport.envoie("POST", adresse(type), entetes(type, id, ct), corps)
         }
         val corps = JSONObject().put("type", type).put("version", VERSION_API)
@@ -610,6 +616,7 @@ class SitePc(
         val route = chemin.removePrefix("/api/site")
         fun rep(o: JSONObject) = ReponseWeb("200 OK", "application/json; charset=utf-8", o.toString().toByteArray(Charsets.UTF_8), "Cache-Control: no-store\r\n")
         fun dit(err: String?, ok: String) = rep(if (err == null) JSONObject().put("ok", true).put("message", ok) else JSONObject().put("ok", false).put("erreur", err))
+        if (route.startsWith("/telemetrie")) return telemetrie?.sert(route.removePrefix("/telemetrie"), methode, p) ?: rep(JSONObject().put("ok", false).put("erreur", "inconnu"))
         if (methode != "POST") return if (route == "" || route == "/") rep(json())
             else if (route == "/ft8") rep(ft8?.liste({ publication(Genre.FT8, it) }, configure, mode(Genre.FT8).nom) ?: JSONObject().put("ok", false))
             else rep(JSONObject().put("ok", false).put("erreur", "inconnu"))

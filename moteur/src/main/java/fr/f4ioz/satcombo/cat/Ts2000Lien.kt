@@ -44,6 +44,14 @@ class Ts2000Lien(
         private set
     @Volatile var ouvertMs: Long = 0L
         private set
+    /** The last [PROFONDEUR_TRACE] commands sent and what the rig answered, oldest first (read only, for the trace route). */
+    private val journal = ArrayDeque<String>()
+    private fun note(c: String, r: String?) {
+        val l = "%tT.%<tL %s -> %s".format(System.currentTimeMillis(), c, r ?: "(rien)")
+        synchronized(journal) { if (journal.size >= PROFONDEUR_TRACE) journal.removeFirst(); journal.addLast(l) }
+    }
+    fun trace(): List<String> = synchronized(journal) { journal.toList() }
+
     /** The last command refused (`?;`, `E;`, `O;`) and when (ms, 0 never). */
     @Volatile var dernierRefus: String = ""
         private set
@@ -111,6 +119,10 @@ class Ts2000Lien(
         essaie(pp, p, baud) == Essai.TROUVE
     }
 
+    /** Writes that failed in a row: at the threshold the port is closed and [surPortFerme] told (the caller reopens it). */
+    val echecsEcriture = EchecsEcriture()
+    @Volatile var surPortFerme: () -> Unit = {}
+
     fun close() {
         runCatching { link?.close() }
         link = null
@@ -140,7 +152,9 @@ class Ts2000Lien(
             // time, and a smaller buffer makes every read fail without a word.
             val tampon = ByteArray(4096)
             while (l.read(tampon, 5) > 0) { /* leftovers belong to an older question */ }
-            if (!l.write(c.toByteArray(Charsets.US_ASCII), 500)) return@withLock null
+            val parti = runCatching { l.write(c.toByteArray(Charsets.US_ASCII), 500) }.getOrDefault(false)
+            if (echecsEcriture.note(parti)) { close(); surPortFerme() }
+            if (!parti) { note(c, "(écriture impossible)"); return@withLock null }
             CatJournal.log(true, c.toByteArray(Charsets.US_ASCII), c)
             // A question is two letters (plus an optional digit for SM0;) then ';'.
             val question = Regex("^[A-Z]{2}\\d?;$").matches(c)
@@ -155,12 +169,13 @@ class Ts2000Lien(
                     CatJournal.log(false, r.toByteArray(Charsets.US_ASCII), r)
                     derniereReponseMs = System.currentTimeMillis()
                     if (Ts2000.refuse(r) && c != ";") { dernierRefus = c; dernierRefusMs = derniereReponseMs }
+                    note(c, r)
                     if (pacingMs > 0) kotlinx.coroutines.delay(pacingMs)
                     return@withLock r
                 }
             }
             if (pacingMs > 0) kotlinx.coroutines.delay(pacingMs)
-            if (question) null else ""
+            (if (question) null else "").also { note(c, it) }
         }
     }
 
@@ -183,18 +198,31 @@ class Ts2000Lien(
      * Runs [bloc] with control on the uplink, then gives control back to the
      * downlink whatever happened — the operator's knob and `MD` belong there.
      */
-    suspend fun surLaMontee(bloc: suspend () -> Boolean): Boolean = bascule.withLock {
+    suspend fun surLaMontee(bloc: suspend () -> Boolean): Boolean = surLaMonteeRaison(bloc) == null
+
+    /** Same, with the reason in clear when it failed (null: done): control not obtained, or the block's own failure. */
+    suspend fun surLaMonteeRaison(bloc: suspend () -> Boolean): String? = bascule.withLock {
         try {
-            controle(montee = true) && bloc()
+            if (!controle(montee = true)) "contrôle de la montée non obtenu (SA : ${trace().lastOrNull { "SA;" in it }?.substringAfter("-> ") ?: "?"})"
+            else if (!bloc()) "" else null
         } finally {
             controle(montee = false)
         }
     }
+    /** What the status line says of a write the rig did not take without refusing it (same field as a `?;`). */
+    fun signaleRefus(quoi: String) { dernierRefus = quoi; dernierRefusMs = System.currentTimeMillis() }
+
     suspend fun satellite(): String? = commande("SA;")
     /** The S-meter on Icom's scale (see [Ts2000.versIcom]), null when not read. */
     suspend fun smetre(): Int? = Ts2000.smetre(commande("SM0;"))?.let { Ts2000.versIcom(it) }
     suspend fun emission(): Boolean? = Ts2000.emission(commande("IF;"))
+    /** The output power set, in watts (`PC;`), read only; null when not answered. */
+    suspend fun puissance(): Int? = Ts2000.puissanceW(commande("PC;"))
+    /** Sets the output power (`PCnnn;`), read back: true when the rig now says [w]. A setting only, never a transmit command. */
+    suspend fun reglePuissance(w: Int): Boolean { commande(Ts2000.ecritPuissance(w)); return puissance() == w }
 }
+
+private const val PROFONDEUR_TRACE = 80
 
 /**
  * One side of the TS-2000 in SAT mode: the downlink on VFO A, the uplink on
@@ -212,31 +240,68 @@ class Ts2000Cote(val lien: Ts2000Lien, val descente: Boolean) : PosteSimple {
 
     override suspend fun setFrequency(hz: Long): Boolean {
         if (hz <= 0) return false
-        if (Ts2000.refuse(lien.commande(Ts2000.ecrit(vfo, hz)))) return false
-        return Ts2000.frequence(lien.commande("F$vfo;"), vfo) == hz
+        val c = Ts2000.ecrit(vfo, hz)
+        if (Ts2000.refuse(lien.commande(c))) return false
+        val relu = Ts2000.frequence(lien.commande("F$vfo;"), vfo)
+        if (relu == hz) return true
+        // Not a `?;` but the rig did not move: told on the status line, never silent.
+        lien.signaleRefus("$c sans effet (le poste dit ${relu ?: "rien"})")
+        return false
     }
 
     override suspend fun readFrequency(): Long? = Ts2000.frequence(lien.commande("F$vfo;"), vfo)
 
-    /** This side's mode: the downlink directly, the uplink with control toggled onto it. */
+    /** The mode asked of this side last (what [reapplique] puts back, and what tells whether a tone makes sense). */
+    @Volatile private var modeVoulu: String? = null
+
+    /** This side's mode: the downlink directly, the uplink with control toggled onto it. A failure is told in clear, never silent. */
     override suspend fun setMode(mode: String): Boolean {
         val n = Ts2000.codeMode(mode) ?: return false
+        modeVoulu = mode.uppercase()
+        var vu = ""
         suspend fun regle(): Boolean {
             if (lien.commande("MD;") == "MD$n;") return true
             lien.commande("MD$n;")
-            return lien.commande("MD;") == "MD$n;"
+            vu = lien.commande("MD;") ?: "rien"
+            return vu == "MD$n;"
         }
-        return if (descente) regle() else lien.surLaMontee { regle() }
+        val cote = if (descente) "descente" else "montée"
+        if (descente) {
+            if (regle()) return true
+            lien.signaleRefus("mode de la $cote non pris : MD$n; demandé, le poste dit $vu")
+            return false
+        }
+        val raison = lien.surLaMonteeRaison { regle() } ?: return true
+        lien.signaleRefus("mode de la $cote non pris : " + raison.ifEmpty { "MD$n; demandé, le poste dit $vu" })
+        return false
     }
 
-    /** The uplink's tone (TO / TN), with control on the uplink. *The tone itself not yet heard on the air.* */
+    /** The mode written again if the rig moved it meanwhile (a band change recalls the band's own memory). */
+    suspend fun reapplique(): Boolean = modeVoulu?.let { setMode(it) } ?: true
+
+    /**
+     * The uplink's tone (TN / TO), with control on the uplink. Nothing to cut when no tone is asked on a side
+     * that is not FM (SSB, CW): `TO0;` is then not sent. *The tone itself not yet heard on the air.*
+     */
     override suspend fun setCtcss(tenthHz: Int): Boolean {
         if (descente) return true
-        return lien.surLaMontee {
+        if (tenthHz <= 0 && modeVoulu != "FM") return true
+        val raison = lien.surLaMonteeRaison {
             if (tenthHz <= 0) !Ts2000.refuse(lien.commande("TO0;"))
             else !Ts2000.refuse(lien.commande("TN%02d;".format(Ts2000.numeroTon(tenthHz)))) && !Ts2000.refuse(lien.commande("TO1;"))
-        }
+        } ?: return true
+        lien.signaleRefus("tonalité de la montée non prise : " + raison.ifEmpty { "le poste a refusé la commande de ton" })
+        return false
     }
 
     override suspend fun isTransmitting(): Boolean? = lien.emission()
+
+    override suspend fun lisPuissance(hz: Long?): PuissancePoste? = lien.puissance()?.let { PuissancePostes.deKenwood("TS2000", it, hz) }
+
+    /** 5 W is the TS-2000's lowest: a limit under it cannot be met by this setting (false). */
+    override suspend fun ramenePuissance(w: Double, hz: Long?): Boolean {
+        val cible = Math.floor(w + 1e-9).toInt()
+        if (cible < 5) return false
+        return lien.reglePuissance(minOf(cible, 100))
+    }
 }

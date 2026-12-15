@@ -79,12 +79,21 @@ data class SatPass(
     /** AOS/LOS over the geometric horizon; differ from the above only through a horizon mask. */
     val geoAosEpochMs: Long = aosEpochMs,
     val geoLosEpochMs: Long = losEpochMs,
+    /** The satellite crosses the Earth's shadow at some point of the pass ([sunlit]: it is lit at some point). */
+    val eclipsed: Boolean = false,
 ) {
     /** The horizon mask moved this pass's AOS or LOS. */
     val masque: Boolean get() = geoAosEpochMs != aosEpochMs || geoLosEpochMs != losEpochMs
     /** ISS-Detector-style: a pass you can actually see with the naked eye. */
     val visualPass: Boolean get() = sunlit && nightAtObserver && maxElevationDeg >= 10.0
     val durationSec: Long get() = (losEpochMs - aosEpochMs) / 1000
+    /** Lit all along, in the shadow all along, or both in turn (solar panels, weak satellites switched off in eclipse). */
+    val eclairage: Eclairage get() = when {
+        sunlit && eclipsed -> Eclairage.PARTIEL
+        sunlit -> Eclairage.SOLEIL
+        else -> Eclairage.ECLIPSE
+    }
+    enum class Eclairage { SOLEIL, PARTIEL, ECLIPSE }
 }
 
 /** Instantaneous look-angles used for the live polar plot / compass. */

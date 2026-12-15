@@ -57,6 +57,12 @@ import kotlin.math.sin
  */
 object RedecodageSstv {
 
+    /**
+     * Whether [Options] band-pass the sound by default (SSTV › Réglages › « Filtre passe-bande du son SSTV »,
+     * set by [OptionsSstv]); on unless the owner says otherwise.
+     */
+    @Volatile var bandeParDefaut: Boolean = true
+
     /** How a pixel's value is taken from the frequencies over its span. */
     enum class Lecture { MOYENNE, MEDIANE }
 
@@ -78,6 +84,8 @@ object RedecodageSstv {
         val calibre: Boolean = true,
         /** Runs of lines without a pulse searched again over almost a line (a jump of the sound beyond ±25 ms), see [decode]. */
         val recaleSegments: Boolean = true,
+        /** The sound first band-passed 1000–2500 Hz, no phase shift ([BandePasseSstv]); see [bandeParDefaut]. */
+        val bande: Boolean = bandeParDefaut,
     )
 
     class Resultat(
@@ -111,7 +119,7 @@ object RedecodageSstv {
     fun decode(pcm: ShortArray, rate: Int, mode: SstvMode, o: Options = Options()): Resultat? {
         if (pcm.size < rate) return null
         val filtreHz = o.filtreHz
-        val f = frequences(pcm, rate, filtreHz)
+        val f = frequences(if (o.bande) BandePasseSstv.zeroPhase(pcm, rate) else pcm, rate, filtreHz)
         val spms = rate / 1000.0
         val n = f.size
         val t0 = mode.blockMs * spms

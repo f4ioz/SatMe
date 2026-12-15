@@ -15,19 +15,23 @@ import kotlin.math.abs
  * to Tx6) made from my callsign and grid and the station worked, and the
  * sequence through them — call, report, R and report, RR73, 73.
  *
- * **Attended, never robotic.** The names FT8 and FT4 come with a condition
- * that is not negotiable: no robotic or unattended QSO. So:
+ * **Prepares, never sends.** SatMe-PC sends one message per operator
+ * gesture (one click, one message), never chained, never a repeated CQ.
+ * This class only works out *what to propose* and keeps the contact's
+ * state:
  *
  * - a contact **starts only from the operator**: [repond] (a decoded line
  *   chosen) or [appelleCq]. A station calling me while nothing was started
  *   is shown, never answered;
- * - within a contact the sequence may advance by itself ([recoit], « auto
- *   seq »), as in every FT8 program;
- * - an **attendance watchdog** ([geste], [chienExpire]): no operator action
- *   for [chienMin] minutes and the transmitter stops, CQ or not; the
- *   caller cuts it then;
- * - after RR73 or 73 is sent, nothing more is sent: the contact is offered
- *   to the log ([aNoter]), for the operator to confirm.
+ * - **the answer follows what the station sent** ([repond]): its CQ → Tx1 (call with my grid);
+ *   it calling me with its grid (or nothing) → Tx2 (my measured report); its report → Tx3
+ *   (R and my measured report); its R-report → Tx4 (RR73); its RR73 or RRR → Tx5 (73); its
+ *   plain 73 → the contact is closed, nothing to send. The station becomes the partner;
+ * - what the partner sends ([recoit]) moves the *proposed* next message
+ *   (Tx2 after its call, Tx3 after its report…): the text is ready, the
+ *   operator decides whether and when to send it;
+ * - after RR73 or 73 is sent, nothing more is proposed: the contact is
+ *   offered to the log ([aNoter]), for the operator to confirm.
  *
  * Pure logic, the time given: everything here is tested without a radio.
  */
@@ -67,6 +71,10 @@ class Ft8Qso(moi: String = "", carre: String = "") {
     var carre: String = carre.trim().uppercase().take(4)
         set(v) { field = v.trim().uppercase().take(4) }
 
+    /** The word of a directed call (« CQ POTA », « CQ DX »): one to four letters, as the message format has it; empty for a plain CQ. */
+    var motCq: String = ""
+        set(v) { field = v.trim().uppercase().takeIf { MOT_CQ.matches(it) } ?: "" }
+
     var etape = Etape.REPOS; private set
     var partenaire: String? = null; private set
     var sonCarre: String? = null; private set
@@ -80,29 +88,26 @@ class Ft8Qso(moi: String = "", carre: String = "") {
     var rrr = false
     /** The contact over: offered to the log until noted or dismissed. */
     var aNoter: Fin? = null; private set
+    /** Who began this contact: true when I called a station (its CQ, or by hand); false when it called me (answer to my CQ, or its call). Read only, for the page's overlay. */
+    var jAppelle = false; private set
     /** What the last event did, for the status line. */
     var dernier = ""; private set
-    /** Slots already read (their start), so a slot is never read twice. */
-    private var lues = HashSet<Long>()
+    /** When the partner last sent something for me (the end of its slot, UTC ms); 0: nothing since the contact began. */
+    var dernierRetourMs = 0L; private set
+    /**
+     * Who to answer among the stations that answered my CQ in the same slots (several at once: a pile-up): the operator's criteria
+     * ([Pileup]); null from it: none (e.g. all already worked on this pass). Not set: the first of the list. Only used when none is chosen yet.
+     */
+    var departage: ((List<Recu>) -> Recu?)? = null
+    /**
+     * Lines already read (slot, callsign, text), so a line is never read twice. By line, not by slot: the decoder publishes a slot in two
+     * passes when the automation is on (quick, then deep), and a weak partner found by the deep pass only was never read once the slot was
+     * marked by the quick pass's lines (audit 14/12, DÉFAUT 1).
+     */
+    private var lues = LinkedHashSet<String>()
+    private fun cle(r: Recu) = r.tranche.toString() + "|" + (r.appelant?.let { base(it) } ?: "") + "|" + r.texte.trim().uppercase()
     /** Texts typed by the operator over the generated ones (index 0 = Tx1). */
     private val modifies = arrayOfNulls<String>(6)
-
-    // --------------------------------------------------------------- the watchdog
-
-    /** The last operator action (ms), for the attendance watchdog. */
-    var dernierGesteMs = 0L; private set
-    /** The attendance watchdog, minutes (1 to 10). */
-    var chienMin = 3
-        set(v) { field = v.coerceIn(1, 10) }
-
-    /** An operator action now: the watchdog starts again. */
-    fun geste(t: Long) { dernierGesteMs = t }
-
-    /** Ms left before the watchdog stops the transmitter. */
-    fun chienRestantMs(t: Long): Long = maxOf(0L, dernierGesteMs + chienMin * 60_000L - t)
-
-    /** No operator action for [chienMin] minutes. */
-    fun chienExpire(t: Long): Boolean = chienRestantMs(t) == 0L
 
     // --------------------------------------------------------------- messages
 
@@ -114,7 +119,8 @@ class Ft8Qso(moi: String = "", carre: String = "") {
         val m = moi.takeIf { it.isNotBlank() } ?: return ""
         val g = carre.takeIf { Ft8Pliage.grille(it) != null }
         val mStd = Ft8.indicatifVers28(m) != null
-        if (n == 6) return if (mStd) listOfNotNull("CQ", m, g).joinToString(" ") else "CQ $m"
+        // A compound callsign goes in clear (type 4): no room for a word nor a square.
+        if (n == 6) return if (mStd) listOfNotNull("CQ", motCq.takeIf { it.isNotEmpty() }, m, g).joinToString(" ") else "CQ $m"
         val p = partenaire ?: return ""
         val pStd = Ft8.indicatifVers28(p) != null
         val r = rapport(rapportEnvoye ?: -10)
@@ -147,18 +153,16 @@ class Ft8Qso(moi: String = "", carre: String = "") {
     }
 
     /** The operator's own text for Tx[n]; blank: back to the generated one. */
-    fun edite(n: Int, texte: String, t: Long) {
+    fun edite(n: Int, texte: String) {
         if (n !in 1..6) return
         modifies[n - 1] = Ft8Pliage.normalise(texte).ifBlank { null }
-        geste(t)
     }
 
     /** The operator picks the next message. */
-    fun choisit(n: Int, t: Long) {
+    fun choisit(n: Int) {
         if (n !in 0..6) return
         prochain = n
         if (n == 6) { etape = Etape.CQ } else if (n in 1..5) etape = etapeDe(n)
-        geste(t)
     }
 
     // --------------------------------------------------------------- the operator starts
@@ -166,6 +170,7 @@ class Ft8Qso(moi: String = "", carre: String = "") {
     /** « Appeler CQ »: in even slots ([pair]) or odd ones. */
     fun appelleCq(pair: Boolean, t: Long) {
         nouveau(t)
+        jAppelle = false
         this.pair = pair
         etape = Etape.CQ
         prochain = 6
@@ -181,76 +186,124 @@ class Ft8Qso(moi: String = "", carre: String = "") {
     fun repond(r: Recu, t: Long): String? {
         val lui = r.appelant ?: return "indicatif haché inconnu : impossible de répondre à cette ligne"
         if (base(lui) == base(moi)) return "c'est ta propre ligne"
-        nouveau(t)
-        partenaire = lui
-        sonCarre = r.locator?.take(4)
-        rapportEnvoye = borne(r.snrDb)
-        pair = !r.pair
-        prochain = 1; etape = Etape.APPEL
-        lues.add(r.tranche)
-        if (pourMoi(r)) avance(r, true)
+        // The partner's own line while its contact is under way (a click on its RR73, an automatic answer): the contact goes on, its
+        // reports are kept. Starting afresh here wiped the report received and replaced ours by its RR73's SNR (KB2M, 16/11).
+        // Same for its sign-off (RR73, RRR, 73) once the contact is over and not yet logged: the click must not wipe the contact offered to the
+        // log with both reports (a click on the partner's 73 started afresh and lost them). Its RR73 repeated asks for our 73 again.
+        val memePartenaire = partenaire?.let { base(it) == base(lui) } == true && etape != Etape.REPOS
+        val cloture = bout(r.texte) is Bout.Accuse
+        // Its R-report again after our RR73 (it did not hear it): the same contact, our RR73 proposed again, never a new contact noted twice (DÉFAUT 3).
+        val rRapportRepete = bout(r.texte) is Bout.RRapport && rr73Envoye && !fin73 && etape == Etape.FINI
+        val suite = memePartenaire && ((etape != Etape.FINI && aNoter == null) || (cloture && (etape == Etape.FINI || aNoter != null)) || rRapportRepete)
+        if (suite) {
+            lues.add(cle(r))
+            carreDe(r)?.let { if (sonCarre == null) sonCarre = it }
+            avance(r, true)
+        } else {
+            val etaitCq = etape == Etape.CQ
+            nouveau(t)
+            jAppelle = !etaitCq && !pourMoi(r)
+            partenaire = lui
+            sonCarre = carreDe(r)
+            rapportEnvoye = borne(r.snrDb)
+            pair = !r.pair
+            prochain = 1; etape = Etape.APPEL
+            lues.add(cle(r))
+            if (pourMoi(r)) avance(r, true)
+        }
         dernier = "réponse à $lui"
+        val b0 = bout(r.texte)
+        if (suite && etape == Etape.FINI && b0 is Bout.Accuse && b0.mot != "73") { prochain = 5; etape = Etape.FIN73 }
+        // A plain 73 closes the contact: nothing to answer (a courtesy 73 stays Tx5, by hand). RR73 and RRR do get our 73.
+        val b = b0
+        if (b is Bout.Accuse && b.mot == "73" && (prochain == 1 || (suite && etape == Etape.FINI))) {
+            prochain = 0; etape = Etape.FINI
+            dernier = "$lui : 73 reçu, contact clos"
+            return "73 de $lui : le contact est clos, rien à envoyer (Tx5 pour un 73 de courtoisie)"
+        }
         return null
     }
+
+    /**
+     * The grid a line gives, or null. « RR73 » looks like a square (field RR, square 73) but is the sign-off: a click on it (or a
+     * decoder that left it as a locator) must give our 73, not a grid for the log.
+     */
+    private fun carreDe(r: Recu): String? = r.locator?.take(4)?.takeIf { it.uppercase() != "RR73" }
 
     private fun nouveau(t: Long) {
         partenaire = null; sonCarre = null; rapportEnvoye = null; rapportRecu = null
         aNoter = null; modifies.fill(null); lues.clear()
+        fin73 = false; clos = false; rr73Envoye = false
+        dernierRetourMs = 0L
         depuisMs = t
-        geste(t)
     }
 
     /** FT4 (7.5 s slots) rather than FT8. */
     var ft4 = false
     /** When the contact was started: only slots that closed after it are read. */
     private var depuisMs = 0L
+    /** When the contact began (UTC ms), for the page's overlay; 0 before any. */
+    val debutMs: Long get() = depuisMs
 
     // --------------------------------------------------------------- the sequence
 
     /**
      * The decodes of a slot that just closed. Only lines for me count;
      * from the partner once there is one, from the first station to answer
-     * my CQ otherwise. [auto] false: the sequence does not move, what was
-     * heard is only noted. True when something changed.
+     * my CQ otherwise. [propose] true: the proposed next message moves with
+     * what was heard (nothing is sent); false: what was heard is only noted.
+     * True when something changed.
      */
-    fun recoit(lignes: List<Recu>, auto: Boolean): Boolean {
+    fun recoit(lignes: List<Recu>, propose: Boolean): Boolean {
         if (etape == Etape.REPOS) return false
-        val nouvelles = lignes.filter { it.tranche !in lues && it.tranche + dureeTrancheMs(ft4) > depuisMs }
-        nouvelles.map { it.tranche }.toSet().forEach { lues.add(it) }
-        if (lues.size > 64) lues = HashSet(lues.sortedDescending().take(32))
+        val nouvelles = lignes.filter { cle(it) !in lues && it.tranche + dureeTrancheMs(ft4) > depuisMs }
+        nouvelles.forEach { lues.add(cle(it)) }
+        if (lues.size > 400) lues = LinkedHashSet(lues.toList().takeLast(200))
         // Only the other slots: ours hold, on a satellite, our own signal coming back.
         val pourMoi = nouvelles.filter { pourMoi(it) && it.pair != pair }
         val p = partenaire
         val r = if (p != null) pourMoi.firstOrNull { it.appelant != null && base(it.appelant) == base(p) }
-            else if (etape == Etape.CQ) pourMoi.firstOrNull { it.appelant != null } else null
+            else if (etape == Etape.CQ) pourMoi.filter { it.appelant != null }.let { c -> departage?.let { d -> d(c) } ?: if (departage == null) c.firstOrNull() else null } else null
         r ?: return false
         if (p == null) {
             partenaire = r.appelant
             rapportEnvoye = borne(r.snrDb)
         }
-        return avance(r, auto)
+        return avance(r, propose)
     }
 
     /** What [r] (from the partner, for me) moves the sequence to. */
-    private fun avance(r: Recu, auto: Boolean): Boolean {
+    private fun avance(r: Recu, propose: Boolean): Boolean {
         val b = bout(r.texte)
         val lui = partenaire ?: return false
-        if (rapportEnvoye == null) rapportEnvoye = borne(r.snrDb)
+        // Our report is the SNR of its latest line to us, as long as we have not sent it yet (WSJT-X does the same): the line we
+        // clicked (its CQ, -06) is not the one that answers (-16, UA9APA 08/12). Once sent, it stays the same in R+report.
+        if (rapportEnvoye == null || etape == Etape.CQ || etape == Etape.APPEL) rapportEnvoye = borne(r.snrDb)
+        dernierRetourMs = r.tranche + dureeTrancheMs(ft4)
         val avant = prochain
         when (b) {
-            is Bout.Grille -> { sonCarre = b.carre; if (auto && etape in setOf(Etape.CQ, Etape.APPEL)) va(2) }
-            is Bout.Rien -> if (auto && etape in setOf(Etape.CQ, Etape.APPEL)) va(2)
-            is Bout.Rapport -> { rapportRecu = b.db; if (auto && etape.ordinal <= Etape.RAPPORT.ordinal) va(3) }
-            is Bout.RRapport -> { rapportRecu = b.db; if (auto && etape != Etape.FIN73 && etape != Etape.FINI) va(4) }
-            is Bout.Accuse -> if (auto && etape != Etape.FINI) {
+            is Bout.Grille -> { sonCarre = b.carre; if (propose && etape in setOf(Etape.CQ, Etape.APPEL)) va(2) }
+            is Bout.Rien -> if (propose && etape in setOf(Etape.CQ, Etape.APPEL)) va(2)
+            is Bout.Rapport -> { rapportRecu = b.db; if (propose && etape.ordinal <= Etape.RAPPORT.ordinal) va(3) }
+            is Bout.RRapport -> {
+                rapportRecu = b.db
+                if (propose && etape != Etape.FIN73 && etape != Etape.FINI) va(4)
+                // Its R-report again after our RR73: it did not hear it, our RR73 is proposed again (the contact stays over, noted once) (DÉFAUT 2).
+                else if (propose && etape == Etape.FINI && rr73Envoye && !fin73) prochain = 4
+            }
+            is Bout.Accuse -> if (propose && etape != Etape.FINI) {
                 // RRR or RR73: our 73 closes it. A 73: over, once reports were exchanged.
                 if (b.mot != "73") va(5)
                 else if (rapportRecu != null || etape == Etape.RR73 || etape == Etape.FIN73) termine(r.tranche)
+            } else if (propose && b.mot != "73" && fin73) {
+                // Its RR73 (or RRR) again after our 73: it did not hear it. Our 73 is proposed again (the contact stays over, noted once);
+                // the operator sends it, or the automation does ([Ft8EmissionCoeur], twice at most) (F4EGM, 14/12).
+                prochain = 5
             }
             is Bout.Autre -> Unit
         }
-        dernier = "$lui : " + r.texte + (if (!auto) " (séquence manuelle : choisir le message)" else "")
-        return prochain != avant || !auto
+        dernier = "$lui : " + r.texte + (if (!propose) " (séquence manuelle : choisir le message)" else "")
+        return prochain != avant || !propose
     }
 
     private fun va(n: Int) { prochain = n; etape = etapeDe(n) }
@@ -265,16 +318,19 @@ class Ft8Qso(moi: String = "", carre: String = "") {
      */
     fun envoye(n: Int, t: Long) {
         if (n == 4 || n == 5) {
-            if (aNoter == null) aNoter = fin(t)
+            val renvoi = n == 5 && fin73
+            if (aNoter == null && !clos) aNoter = fin(t)
             prochain = 0
             if (n == 5 || !rrr) etape = Etape.FINI
-            dernier = if (n == 4) "RR73 envoyé : QSO à noter" else "73 envoyé : QSO terminé"
+            if (n == 5) fin73 = true
+            if (n == 4) rr73Envoye = true
+            dernier = if (n == 4) "RR73 envoyé : QSO à noter" else if (renvoi) "73 renvoyé : QSO déjà terminé" else "73 envoyé : QSO terminé"
         }
     }
 
     private fun termine(t: Long) {
         prochain = 0; etape = Etape.FINI
-        if (aNoter == null) aNoter = fin(t)
+        if (aNoter == null && !clos) aNoter = fin(t)
     }
 
     private fun fin(t: Long): Fin? {
@@ -282,16 +338,48 @@ class Ft8Qso(moi: String = "", carre: String = "") {
         return Fin(p, sonCarre.orEmpty(), rapportEnvoye?.let { rapport(it) }.orEmpty(), rapportRecu?.let { rapport(it) }.orEmpty(), t)
     }
 
-    /** The contact offered to the log, noted or dismissed. */
-    fun oublieFin() { aNoter = null }
+    /** The contact offered to the log, noted or dismissed: never offered again (a 73 sent again after its repeated RR73). */
+    fun oublieFin() { if (aNoter != null) clos = true; aNoter = null }
+
+    /** Our RR73 (or RRR) went out in this contact: a repeated R-report of the partner proposes it again. */
+    var rr73Envoye = false; private set
+
+    /**
+     * Our RRR went out and the partner's next slot brought no 73 (nor its R-report again): the contact is over (it was noted with the RRR).
+     * Without it the sequence stayed at RR73 and the automation answered nobody any more (DÉFAUT 8).
+     */
+    fun clotApresRrr() { if (etape == Etape.RR73 && rr73Envoye) { etape = Etape.FINI; prochain = 0 } }
+
+    /** Our 73 went out in this contact: a repeated RR73 (or RRR) of the partner proposes it again. */
+    var fin73 = false; private set
+    /** This contact was noted (or dismissed) already: it is not offered to the log a second time. */
+    private var clos = false
 
     /** Halt: nothing more to send; the partner and the messages stay on screen. */
     fun arrete() { if (etape == Etape.CQ) etape = Etape.REPOS; prochain = 0 }
 
     /** Everything forgotten (a new mode, a new callsign). */
-    fun efface() { nouveau(dernierGesteMs); etape = Etape.REPOS; prochain = 0; dernier = "" }
+    fun efface() { nouveau(depuisMs); etape = Etape.REPOS; prochain = 0; dernier = "" }
 
-    private fun pourMoi(r: Recu): Boolean {
+    /**
+     * A guessed (a priori) message of the partner is the very next one the contact waits for: its report after my call, its
+     * R-report after my report, its RRR / RR73 / 73 after my R-report, its 73 after my RR73. Anything else guessed (an RR73 before
+     * any report, a report again, a CQ) is not taken: on 12/12 a guessed R-report sent the RR73 and wrote a contact to the log.
+     */
+    fun devinAttendu(texte: String): Boolean = when (val b = bout(texte)) {
+        is Bout.Rapport -> etape == Etape.APPEL
+        is Bout.RRapport -> etape == Etape.RAPPORT
+        is Bout.Accuse -> etape == Etape.R_RAPPORT || (etape == Etape.RR73 && b.mot == "73")
+        else -> false
+    }
+
+    /** [r] is a general call (CQ…), not for a station in particular. */
+    fun estCq(r: Recu): Boolean = r.texte.trim().uppercase().startsWith("CQ ") || r.texte.trim().uppercase() == "CQ"
+
+    /** [r] is addressed to me (and not sent by me). */
+    fun pourMoi(r: Recu): Boolean = pourMoiPrive(r)
+
+    private fun pourMoiPrive(r: Recu): Boolean {
         if (moi.isBlank()) return false
         val premier = r.texte.trim().split(Regex("\\s+")).firstOrNull()?.removePrefix("<")?.removeSuffix(">") ?: return false
         val a = r.appele ?: premier
@@ -310,6 +398,8 @@ class Ft8Qso(moi: String = "", carre: String = "") {
     }
 
     companion object {
+        /** A directed CQ's word. */
+        val MOT_CQ = Regex("[A-Z]{1,4}")
         /** What follows the two callsigns of [texte]. */
         fun bout(texte: String): Bout {
             val mots = texte.trim().uppercase().split(Regex("\\s+"))
@@ -325,6 +415,26 @@ class Ft8Qso(moi: String = "", carre: String = "") {
                 Regex("[A-R]{2}\\d\\d").matches(m) -> Bout.Grille(m)
                 else -> Bout.Autre
             }
+        }
+
+        /**
+         * The reports exchanged with [lui], read back from the lines heard ([recentsDabord]: newest first, mine included when heard on the
+         * satellite's downlink), for a contact logged by hand whose reports are missing: (sent, received), each null when not found.
+         * The search stops at a CQ of either station, so the reports of an earlier contact with the same callsign are never taken.
+         */
+        fun rapportsRetrouves(recentsDabord: List<Recu>, moi: String, lui: String): Pair<String?, String?> {
+            var envoye: String? = null; var recu: String? = null
+            for (r in recentsDabord) {
+                val de = r.appelant?.let { base(it) }
+                val a = r.appele?.let { base(it) } ?: r.texte.trim().split(Regex("\\s+")).firstOrNull()?.let { base(it) }
+                val estCq = r.texte.trim().uppercase().let { it == "CQ" || it.startsWith("CQ ") }
+                if (estCq && (de == base(moi) || de == base(lui))) break
+                val db = when (val b = bout(r.texte)) { is Bout.Rapport -> b.db; is Bout.RRapport -> b.db; else -> continue }
+                if (envoye == null && de == base(moi) && a == base(lui)) envoye = rapport(db)
+                else if (recu == null && de == base(lui) && a == base(moi)) recu = rapport(db)
+                if (envoye != null && recu != null) break
+            }
+            return envoye to recu
         }
 
         /** A report as sent: "-07", "+05". */

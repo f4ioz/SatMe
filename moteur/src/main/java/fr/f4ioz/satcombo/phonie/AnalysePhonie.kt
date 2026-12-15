@@ -28,11 +28,14 @@ object AnalysePhonie {
     enum class Genre { INDICATIF, CARRE, REPORT }
 
     /** What was found: its kind, its value, where it is in the text (start inclusive, end exclusive), how sure (callsigns 1…4), in the log. */
-    data class Element(val genre: Genre, val valeur: String, val debut: Int, val fin: Int, val score: Int = 0, val connu: Boolean = false) {
+    data class Element(val genre: Genre, val valeur: String, val debut: Int, val fin: Int, val score: Int = 0, val connu: Boolean = false,
+                       /** Not heard whole: the prefix was added by [IndicatifsLangue.devine] (`prefixe`: the language's usual one, `connu`: a callsign the station knows). Empty: read as it was said. */
+                       val devine: String = "") {
         fun json(): JSONObject = JSONObject().put("g", genre.name).put("v", valeur).put("d", debut).put("f", fin).put("s", score).put("k", connu)
+            .also { if (devine.isNotEmpty()) it.put("dv", devine) }
         companion object {
             fun depuis(j: JSONObject) = Element(runCatching { Genre.valueOf(j.optString("g")) }.getOrDefault(Genre.INDICATIF),
-                j.optString("v"), j.optInt("d"), j.optInt("f"), j.optInt("s"), j.optBoolean("k"))
+                j.optString("v"), j.optInt("d"), j.optInt("f"), j.optInt("s"), j.optBoolean("k"), j.optString("dv"))
         }
     }
 
@@ -51,7 +54,7 @@ object AnalysePhonie {
             if (pieces[i] == null) { i++; continue }
             var j = i
             while (j + 1 < pieces.size && pieces[j + 1] != null) j++
-            sortie += lisSuite(pieces.subList(i, j + 1).map { it!! }, mots, texte)
+            sortie += lisSuite(pieces.subList(i, j + 1).map { it!! }, mots, texte, langue.lowercase().take(2), connus + vus)
             i = j + 1
         }
         // How sure each callsign is: its country (always), a word before it (DE, ici…), said twice, in the log.
@@ -109,7 +112,7 @@ object AnalysePhonie {
         val n = m.n
         val b = m.brut
         if (n in ARRET) return null
-        if (n == "portable" || n == "portabel") return Piece("/P", k, k, false, false)
+        PORTABLES[n]?.let { return Piece(it, k, k, false, false) }
         if (n in LIENS && b.all { it.isLowerCase() }) return Piece("", k, k, false, false, lien = true)
         if (n in BARRE) return Piece("/", k, k, false, false)
         lettre(n, langue)?.let { return Piece(it.toString(), k, k, false, false) }
@@ -129,10 +132,11 @@ object AnalysePhonie {
     internal val CARRE = Regex("^[A-R]{2}[0-9]{2}(?:[A-X]{2})?$")
     private val CORPS = Regex("^[A-Z0-9]{1,3}[0-9][A-Z]{1,4}$")
 
-    private fun lisSuite(p: List<Piece>, mots: List<Mot>, texte: String): List<Element> {
+    private fun lisSuite(p: List<Piece>, mots: List<Mot>, texte: String, langue: String = "", savoir: Set<String> = emptySet()): List<Element> {
         val l = ArrayList<Element>()
         var i = 0
-        fun texteDe(a: Int, b: Int) = (a..b).joinToString("") { p[it].texte }
+        // « barre portable »: the bar said and the « /P » that « portable » stands for are one bar.
+        fun texteDe(a: Int, b: Int) = (a..b).joinToString("") { p[it].texte }.replace("//", "/")
         fun element(g: Genre, v: String, a: Int, b: Int) = Element(g, v, mots[p[a].de].debut, mots[p[b].a].fin)
         while (i < p.size) {
             if (p[i].lien || p[i].texte == "/") { i++; continue }
@@ -150,6 +154,18 @@ object AnalysePhonie {
             }
             val indicatif = (fin downTo i).firstOrNull { j -> !p[j].lien && indicatifPlausible(texteDe(i, j), p[j]) }
             if (indicatif != null) { l += element(Genre.INDICATIF, texteDe(i, indicatif), i, indicatif); i = indicatif + 1; continue }
+            // « quatre Alpha Bravo Charlie »: the prefix was not heard. In a language whose prefix is known, or with a callsign
+            // the station knows that ends so, it is added — and said so (the element's `devine`). Not for letters read one by one
+            // out of a sentence: the run must be spelled with the alphabet or written whole (« 4ABC »).
+            val sans = (fin downTo i).firstNotNullOfOrNull { j ->
+                if (p[j].lien) return@firstNotNullOfOrNull null
+                val t = texteDe(i, j)
+                if (!IndicatifsLangue.SANS_PREFIXE.matches(t)) return@firstNotNullOfOrNull null
+                if ((i + 1..j).any { p[it].chiffres }) return@firstNotNullOfOrNull null
+                if (!(i..j).any { !p[it].ecrit } && !(i == j && p[i].texte.length == t.length)) return@firstNotNullOfOrNull null
+                IndicatifsLangue.devine(t, langue, savoir)?.let { j to it }
+            }
+            if (sans != null) { l += element(Genre.INDICATIF, sans.second.indicatif, i, sans.first).copy(devine = sans.second.raison); i = sans.first + 1; continue }
             i++
         }
         return l
@@ -163,6 +179,8 @@ object AnalysePhonie {
         if (s.length < 3 || s.length > 14 || s.startsWith("/") || s.endsWith("/")) return false
         val morceaux = s.split('/')
         if (morceaux.size > 3) return false
+        // « EA4ZK/P59 »: the report said right after « portable » is no part of the callsign.
+        if (morceaux.size >= 2 && REPORT_COLLE.matches(morceaux.last())) return false
         val corps = morceaux.maxBy { it.length }
         if (!CORPS.matches(corps)) return false
         val suffixe = corps.takeLastWhile { it.isLetter() }
@@ -252,6 +270,9 @@ object AnalysePhonie {
         "lsb", "cw", "am", "pm", "utc", "qo", "lnb", "sdr", "dx", "hf", "vhf", "uhf", "ft8", "ft4", "73", "88", "nr", "op")
     internal val LIENS = setOf("and", "by", "et", "und", "y", "e", "i", "na", "par")
     internal val BARRE = setOf("stroke", "slash", "barre", "strich", "barra", "ukosnik")
+    /** « portable », « mobile » after a callsign, in the languages heard: what they are written as. */
+    internal val PORTABLES = mapOf("portable" to "/P", "portabel" to "/P", "portatile" to "/P", "portatil" to "/P", "mobile" to "/M", "mobil" to "/M", "movil" to "/M")
+    private val REPORT_COLLE = Regex("^[PM][0-9]{1,3}$")
     private val AVANT = setOf("de", "ici", "hier", "aqui", "qui", "tutaj", "cq", "from", "von", "da", "od", "this", "is", "calling", "appelle", "indicatif")
     internal val RAPPORT = setOf("report", "rapport", "raport", "rapporto", "reporte", "signal", "signaux", "segnale", "senal", "rst", "rs", "bericht", "sygnal")
     internal val HABITUELS = setOf("59", "57", "55", "599", "579", "559")

@@ -333,6 +333,16 @@ object Ft8Signal {
     }
 
     /**
+     * How many symbols a transmission may lose at either edge of the block and keep every data symbol: the
+     * shorter of the leading and trailing runs of sync (and ramp) symbols. 7 in FT8, 5 in FT4.
+     */
+    fun bordMaxSymboles(mode: Mode): Int {
+        val donnees = Ft8Fin.positionsDonnees(mode)
+        if (donnees.isEmpty()) return 0
+        return minOf(donnees.first(), mode.symboles - 1 - donnees.last())
+    }
+
+    /**
      * Finds signals by their Costas arrays.
      *
      * **The score is soft, not a count.** For each sync symbol we add the
@@ -353,14 +363,23 @@ object Ft8Signal {
          * overlapping a first, or the same burst caught better elsewhere.
          * Up to [maximum] in all, the best of each frequency first.
          */
-        voisins: Boolean = false
+        voisins: Boolean = false,
+        /**
+         * Also look for transmissions cut by the block's edges: starting up to this many symbols before the block,
+         * or ending up to this many after it. Kept within the leading and trailing sync (7 symbols in FT8, 5 in
+         * FT4): what is cut is then only sync, every data symbol is there. The score of such a spot is taken over
+         * the sync symbols inside the block only.
+         */
+        bordSymboles: Int = 0,
     ): List<Candidat> {
         val mode = spec.mode
         if (mode.synchro.isEmpty()) return emptyList()
         val pasParSymbole = mode.parSymbole / spec.pasTemps
         val raieDernierTon = (mode.tons - 1) * spec.raieParTon
-        val pasMaximum = spec.nbPas - mode.symboles * pasParSymbole
-        if (pasMaximum < 0) return emptyList()
+        val marge = bordSymboles.coerceIn(0, bordMaxSymboles(mode)) * pasParSymbole
+        val pasMinimum = -marge
+        val pasMaximum = spec.nbPas - mode.symboles * pasParSymbole + marge
+        if (pasMaximum < pasMinimum) return emptyList()
 
         // Noise floor, measured once over the whole spectrogram.
         //
@@ -375,11 +394,19 @@ object Ft8Signal {
         if (reference <= 0.0) return emptyList()
 
         val trouves = ArrayList<Candidat>()
-        for (pas in 0..pasMaximum) {
+        // Spots cut by an edge, apart: scored over fewer sync symbols, noise there scores higher, and in one list
+        // with the others it would take the place of a weak whole signal on the same frequency.
+        val auBord = ArrayList<Candidat>()
+        for (pas in pasMinimum..pasMaximum) {
+            // Sync symbols inside the block (all of them, but at the edges).
+            val dedans = if (pas >= 0 && pas <= pasMaximum - marge) mode.synchro.size
+                else mode.synchro.count { (position, _) -> pas + position * pasParSymbole in 0 until spec.nbPas }
+            if (dedans < mode.synchro.size * 2 / 3) continue
             for (raie in 0 until spec.nbRaies - raieDernierTon) {
                 var somme = 0f
                 for ((position, tonAttendu) in mode.synchro) {
                     val t = pas + position * pasParSymbole
+                    if (t < 0 || t >= spec.nbPas) continue
                     var attendu = 0f
                     var autres = 0f
                     for (ton in 0 until mode.tons) {
@@ -388,8 +415,8 @@ object Ft8Signal {
                     }
                     somme += attendu - autres / (mode.tons - 1)
                 }
-                val score = (somme / mode.synchro.size / reference).toFloat()
-                if (score >= scoreMinimal) trouves.add(Candidat(pas, raie, score))
+                val score = (somme / dedans / reference).toFloat()
+                if (score >= scoreMinimal) (if (dedans < mode.synchro.size) auBord else trouves).add(Candidat(pas, raie, score))
             }
         }
         trouves.sortByDescending { it.score }
@@ -425,6 +452,19 @@ object Ft8Signal {
                 autres.add(c)
             }
             gardes.addAll(autres)
+        }
+        if (auBord.isNotEmpty()) {
+            // After everything else, one per frequency, only where they beat every whole spot kept there; at most a
+            // quarter more candidates.
+            auBord.sortByDescending { it.score }
+            val ajoutes = ArrayList<Candidat>()
+            for (c in auBord) {
+                if (ajoutes.size >= maxOf(1, maximum / 4)) break
+                if (ajoutes.any { kotlin.math.abs(it.raie - c.raie) <= raieDernierTon }) continue
+                if (gardes.any { kotlin.math.abs(it.raie - c.raie) <= raieDernierTon && it.score >= c.score }) continue
+                ajoutes.add(c)
+            }
+            gardes.addAll(ajoutes)
         }
         return gardes
     }

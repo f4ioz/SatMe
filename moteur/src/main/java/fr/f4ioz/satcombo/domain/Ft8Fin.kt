@@ -219,6 +219,114 @@ object Ft8Fin {
         return Lecture(mDebut, mDecalage, mPente, meilleur, p)
     }
 
+    // ------------------------------------------------------------ following the frequency
+
+    /**
+     * Frequency followed block by block: the second reading of a candidate the first could not read.
+     *
+     * One fixed frequency (and one straight drift) for the whole message is what [synchronise] finds. A receiver
+     * that is retuned in steps, or whose oscillator walks, moves every signal of the slot together by ±10 Hz or more
+     * within a second (half a tone, 20.8 Hz apart in FT4): the tones of some blocks then fall on their neighbour.
+     * Here the channel is straightened at several offsets around the one found and, for each block of [bloc]
+     * symbols, the offset where the symbols look most like clean tones is kept. "Clean" is judged from the signal
+     * alone: at a sync symbol the share of the power held by the expected tone, at any other the share of the
+     * strongest one — never from the message, which is not known yet. A path through the blocks that does not jump
+     * about for nothing (a small cost per step) is taken, then the tones are read along it.
+     *
+     * Cheap: one straightening of the channel per offset, no new search.
+     */
+    fun lectureSuivie(
+        c: Canal, mode: Ft8Signal.Mode, l: Lecture,
+        // The same in time and in tones whatever the mode: blocks of about a third of a second (7 symbols in FT4,
+        // 2 in FT8), offsets every eighth of a tone out to three quarters of a tone either side.
+        bloc: Int = Math.round(0.34 / mode.dureeSymbole).toInt().coerceAtLeast(1),
+        pasHz: Double = 0.12 * mode.ecartHz,
+        etenduHz: Double = 0.72 * mode.ecartHz,
+    ): Lecture {
+        val longueur = mode.symboles * PAR_SYMBOLE
+        val milieuS = (l.debut + longueur / 2.0) / c.cadence
+        val n = (etenduHz / pasHz).roundToInt()
+        val nbOffsets = 2 * n + 1
+        val re = FloatArray(longueur)
+        val im = FloatArray(longueur)
+        // p[offset][symbol][tone]
+        val p = Array(nbOffsets) { j ->
+            redresse(c, l.debut, l.debut + longueur, l.decalageHz + (j - n) * pasHz, l.penteHzS, milieuS, re, im)
+            Array(mode.symboles) { s -> FloatArray(mode.tons) { t -> puissance(re, im, s * PAR_SYMBOLE, t) } }
+        }
+        val attendu = IntArray(mode.symboles) { -1 }
+        for ((position, ton) in mode.synchro) attendu[position] = ton
+        val nbBlocs = (mode.symboles + bloc - 1) / bloc
+        val note = Array(nbBlocs) { b ->
+            DoubleArray(nbOffsets) { j ->
+                var somme = 0.0
+                for (s in b * bloc until minOf(mode.symboles, (b + 1) * bloc)) {
+                    val ps = p[j][s]
+                    var total = 0f; var fort = 0f
+                    for (v in ps) { total += v; if (v > fort) fort = v }
+                    if (total <= 0f) continue
+                    somme += (if (attendu[s] >= 0) ps[attendu[s]] else fort) / total.toDouble()
+                }
+                somme
+            }
+        }
+        // The path: best total score, a small cost for each step of offset between neighbouring blocks.
+        // (per block of 7 symbols; the note of a shorter block is smaller, so is the cost)
+        val cout = 0.15 * bloc / 7.0
+        val cumul = Array(nbBlocs) { DoubleArray(nbOffsets) }
+        val d = Array(nbBlocs) { IntArray(nbOffsets) }
+        for (j in 0 until nbOffsets) cumul[0][j] = note[0][j]
+        for (b in 1 until nbBlocs) for (j in 0 until nbOffsets) {
+            var meilleur = Double.NEGATIVE_INFINITY; var de = j
+            for (i in 0 until nbOffsets) {
+                val v = cumul[b - 1][i] - cout * abs(i - j)
+                if (v > meilleur) { meilleur = v; de = i }
+            }
+            cumul[b][j] = meilleur + note[b][j]; d[b][j] = de
+        }
+        var j = (0 until nbOffsets).maxByOrNull { cumul[nbBlocs - 1][it] } ?: n
+        val chemin = IntArray(nbBlocs)
+        for (b in nbBlocs - 1 downTo 0) { chemin[b] = j; j = d[b][j] }
+        val sortie = Array(mode.symboles) { s -> p[chemin[s / bloc]][s] }
+        return Lecture(l.debut, l.decalageHz, l.penteHzS, l.score, sortie)
+    }
+
+    // ------------------------------------------------------------ a fluttering tone
+
+    /**
+     * The tones read in two halves of each symbol, their powers summed: a second reading for a signal whose
+     * frequency wanders within a symbol (flutter on 2 m: an aircraft's reflection, aurora, scatter).
+     *
+     * Over a whole symbol a tone that moves by a fraction of the spacing loses its coherence and leaks into its
+     * neighbours; over half a symbol it holds. The price is a filter twice as wide, so twice the noise in each
+     * tone: worth it only when the straight reading failed.
+     */
+    fun lectureDemi(c: Canal, mode: Ft8Signal.Mode, l: Lecture): Lecture {
+        val longueur = mode.symboles * PAR_SYMBOLE
+        val milieuS = (l.debut + longueur / 2.0) / c.cadence
+        val re = FloatArray(longueur)
+        val im = FloatArray(longueur)
+        redresse(c, l.debut, l.debut + longueur, l.decalageHz, l.penteHzS, milieuS, re, im)
+        val demi = PAR_SYMBOLE / 2
+        val p = Array(mode.symboles) { s ->
+            FloatArray(mode.tons) { ton ->
+                val co = COS[ton]; val si = SIN[ton]
+                var total = 0f
+                for (h in 0 until 2) {
+                    var sr = 0f; var sj = 0f
+                    for (n in h * demi until (h + 1) * demi) {
+                        val a = re[s * PAR_SYMBOLE + n]; val b = im[s * PAR_SYMBOLE + n]
+                        sr += a * co[n] + b * si[n]
+                        sj += b * co[n] - a * si[n]
+                    }
+                    total += sr * sr + sj * sj
+                }
+                total
+            }
+        }
+        return Lecture(l.debut, l.decalageHz, l.penteHzS, l.score, p)
+    }
+
     // ------------------------------------------------------------ reading
 
     /** Positions carrying data: not sync, and for FT4 not the two ramps. */

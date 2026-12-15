@@ -224,26 +224,38 @@ class ScenesQo100(val dureeS: Double, seed: Long, val t0Ms: Long = 1_792_000_000
     }
 
     /** Wide digital voice: 16 carriers 75 Hz apart, QPSK at 50 baud, sent in overs. */
-    fun ofdm(hz: Double, snrDb: Double, porteuses: Int = 16) {
+    fun ofdm(hz: Double, snrDb: Double, porteuses: Int = 16, espacement: Double = 75.0, baud: Double = 50.0, piloteDb: Double = Double.NaN,
+        salveS: Double = Double.NaN, silenceS: Double = 4.0) {
         val d = derive()
         val a = amplitude(snrDb) / sqrt(porteuses.toDouble())
-        val actif = overs(20.0, 40.0, 2.0, 6.0)
+        val actif = if (salveS.isNaN()) overs(20.0, 40.0, 2.0, 6.0) else overs(salveS, salveS, silenceS, silenceS)
         val ph = DoubleArray(porteuses)
-        val nSym = (dureeS * 50).toInt() + 1
+        val nSym = (dureeS * baud).toInt() + 1
         val sym = Array(porteuses) { DoubleArray(nSym) { rnd.nextInt(4) * PI / 2 + PI / 4 } }
         val haut = DoubleArray(n); val bas = DoubleArray(n)
         for (c in 0 until porteuses) {
-            val f = hz + (c - (porteuses - 1) / 2.0) * 75.0
+            val f = hz + (c - (porteuses - 1) / 2.0) * espacement
             for (k in 0 until n) {
                 val t = k / CADENCE
                 ph[c] = tour(ph[c] + 2 * PI * (f + d(t)) / CADENCE)
                 if (!actif[k]) continue
-                val p = ph[c] + sym[c][(t * 50).toInt()]
+                val p = ph[c] + sym[c][(t * baud).toInt()]
                 haut[k] += a * cos(p); bas[k] += a * sin(p)
             }
         }
+        // FDMDV's pilot: an unmodulated line in the middle, louder than a carrier.
+        if (!piloteDb.isNaN()) {
+            val ap = a * 10.0.pow(piloteDb / 20); var pp = 0.0
+            for (k in 0 until n) { val t = k / CADENCE; pp = tour(pp + 2 * PI * (hz + d(t)) / CADENCE); if (actif[k]) { haut[k] += ap * cos(pp); bas[k] += ap * sin(pp) } }
+        }
         for (k in 0 until n) { i[k] += haut[k].toFloat(); q[k] += bas[k].toFloat() }
     }
+
+    /** FreeDV 700D as codec2 makes it: 17 data carriers and the two edge pilots, 55.6 Hz apart, a symbol every 20 ms (18 ms + 2 ms prefix). */
+    fun freedv700d(hz: Double, snrDb: Double) = ofdm(hz, snrDb, porteuses = 19, espacement = 1 / 0.018, baud = 50.0)
+
+    /** FreeDV 700E: 21 carriers 71.4 Hz apart, 20 ms symbols (14 + 6). */
+    fun freedv700e(hz: Double, snrDb: Double) = ofdm(hz, snrDb, porteuses = 21, espacement = 1 / 0.014, baud = 50.0)
 
     /**
      * A voice in USB, its suppressed carrier at [hz]: a pitch's harmonics

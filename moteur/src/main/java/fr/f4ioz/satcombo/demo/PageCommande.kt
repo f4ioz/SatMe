@@ -105,7 +105,7 @@ object PageCommande {
   #passages .encours { color:var(--cyan); font-weight:800; }
   #passages button { font-size:12px; padding:3px 8px; }
   #porte { max-width:420px; margin:12vh auto; }
-</style>
+${MessagesJs.STYLE}</style>
 
 <div class="page" id="porte">
   <h1>SatMe — poste de commande</h1>
@@ -200,7 +200,7 @@ object PageCommande {
   </div>
 </div>
 
-<script>
+<script>${MessagesJs.SCRIPT}
 const base = location.pathname.replace(/\/$/, '');
 let cle = localStorage.getItem('satme-cle') || '';
 const g = id => document.getElementById(id);
@@ -499,7 +499,7 @@ g('liste').addEventListener('click', async ev => {
     // Deleting here does not reach Wavelog: its API cannot delete.
     const deja = q.e === 'envoye'
       ? '\n\nIl est déjà dans Wavelog : supprimez-le aussi là-bas.' : '';
-    if (!confirm('Supprimer ' + q.c + ' (' + q.h + ' UTC, ' + q.s + ') ?' + deja)) return;
+    if (!(await msgDemande('Supprimer ' + q.c + ' (' + q.h + ' UTC, ' + q.s + ') ?' + deja))) return;
     await appel('/supprime', { t: q.t });
     if (edite === q.t) finEdition();
   }

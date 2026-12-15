@@ -216,8 +216,11 @@ class ActivitesPc(
             .put("notes", c.notes).put("trouve", JSONArray(trouve))))
     }
 
-    /** SSTV and SSDV activities have an auto-pilot (receive only): the SSTV decoder, or the SSDV one of the satellite. */
-    private fun avecAutopilote(a: Activite) = a.type == ActivitesAVenir.Type.SSTV || a.type == ActivitesAVenir.Type.SSDV
+    /**
+     * SSTV, SSDV and ARISS-contact activities have an auto-pilot (receive only): the SSTV decoder, the SSDV one of the
+     * satellite, or — for a school contact — the rig, the mast and the recording of the FM voice, no decoder.
+     */
+    private fun avecAutopilote(a: Activite) = a.type == ActivitesAVenir.Type.SSTV || a.type == ActivitesAVenir.Type.SSDV || a.type == ActivitesAVenir.Type.CONTACT
 
     /** The satellite to use for [a]: the one chosen ([catnum] > 0), else the one found. */
     private fun satDe(a: Activite, catnum: Int) = if (catnum > 0) catnum else a.catnum
@@ -233,11 +236,11 @@ class ActivitesPc(
     private fun apercu(id: String, catnum: Int, el: Double): ReponseWeb {
         val ap = autopilote ?: return refus("auto-pilote absent")
         val a0 = liste().firstOrNull { it.id == id } ?: return refus("activité introuvable")
-        if (!avecAutopilote(a0)) return refus("seules les activités SSTV et SSDV ont un auto-pilote")
+        if (!avecAutopilote(a0)) return refus("seules les activités SSTV, SSDV et les contacts ARISS ont un auto-pilote")
         val n = satDe(a0, catnum)
         val a = a0.copy(catnum = n)
         val cat = catalogue()
-        val o = JSONObject().put("ok", true).put("id", a.id).put("titre", a.titre).put("satNom", a.satNom).put("catnum", n)
+        val o = JSONObject().put("ok", true).put("id", a.id).put("type", a.type.name).put("titre", a.titre).put("satNom", a.satNom).put("catnum", n)
             .put("satCatalogue", cat.firstOrNull { it.second == n }?.first ?: JSONObject.NULL)
             .put("trouve", a0.catnum > 0 && catnum <= 0)
             .put("candidats", JSONArray(NomsSatellites.candidats(a.satNom, a.titre, cat).map { JSONObject().put("nom", it.first).put("catnum", it.second) }))
@@ -259,7 +262,7 @@ class ActivitesPc(
     private fun activeAutopilote(id: String, catnum: Int, el: Double): ReponseWeb {
         val ap = autopilote ?: return refus("auto-pilote absent")
         val a0 = liste().firstOrNull { it.id == id } ?: return refus("activité introuvable")
-        if (!avecAutopilote(a0)) return refus("seules les activités SSTV et SSDV ont un auto-pilote")
+        if (!avecAutopilote(a0)) return refus("seules les activités SSTV, SSDV et les contacts ARISS ont un auto-pilote")
         val n = satDe(a0, catnum)
         if (n <= 0 || catalogue().none { it.second == n }) return refus("choisir le satellite")
         val r = ap.activeActivite(a0.copy(catnum = n), n, el).getOrElse { return refus(it.message ?: "refusé") }

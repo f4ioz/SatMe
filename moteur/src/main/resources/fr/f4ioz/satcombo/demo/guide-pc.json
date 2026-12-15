@@ -264,14 +264,14 @@
      }
     },
     {
-     "cible": "h-guide",
+     "cible": "h-aide",
      "titre": {
       "fr": "Retrouver l'aide",
       "en": "Finding help again"
      },
      "texte": {
-      "fr": "**? Guide** lance la visite de l'onglet affiché. **?** donne les raccourcis et toutes les visites ; **F1** ouvre le manuel.",
-      "en": "**? Guide** starts the tour of the tab shown. **?** gives the shortcuts and every tour; **F1** opens the manual."
+      "fr": "**?** ouvre le menu d'aide : la visite guidée de l'onglet affiché (**Guide**), toutes les visites et les raccourcis clavier ; **F1** ouvre le manuel.",
+      "en": "**?** opens the help menu: the guided tour of the tab shown (**Guide**), every tour and the keyboard shortcuts; **F1** opens the manual."
      },
      "astuce": {
       "fr": "Réglages › Aide et affichage : l'**Assistant**, qui montre la prochaine chose à faire, et l'**Interface allégée**, qui cache les textes d'explication.",
@@ -700,6 +700,70 @@
      "texte": {
       "fr": "Chaque fenêtre : début, fin, élévations des deux côtés ; un clic l'anime sur la carte.",
       "en": "Each window: start, end, elevations on both sides; a click animates it on the map."
+     }
+    }
+   ]
+  },
+  {
+   "id": "planning",
+   "groupe": "ciel",
+   "couleur": "#6F8CFF",
+   "onglet": "planning",
+   "titre": {
+    "fr": "Planning",
+    "en": "Planning"
+   },
+   "resume": {
+    "fr": "Tous les passages possibles dans une fenêtre de dates (30 jours au plus), en texte ou en fiche PDF à emporter et à partager.",
+    "en": "Every possible pass in a date window (30 days at most), as text or a PDF sheet to take along and share."
+   },
+   "etapes": [
+    {
+     "cible": "pl-de",
+     "titre": {
+      "fr": "La fenêtre et l'élévation",
+      "en": "The window and the elevation"
+     },
+     "texte": {
+      "fr": "Début et fin en heure du poste (l'UTC s'affiche à côté), élévation minimale des passages gardés.",
+      "en": "Start and end in the computer's time (UTC shown beside), minimum elevation of the passes kept."
+     },
+     "faire": {
+      "fr": "Choisis tes dates, puis Afficher les passages.",
+      "en": "Pick your dates, then Show the passes."
+     }
+    },
+    {
+     "cible": "pl-sats",
+     "titre": {
+      "fr": "Les satellites",
+      "en": "The satellites"
+     },
+     "texte": {
+      "fr": "Tes favoris sont cochés au départ ; coche ou décoche, ou filtre par nom.",
+      "en": "Your favourites start ticked; tick or untick, or filter by name."
+     }
+    },
+    {
+     "cible": "pl-pdf",
+     "titre": {
+      "fr": "La fiche PDF et le partage",
+      "en": "The PDF sheet and sharing"
+     },
+     "texte": {
+      "fr": "Une fiche A4 à emporter : polar plot, Doppler et fréquences de chaque passage, âge des TLE (avertissement s'ils sont vieux). Les boutons WhatsApp et X ouvrent la page de partage préremplie : rien n'est envoyé. Jusqu'à 30 jours, mais rafraîchis les TLE avant la sortie.",
+      "en": "An A4 sheet to take along: polar plot, Doppler and frequencies for each pass, TLE age (warning when old). The WhatsApp and X buttons open the prefilled share page: nothing is sent. Up to 30 days, but refresh the TLEs before going out."
+     }
+    },
+    {
+     "cible": "pl-liste",
+     "titre": {
+      "fr": "Les passages et le texte",
+      "en": "The passes and the text"
+     },
+     "texte": {
+      "fr": "Début, maximum et fin en local et en UTC, durée, azimuts, fréquences, chevauchements. Copier, enregistrer ou imprimer le texte.",
+      "en": "Start, peak and end in local time and UTC, duration, azimuths, frequencies, overlaps. Copy, save or print the text."
      }
     }
    ]
@@ -1221,8 +1285,8 @@
     "en": "APRS"
    },
    "resume": {
-    "fr": "Les trames APRS entendues, la carte, l'iGate et les trophées.",
-    "en": "APRS frames heard, the map, the iGate and the trophies."
+    "fr": "Les trames APRS entendues, la carte, l'émission par l'ISS, l'iGate et les trophées.",
+    "en": "APRS frames heard, the map, transmit through the ISS, the iGate and the trophies."
    },
    "etapes": [
     {
@@ -1232,27 +1296,38 @@
       "en": "The map"
      },
      "texte": {
-      "fr": "Les stations entendues, leurs trajets ; par satellite ou en direct.",
-      "en": "The stations heard, their paths; through a satellite or direct."
+      "fr": "Les stations entendues, leurs trajets ; par satellite ou en direct. La page tient sur un écran : à droite, des onglets.",
+      "en": "The stations heard, their paths; through a satellite or direct. The page fits one screen: tabs on the right."
+     },
+     "astuce": {
+      "fr": "Les onglets : **Stations**, **✉ Émettre**, **Trames**, **Radio KISS**, **Partage** (iGate), **Trophées**, **Messages**. Chacun défile dans son cadre.",
+      "en": "The tabs: **Stations**, **✉ Émettre**, **Frames**, **KISS radio**, **Sharing** (iGate), **Trophies**, **Messages**. Each scrolls inside its frame."
+     }
+    },
+    {
+     "cible": "aq-b-emet",
+     "titre": {
+      "fr": "Émettre en APRS",
+      "en": "Transmit on APRS"
+     },
+     "texte": {
+      "fr": "Un seul endroit pour composer : le **check-in du jeudi** (#APRSThursday), un **message**, la **position** ou un **statut**, avec la trame telle qu'elle partira et le suivi de chaque envoi (accusé reçu ou non).",
+      "en": "One place to compose: the **Thursday check-in** (#APRSThursday), a **message**, the **position** or a **status**, with the frame as it will go and each send followed (ack heard or not)."
+     },
+     "attention": {
+      "fr": "**Une trame par clic** : aucune balise, aucune position sauf choix pour cette trame. L'**APRS automatique** (case « Émission automatique », ISS à plus de 10° seulement) est décoché à chaque démarrage ; **STOP** ou **Échap** le décoche.",
+      "en": "**One frame per click**: no beacon, no position unless chosen for that frame. The **automatic APRS** (« Émission automatique » box, ISS above 10° only) is unticked at every start; **STOP** or **Esc** unticks it."
      }
     },
     {
      "cible": "aq-liste",
      "titre": {
-      "fr": "Les trames",
-      "en": "The frames"
+      "fr": "Les stations",
+      "en": "The stations"
      },
      "texte": {
-      "fr": "Chaque trame décodée, filtrable par satellite, par période, par genre.",
-      "en": "Each decoded frame, filterable by satellite, period, kind."
-     },
-     "astuce": {
-      "fr": "Plus bas, le poste **KISS**, l'**iGate** et les **trophées** (records de distance).",
-      "en": "Further down, the **KISS** radio, the **iGate** and the **trophies** (distance records)."
-     },
-     "attention": {
-      "fr": "Un message APRS ne part que sur ton clic **Envoyer** ; rien n'est émis tout seul.",
-      "en": "An APRS message only leaves on your **Send** click; nothing is sent by itself."
+      "fr": "Chaque station entendue, filtrable. La balise de l'ISS (RS0ISS) annonce un point fixe fictif : SatMe affiche sa **vraie position** calculée d'après l'orbite.",
+      "en": "Each station heard, filterable. The ISS beacon (RS0ISS) announces a fixed dummy point: SatMe shows its **real position** worked out from the orbit."
      }
     }
    ]
@@ -1267,8 +1342,8 @@
     "en": "FT8 / FT4"
    },
    "resume": {
-    "fr": "Le décodage FT8 et FT4, les messages, le radar, l'émission.",
-    "en": "FT8 and FT4 decoding, messages, the radar, transmit."
+    "fr": "Le décodage FT4 et FT8 (FT4 par défaut), les messages, le radar ou la carte, l'émission gardée.",
+    "en": "FT4 and FT8 decoding (FT4 by default), messages, the radar or the map, guarded transmit."
    },
    "etapes": [
     {
@@ -1278,8 +1353,8 @@
       "en": "On"
      },
      "texte": {
-      "fr": "Le décodeur FT8 ou FT4 sur le son choisi.",
-      "en": "The FT8 or FT4 decoder on the chosen sound."
+      "fr": "Le décodeur FT4 ou FT8 sur le son choisi. **FT4** est le mode par défaut ; le dernier choix est gardé.",
+      "en": "The FT4 or FT8 decoder on the chosen sound. **FT4** is the default mode; the last choice is kept."
      }
     },
     {
@@ -1289,8 +1364,8 @@
       "en": "The waterfall"
      },
      "texte": {
-      "fr": "Les signaux des derniers cycles ; un clic choisit la fréquence.",
-      "en": "The last cycles' signals; a click chooses the frequency."
+      "fr": "Les signaux des derniers cycles, avec les indicatifs à leur fréquence ; un clic choisit la fréquence.",
+      "en": "The last cycles' signals, with the callsigns at their frequency; a click chooses the frequency."
      }
     },
     {
@@ -1305,18 +1380,314 @@
      }
     },
     {
-     "cible": "f8tx",
+     "cible": "8-vue-carte",
      "titre": {
-      "fr": "Émission FT8",
-      "en": "FT8 transmit"
+      "fr": "Radar ou carte",
+      "en": "Radar or map"
      },
      "texte": {
-      "fr": "Par le PTT de l'IC-9700, avec ses garde-fous.",
-      "en": "Through the IC-9700's PTT, with its safeguards."
+      "fr": "Le sélecteur remplace le radar par une **carte** (le fond de l'onglet APRS) où chaque station est placée à son locator. Le choix est gardé.",
+      "en": "The switch replaces the radar with a **map** (the APRS tab's background) where each station sits at its locator. The choice is kept."
+     }
+    },
+    {
+     "cible": "f8tx",
+     "titre": {
+      "fr": "Émission FT4/FT8",
+      "en": "FT4/FT8 transmit"
+     },
+     "texte": {
+      "fr": "Par le PTT de l'IC-9700, avec ses garde-fous. Pendant l'envoi, la ligne « 🔊 vers le poste » dit la carte son et le **niveau** envoyé : sans niveau, pas de modulation.",
+      "en": "Through the IC-9700's PTT, with its safeguards. During a send, the « 🔊 vers le poste » line says the sound card and the **level** sent: no level, no modulation."
      },
      "attention": {
-      "fr": "Un geste par message : pas de CQ automatique. La minuterie, le plafond de puissance, LEILA et le plan de bande restent ; **Échap** arrête.",
-      "en": "One gesture per message: no automatic CQ. The timer, the power cap, LEILA and the band plan stay; **Esc** stops."
+      "fr": "Un clic, un message. Cocher **Émission automatique** (onglet Automatique, depuis cette page seulement) pour travailler sans clic : réponse au premier, enchaînement du QSO, CQ répété, guet. Elle se décoche au démarrage, sur **STOP** ou **Échap** et à la limite de messages. La minuterie, le plafond de puissance, LEILA et le plan de bande restent.",
+      "en": "One click, one message. Tick **Émission automatique** (Automatique tab, from this page only) to work without clicking: answer the first caller, chain the QSO, repeat the CQ, watch a station. It unticks itself at start-up, on **STOP** or **Esc** and at the message limit. The timer, the power cap, LEILA and the band plan stay."
+     },
+     "astuce": {
+      "fr": "Un QSO terminé est **noté au carnet tout seul**, avec son mode FT4/FT8 et le satellite suivi (case *Noter les QSO au carnet tout seuls*, cochée d'origine).",
+      "en": "A finished QSO is **noted into the log on its own**, with its FT4/FT8 mode and the satellite followed (the *Noter les QSO au carnet tout seuls* box, ticked by default)."
+     },
+     "reussi": {
+      "fr": "Le contact apparaît au Carnet avec « FT4 » et tes reports ; le message sous la case le confirme.",
+      "en": "The contact appears in the Log with « FT4 » and your reports; the message under the box confirms it."
+     }
+    }
+   ]
+  },
+  {
+   "id": "cw",
+   "groupe": "modes",
+   "couleur": "#FFB454",
+   "onglet": "cw",
+   "titre": {
+    "fr": "CW",
+    "en": "CW"
+   },
+   "resume": {
+    "fr": "Lire la CW, émettre en CW (12 mémoires à champs, assistant, tableau de bord), lire la clé du poste.",
+    "en": "Read CW, transmit CW (12 memories with fields, helper, dashboard), read the rig's key."
+   },
+   "etapes": [
+    {
+     "cible": "cw2-marche",
+     "titre": {
+      "fr": "Écouter",
+      "en": "Listen"
+     },
+     "texte": {
+      "fr": "Le décodeur lit le son choisi. Le réglage **IA** choisit le lecteur : carte graphique, processeur, décodeur classique ou rien ; ce qui tourne vraiment est écrit à côté.",
+      "en": "The decoder reads the chosen sound. The **AI** setting picks the reader: graphics card, processor, classic decoder or nothing; what really runs is written next to it."
+     }
+    },
+    {
+     "cible": "cw2-liste",
+     "titre": {
+      "fr": "Les notes entendues",
+      "en": "The notes heard"
+     },
+     "texte": {
+      "fr": "Chaque note avec sa vitesse et son texte ; les mots sûrs sont nets, les douteux pâles. Un clic suit la note, **verrouiller** la garde.",
+      "en": "Each note with its speed and text; sure words are crisp, doubtful ones pale. A click follows the note, **lock** keeps it."
+     }
+    },
+    {
+     "cible": "cw2-qso",
+     "titre": {
+      "fr": "Le QSO",
+      "en": "The QSO"
+     },
+     "texte": {
+      "fr": "Un indicatif validé se met d'un clic dans le QSO ; **Noter au carnet** l'enregistre.",
+      "en": "A validated callsign goes into the QSO with a click; **Log the QSO** saves it."
+     }
+    },
+    {
+     "cible": "cw2-aide",
+     "titre": {
+      "fr": "Créer une mémoire",
+      "en": "Create a memory"
+     },
+     "texte": {
+      "fr": "Le repli **✎ Créer ou modifier une mémoire** : 17 modèles (CQ, CQ satellite, POTA, concours, 73…), les champs **{MOI} {LUI} {LOC} {RST} {NOM} {QTH} {NR}** en boutons (le numéro d'ordre avance tout seul) et un **aperçu** avec la durée avant d'envoyer. Rien ne part de l'assistant.",
+      "en": "The **✎ Créer ou modifier une mémoire** fold: 17 models (CQ, satellite CQ, POTA, contest, 73…), the fields **{MOI} {LUI} {LOC} {RST} {NOM} {QTH} {NR}** as buttons (the serial number moves on by itself) and a **preview** with its duration before sending. Nothing is sent from the helper."
+     }
+    },
+    {
+     "cible": "cw2-cle",
+     "titre": {
+      "fr": "La clé du poste",
+      "en": "The rig's key"
+     },
+     "texte": {
+      "fr": "La CW que tu manipules sur le poste (IC-9700, TS-2000…), lue **en lecture seule** : par l'**audio du poste** (note de contrôle) ou par une **ligne série** (la clé câblée sur CTS/DSR/DCD/RI d'un adaptateur USB-série). Le texte s'affiche sous « Ma station ».",
+      "en": "The CW you key on the rig (IC-9700, TS-2000…), read **read-only**: from the **rig's audio** (side tone) or a **serial line** (the key wired to CTS/DSR/DCD/RI of a USB-serial adapter). The text shows under « Ma station »."
+     }
+    },
+    {
+     "cible": "cw2-tx",
+     "titre": {
+      "fr": "Émettre en CW",
+      "en": "Transmit CW"
+     },
+     "texte": {
+      "fr": "Il suffit d'avoir un indicatif dans les réglages : un clic ou une touche F1 à F8 (Maj+F1 à F4 pour les mémoires 9 à 12) envoie **un** message. La simulation est cochée par défaut : aucun octet ne va au poste. Chaque envoi est **relu** par le décodeur (« ✓ relu identique »).",
+      "en": "All it takes is a callsign in the settings: a click or an F1 to F8 key (Shift+F1 to F4 for memories 9 to 12) sends **one** message. Simulation is ticked by default: no byte goes to the rig. Each send is **read back** by the decoder (« ✓ relu identique »)."
+     },
+     "attention": {
+      "fr": "Pas de CQ répété ni de réponse automatique. **STOP** ou **Échap** coupe tout de suite ; un message est borné par sa durée maximale .",
+      "en": "No repeated CQ, no automatic answer. **STOP** or **Esc** cuts at once; a message is bounded by its longest duration."
+     }
+    }
+   ]
+  },
+  {
+   "id": "eme",
+   "groupe": "modes",
+   "couleur": "#B98CFF",
+   "onglet": "eme",
+   "titre": {
+    "fr": "EME · Lune",
+    "en": "EME · Moon"
+   },
+   "resume": {
+    "fr": "Le suivi de la Lune, le sked, le JT65 entendu et émis, l'écho de la Lune et le Doppler suivi sur le poste (module à activer).",
+    "en": "Moon tracking, the schedule, JT65 heard and sent, the Moon's echo and the Doppler followed on the rig (module to switch on)."
+   },
+   "etapes": [
+    {
+     "cible": "eme-tuiles",
+     "titre": {
+      "fr": "La Lune maintenant",
+      "en": "The Moon now"
+     },
+     "texte": {
+      "fr": "Où elle est, sa **distance**, la **dégradation** (la perte de l'écho contre le périgée), le **Doppler** de l'écho à ta bande, la phase, la déclinaison et la **distance au Soleil** (sous 10° : son bruit couvre l'écho).",
+      "en": "Where it is, its **distance**, the **degradation** (the echo's loss against the perigee), the echo's **Doppler** on your band, the phase, the declination and the **distance to the Sun** (under 10°: its noise swamps the echo)."
+     },
+     "astuce": {
+      "fr": "Le **module EME / Lune** est coupé d'origine : *Réglages › Modules*.",
+      "en": "The **EME / Lune module** is off by default: *Settings › Modules*."
+     }
+    },
+    {
+     "cible": "eme-el",
+     "titre": {
+      "fr": "Les graphiques",
+      "en": "The charts"
+     },
+     "texte": {
+      "fr": "Élévation et azimut sur 48 h (fenêtres en vert, Soleil en jaune), le ciel, distance et dégradation sur 30 jours, déclinaison, Doppler de l'écho. Un trait orange marque l'instant.",
+      "en": "Elevation and azimuth over 48 h (windows in green, the Sun in yellow), the sky, distance and degradation over 30 days, declination, the echo's Doppler. An orange line marks now."
+     }
+    },
+    {
+     "cible": "eme-rotor-b",
+     "titre": {
+      "fr": "Suivre la Lune",
+      "en": "Follow the Moon"
+     },
+     "texte": {
+      "fr": "Ce bouton pointe le rotor sur la Lune et le tient dessus (un clic, comme dans *Réglages › Rotor*) ; il s'arrête avec **Arrêter le suivi**.",
+      "en": "This button points the rotor at the Moon and keeps it there (one click, as in *Settings › Rotor*); **Arrêter le suivi** stops it."
+     }
+    },
+    {
+     "cible": "eme-b-dx",
+     "titre": {
+      "fr": "DX · sked",
+      "en": "DX · sked"
+     },
+     "texte": {
+      "fr": "Un locator de correspondant : les **fenêtres communes** (la Lune au-dessus de l'horizon chez vous deux) et le décalage de polarisation.",
+      "en": "A correspondent's locator: the **mutual windows** (the Moon above both horizons) and the polarisation offset."
+     }
+    },
+    {
+     "cible": "eme-b-jt",
+     "titre": {
+      "fr": "JT65 entendu",
+      "en": "JT65 heard"
+     },
+     "texte": {
+      "fr": "Le JT65 de la carte son, décodé à chaque minute (coupé d'origine). ✓ déjà contacté, ★ nouveau pays, ◆ nouveau locator, ×n = lu en additionnant n minutes.",
+      "en": "JT65 from the sound card, decoded each minute (off by default). ✓ already worked, ★ new country, ◆ new locator, ×n = read by adding n minutes."
+     }
+    },
+    {
+     "cible": "eme-b-tx",
+     "titre": {
+      "fr": "Émettre en JT65",
+      "en": "Transmit JT65"
+     },
+     "texte": {
+      "fr": "CQ, réponse, + OOO, RO, RRR, 73, à la prochaine période choisie (1re ou 2e minute), une fois ou × n (toutes les 2 minutes, 10 au plus).",
+      "en": "CQ, reply, + OOO, RO, RRR, 73, in the next period chosen (1st or 2nd minute), once or × n (every 2 minutes, 10 at most)."
+     },
+     "attention": {
+      "fr": "**Simulé** d'origine, **un clic = un message**. **STOP** ou **Échap** coupe tout de suite ; un satellite suivi, une fréquence hors bande ou une horloge décalée de plus de 1,5 s **refusent** l'envoi.",
+      "en": "**Simulated** by default, **one click = one message**. **STOP** or **Esc** cuts at once; a satellite followed, a frequency outside the bands or a clock more than 1.5 s off **refuse** the send."
+     }
+    },
+    {
+     "cible": "eme-b-ed",
+     "titre": {
+      "fr": "Écho et Doppler",
+      "en": "Echo and Doppler"
+     },
+     "texte": {
+      "fr": "Le **test d'écho** (un ton de 2,3 s toutes les 6 s, l'écho mesuré : rapport, décalage, largeur, délai), le **bilan de liaison** et le **Doppler suivi sur le poste** (split, jamais pendant l'émission).",
+      "en": "The **echo test** (a 2.3 s tone every 6 s, the echo measured: signal-to-noise, offset, width, delay), the **link budget** and the **Doppler followed on the rig** (split, never while transmitting)."
+     },
+     "attention": {
+      "fr": "Le suivi du poste démarre par **un clic sur cette page** et s'éteint à chaque démarrage ; l'arrêt remet la fréquence nominale.",
+      "en": "Following the rig starts with **one click on this page** and is off at every start; stopping puts the nominal frequency back."
+     }
+    }
+   ]
+  },
+  {
+   "id": "hamdrm",
+   "groupe": "modes",
+   "couleur": "#7CD8FF",
+   "onglet": "hamdrm",
+   "titre": {
+    "fr": "HamDRM · images",
+    "en": "HamDRM · pictures"
+   },
+   "resume": {
+    "fr": "Les images numériques HamDRM (2,3 ou 2,5 kHz en BLU), en réception seule : état, constellation, spectre, galerie, QO-100.",
+    "en": "HamDRM digital pictures (2.3 or 2.5 kHz in SSB), receive only: state, constellation, spectrum, gallery, QO-100."
+   },
+   "etapes": [
+    {
+     "cible": "hd-on",
+     "titre": {
+      "fr": "Écouter",
+      "en": "Listen"
+     },
+     "texte": {
+      "fr": "L'interrupteur lance la réception sur le son de la carte ou du SDR (éteint d'origine). **Réception seule** : rien n'est jamais émis depuis cet onglet.",
+      "en": "The switch starts reception on the card's or the SDR's sound (off by default). **Receive only**: nothing is ever sent from this tab."
+     }
+    },
+    {
+     "cible": "hd-tuiles",
+     "titre": {
+      "fr": "L'état du signal",
+      "en": "The signal's state"
+     },
+     "texte": {
+      "fr": "Mode (A ou B), largeur, **QAM**, indicatif, **MER** et paquets au CRC bon. L'**écart DC** dit s'il faut retoucher la fréquence : il doit rester proche de 0.",
+      "en": "Mode (A or B), width, **QAM**, callsign, **MER** and packets with a good CRC. The **DC offset** says whether to retune: it should stay near 0."
+     }
+    },
+    {
+     "cible": "hd-const",
+     "titre": {
+      "fr": "La constellation",
+      "en": "The constellation"
+     },
+     "texte": {
+      "fr": "Un point par cellule reçue : plus les nuages sont petits et sur la grille, meilleure est la réception.",
+      "en": "One dot per received cell: the smaller the clouds and the closer to the grid, the better the reception."
+     }
+    },
+    {
+     "cible": "hd-spec",
+     "titre": {
+      "fr": "Le spectre et ses pilotes",
+      "en": "The spectrum and its pilots"
+     },
+     "texte": {
+      "fr": "Le spectre par porteuse, la plage occupée en clair et les trois **pilotes de fréquence** (▼) qui servent à caler le récepteur.",
+      "en": "The spectrum by carrier, the occupied range in clear and the three **frequency pilots** (▼) that lock the receiver."
+     }
+    },
+    {
+     "cible": "hd-gal",
+     "titre": {
+      "fr": "La galerie",
+      "en": "The gallery"
+     },
+     "texte": {
+      "fr": "Les images reçues, complètes ou partielles, gardées dans `~/.satme/hamdrm/` avec leur JSON. Un clic les affiche ; le fichier reçu se télécharge.",
+      "en": "The pictures received, whole or partial, kept in `~/.satme/hamdrm/` with their JSON. A click shows one; the received file can be downloaded."
+     },
+     "astuce": {
+      "fr": "Les images sont en JPEG 2000 : l'aperçu demande **OpenJPEG** (`opj_decompress`) sur ce PC ; sans lui le `.jp2` est gardé.",
+      "en": "Pictures are JPEG 2000: the preview needs **OpenJPEG** (`opj_decompress`) on this PC; without it the `.jp2` is kept."
+     }
+    },
+    {
+     "cible": "hd-qo",
+     "titre": {
+      "fr": "QO-100",
+      "en": "QO-100"
+     },
+     "texte": {
+      "fr": "La fréquence suggérée dans la bande étroite (segment numérique large) et un bouton qui accorde la descente. Le satellite est géostationnaire : presque pas de Doppler.",
+      "en": "The frequency suggested in the narrowband (wide digital segment) and a button that tunes the downlink. The satellite is geostationary: almost no Doppler."
      }
     }
    ]
@@ -1345,7 +1716,11 @@
       "fr": "Le décodeur FSK / GMSK sur le son choisi, à son débit.",
       "en": "The FSK / GMSK decoder on the chosen sound, at its rate."
      },
-     "pan": "tl-p-paq"
+     "pan": "tl-p-paq",
+     "astuce": {
+      "fr": "Le protocole **USP** de Sputnix (Luča-1 / RS-90 d'après SatNOGS) est lu avec les trames HDLC ; la ligne d'état affiche « USP trames / mots de synchro sans trame ».",
+      "en": "Sputnix's **USP** protocol (Luča-1 / RS-90 per SatNOGS) is read with the HDLC frames; the state line shows « USP frames / sync words without a frame »."
+     }
     },
     {
      "cible": "tp-trames",
@@ -1416,6 +1791,17 @@
       "fr": "Les confirmations reçues.",
       "en": "The confirmations received."
      }
+    },
+    {
+     "cible": "cwc-carte",
+     "titre": {
+      "fr": "Émettre en CW depuis le carnet",
+      "en": "Transmit CW from the log"
+     },
+     "texte": {
+      "fr": "L'indicatif et le report du contact deviennent **{LUI}** et **{RST}** : un clic sur une mémoire, puis **Noter ce contact en CW**. Les réglages restent dans l'onglet CW.",
+      "en": "The contact's callsign and report become **{LUI}** and **{RST}**: a click on a memory, then **Noter ce contact en CW**. The settings stay in the CW tab."
+     }
     }
    ]
   },
@@ -1484,6 +1870,48 @@
      "astuce": {
       "fr": "**+ − 0** zooment ; **E** modifie.",
       "en": "**+ − 0** zoom; **E** edits."
+     }
+    }
+   ]
+  },
+  {
+   "id": "poste",
+   "groupe": "poste",
+   "couleur": "#3FE0C8",
+   "onglet": "poste",
+   "titre": {
+    "fr": "Poste",
+    "en": "Rig"
+   },
+   "resume": {
+    "fr": "Les réglages de ton poste, lus et écrits en CAT : filtres, traitement du son, mémoires, puissance.",
+    "en": "Your rig's settings, read and written over CAT: filters, signal processing, memories, power."
+   },
+   "etapes": [
+    {
+     "cible": "fp-groupes",
+     "titre": {
+      "fr": "Les groupes",
+      "en": "The groups"
+     },
+     "texte": {
+      "fr": "Récepteur, filtres, traitement du son, CW, voix, mémoires, antenne, mesures, émission : un groupe à la fois, selon ce que ton poste sait faire.",
+      "en": "Receiver, filters, signal processing, CW, voice, memories, antenna, meters, transmit: one group at a time, according to what your rig can do."
+     }
+    },
+    {
+     "cible": "fp-grille",
+     "titre": {
+      "fr": "Les réglages",
+      "en": "The settings"
+     },
+     "texte": {
+      "fr": "Chaque tuile est un réglage : interrupteur, curseur ou choix. SatMe-PC l'écrit, le relit, et marque en orange ce que le poste refuse.",
+      "en": "Each tile is a setting: a switch, a slider or a choice. SatMe-PC writes it, reads it back, and marks in orange what the rig refuses."
+     },
+     "astuce": {
+      "fr": "Les tuiles **ÉMISSION** gardent la puissance sous la limite de la bande et ne déclenchent jamais l'émission.",
+      "en": "The **TRANSMIT** tiles keep the power under the band's limit and never key the transmitter."
      }
     }
    ]

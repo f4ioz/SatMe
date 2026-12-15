@@ -11,6 +11,8 @@ package fr.f4ioz.satcombo.pc
 import fr.f4ioz.satcombo.cw.DecodeurCw
 import fr.f4ioz.satcombo.domain.DecodeursMultiples
 import fr.f4ioz.satcombo.domain.DecodeursMultiples.Decodeur
+import fr.f4ioz.satcombo.domain.TraficQo100
+import fr.f4ioz.satcombo.domain.TypeEmissionQo100
 import fr.f4ioz.satcombo.plateforme.Stockage
 import fr.f4ioz.satcombo.sdr.CanauxSecondaires
 import fr.f4ioz.satcombo.sdr.Dsp
@@ -205,6 +207,105 @@ class CanauxPc(
         stockage.edit().putString(CLE_LISTE, DecodeursMultiples.json(liste).toString()).apply()
     }
 
+    // ------------------------------------------------------------ load, and « Décoder tout le transpondeur »
+
+    @Volatile private var nsCumul = 0L
+    @Volatile private var brutCumul = 0L
+    /** Share of one core the channels took on the receiver's thread, over the last ~5 s (null: not measured yet). */
+    @Volatile var charge: Double? = null
+        private set
+
+    /** From the receiver's thread: [ns] spent on the channels for [nBrut] raw samples. */
+    fun noteCharge(ns: Long, nBrut: Int) {
+        nsCumul += ns; brutCumul += nBrut
+        val dureeNs = brutCumul * 1e9 / Dsp.RTL_RATE
+        if (dureeNs >= 5e9) { charge = nsCumul / dureeNs; nsCumul = 0; brutCumul = 0 }
+    }
+
+    /** « Décoder tout le transpondeur »: SatMe places channels on what the waterfall shows. Off by default. */
+    var tout: Boolean
+        get() = stockage.getBoolean(CLE_TOUT, false)
+        set(v) {
+            stockage.edit().putBoolean(CLE_TOUT, v).apply()
+            if (v) { if (!actif) actif = true }
+            else synchronized(this) { if (autos.isNotEmpty()) { val l = liste.filter { it.id !in autos }; autos = emptySet(); garde(l) } }
+        }
+
+    /** The channels SatMe placed (the others were set by hand and stay). */
+    @Volatile var autos: Set<Int> = (stockage.getString(CLE_AUTOS, "") ?: "").split(',').mapNotNull { it.trim().toIntOrNull() }.toSet()
+        private set(v) { field = v; stockage.edit().putString(CLE_AUTOS, v.sorted().joinToString(",")).apply() }
+    private val vuDansPlan = HashMap<Int, Long>()
+    @Volatile private var dernierPlan = 0L
+    @Volatile var plafond = DecodeursMultiples.plafondAuto(Runtime.getRuntime().availableProcessors(), null, 0)
+        private set
+    @Volatile private var plafondBaisseMs = 0L
+
+    /** The cores this machine has (the tests set another). */
+    @Volatile var coeurs: () -> Int = { Runtime.getRuntime().availableProcessors() }
+
+    /**
+     * The waterfall's signals (where the receiver hears them) turned into
+     * channels, every [PLAN_MS] at most; a channel that left the plan stays
+     * [RETENU_MS] (a CW station between two overs). Nothing when the option is off.
+     */
+    fun ajusteAuto(vus: List<DecodeursMultiples.Vu>, phonieActive: Boolean) {
+        if (!tout) return
+        val t = horloge()
+        if (t - dernierPlan < PLAN_MS) return
+        dernierPlan = t
+        synchronized(this) {
+            val avant = autos
+            val p = DecodeursMultiples.plafondAuto(coeurs(), charge, avant.size)
+            // Lowered: held a while, or it would climb back at once.
+            if (p < plafond) { plafond = p; plafondBaisseMs = t }
+            else if (p > plafond && t - plafondBaisseMs > REMONTE_MS) plafond = p
+            val plan = DecodeursMultiples.planAuto(vus, plafond, phonieActive)
+            for (c in liste) if (c.id in avant && plan.any { it.first == c.decodeur && kotlin.math.abs(it.second - c.cadranHz) < 150 }) vuDansPlan[c.id] = t
+            val retenus = avant.filter { t - (vuDansPlan[it] ?: t) < RETENU_MS }.toSet()
+            var (l, ids) = DecodeursMultiples.appliqueAuto(liste, avant, plan, retenus)
+            // Over the ceiling (lowered by the load): the oldest automatic ones not in the plan go first.
+            while (ids.size > plafond) {
+                val k = ids.minByOrNull { vuDansPlan[it] ?: 0L } ?: break
+                l = l.filter { it.id != k }; ids = ids - k
+            }
+            ids.forEach { if (it !in vuDansPlan) vuDansPlan[it] = t }
+            vuDansPlan.keys.retainAll(ids)
+            if (ids != autos) autos = ids
+            if (l != liste) garde(l)
+        }
+    }
+
+    /**
+     * What the channels decoded lately, each at the centre of what it heard
+     * (sky Hz, the receiver's frame): FT8/FT4 lines at their tones, CW,
+     * PSK31 and RTTY text at their note, the voice channel's last over.
+     */
+    fun decodes(): List<TypeEmissionQo100.Decode> {
+        if (!actif) return emptyList()
+        val t = horloge()
+        val out = ArrayList<TypeEmissionQo100.Decode>()
+        for (c in liste) {
+            val p = synchronized(this) { postes[c.id] } ?: continue
+            when (c.decodeur) {
+                Decodeur.FT8, Decodeur.FT4 -> p.ft8?.entendus?.asSequence()?.takeWhile { t - it.tranche < 60_000L }?.forEach { e ->
+                    val g = if (c.decodeur == Decodeur.FT4) TypeEmissionQo100.Genre.FT4 else TypeEmissionQo100.Genre.FT8
+                    // The base tone plus half the 8 × 6.25 Hz (FT4: 4 × 20.8 Hz) span.
+                    out += TypeEmissionQo100.Decode(c.cadranHz + e.frequenceHz + (if (g == TypeEmissionQo100.Genre.FT4) 41 else 22), g, e.texte, e.tranche, e.appelant)
+                }
+                Decodeur.CW -> if (p.dernier.isNotBlank()) out += TypeEmissionQo100.Decode(c.cadranHz + TraficQo100.NOTE_CW_HZ, TypeEmissionQo100.Genre.CW, p.dernier, p.dernierMs)
+                Decodeur.PSK31 -> if (p.dernier.isNotBlank()) out += TypeEmissionQo100.Decode(c.cadranHz + (p.psk?.frequenceHz?.let { Math.round(it) } ?: DecodeursMultiples.AUDIO_PSK31_HZ),
+                    TypeEmissionQo100.Genre.PSK, p.dernier, p.dernierMs)
+                Decodeur.RTTY -> if (p.dernier.isNotBlank()) out += TypeEmissionQo100.Decode(c.cadranHz + (p.rtty?.frequenceHz?.let { Math.round(it) } ?: DecodeursMultiples.AUDIO_RTTY_HZ),
+                    TypeEmissionQo100.Genre.RTTY, p.dernier, p.dernierMs)
+                Decodeur.PHONIE -> phonie?.takeIf { it.actif }?.derniere()?.takeIf { it.freqHz == c.cadranHz }?.let { b ->
+                    out += TypeEmissionQo100.Decode(c.cadranHz + 1_500, TypeEmissionQo100.Genre.PHONIE, b.texte, b.t, null, b.langue, b.probaLangue)
+                }
+                else -> {}
+            }
+        }
+        return out
+    }
+
     // ------------------------------------------------------------ the page's side
 
     private fun garde(l: List<DecodeursMultiples.Canal>) {
@@ -225,7 +326,8 @@ class CanauxPc(
     fun action(chemin: String, q: Map<String, String>): JSONObject {
         val ok = JSONObject().put("ok", true)
         when (chemin.removePrefix("/api/canaux").trim('/')) {
-            "option" -> actif = q["on"] == "1"
+            "option" -> { if (q["on"] != "1") tout = false; actif = q["on"] == "1" }
+            "tout" -> tout = q["on"] == "1"
             "ajoute" -> {
                 val hz = q["hz"]?.toLongOrNull() ?: return erreur("fréquence manquante")
                 val classe = q["classe"]?.takeIf { it.isNotBlank() }
@@ -252,7 +354,7 @@ class CanauxPc(
                 if (!actif) actif = true
                 garde(l)
             }
-            "vide" -> garde(emptyList())
+            "vide" -> { tout = false; garde(emptyList()) }
             else -> return erreur("geste inconnu")
         }
         return ok
@@ -268,7 +370,7 @@ class CanauxPc(
         for (c in l) {
             val e = etats[c.id]
             val p = synchronized(this) { postes[c.id] }
-            val o = JSONObject().put("id", c.id).put("hz", c.cadranHz).put("decodeur", c.decodeur.cle).put("nom", c.decodeur.nom)
+            val o = JSONObject().put("id", c.id).put("auto", c.id in autos).put("hz", c.cadranHz).put("decodeur", c.decodeur.cle).put("nom", c.decodeur.nom)
                 .put("mode", c.mode.name).put("ecoute", c.ecoute).put("couleur", c.decodeur.couleur)
                 .put("niveau", e?.let { Math.round(it.niveauDb * 10) / 10.0 } ?: JSONObject.NULL)
                 .put("crete", e?.let { Math.round(it.crete * 100) / 100.0 } ?: 0.0)
@@ -288,6 +390,8 @@ class CanauxPc(
             a.put(o)
         }
         return JSONObject().put("option", actif).put("max", DecodeursMultiples.MAX).put("canaux", a)
+            .put("tout", tout).put("plafond", plafond).put("coeurs", coeurs())
+            .put("charge", charge?.let { Math.round(it * 1000) / 10.0 } ?: JSONObject.NULL)
             .put("portee", CANAL_PORTEE_HZ)
             .put("prereglages", JSONArray(DecodeursMultiples.PREREGLAGES.map { (k, v) -> JSONObject().put("cle", k).put("nom", v) }))
             .put("decodeurs", JSONArray(Decodeur.entries.map { JSONObject().put("cle", it.cle).put("nom", it.nom).put("couleur", it.couleur).put("mode", it.mode.name) }))
@@ -296,6 +400,14 @@ class CanauxPc(
     companion object {
         const val CLE_ON = "pc_canaux"
         const val CLE_LISTE = "pc_canaux_liste"
+        const val CLE_TOUT = "pc_canaux_tout"
+        const val CLE_AUTOS = "pc_canaux_autos"
+        /** The automatic plan, made again at most this often. */
+        const val PLAN_MS = 15_000L
+        /** A channel out of the plan stays this long. */
+        const val RETENU_MS = 90_000L
+        /** A ceiling lowered by the load climbs back after this. */
+        const val REMONTE_MS = 300_000L
         /** How far from the PLL a channel is heard (Hz): the page shades what lies beyond. */
         val CANAL_PORTEE_HZ = fr.f4ioz.satcombo.sdr.CanalSecondaire.PORTEE_HZ.toLong()
     }

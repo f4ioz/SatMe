@@ -43,7 +43,10 @@ object BandesPoste {
         "IC9700" to ("IC-9700" to listOf(V, U, L)),
         "IC9100" to ("IC-9100" to listOf(HF_ICOM, V, U, L_OPTION)),
         "IC910" to ("IC-910H" to listOf(V, U, L_OPTION)),
+        // The 10 m band is a satellite band of the TS-2000 (28 MHz downlink for AO-7 mode A, with a 2 m uplink):
+        // the operator's rig does it in SAT mode. The rest of HF and 6 m is not.
         "TS2000" to ("TS-2000" to listOf(Bande("HF et 6 m", 30_000L, 60 * M, satellite = false),
+            Bande("10 m", 28 * M, 29_700_000L),
             Bande("2 m", 142 * M, 152 * M), Bande("70 cm", 420 * M, 450 * M), L_OPTION)),
         "FT817" to ("FT-817" to listOf(Bande("HF et 6 m", 100_000L, 56 * M, satellite = false),
             Bande("2 m", 76 * M, 154 * M), Bande("70 cm", 420 * M, 470 * M))),

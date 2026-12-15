@@ -8,6 +8,7 @@
  */
 package fr.f4ioz.satcombo.pc
 
+import fr.f4ioz.satcombo.station.Ft8Entendu
 import fr.f4ioz.satcombo.domain.Ft8HorsLigne
 import fr.f4ioz.satcombo.domain.JournalFt
 import fr.f4ioz.satcombo.domain.JournalPassage
@@ -45,9 +46,29 @@ class JournalFtPc(
     private fun jour(t: Long) = SimpleDateFormat("yyyyMMdd", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date(t))
 
     /** One slot's messages, as the decoder gives them, of the satellite [catnum] followed (0: none). */
-    fun recoit(l: List<Ft8Pc.Entendu>, catnum: Int) {
+    fun recoit(l: List<Ft8Entendu>, catnum: Int) {
         if (l.isEmpty()) return
         ajoute(l.map { JournalFt.Decode(it.tranche, it.mode, it.rapportDb, it.decalageS, it.frequenceHz, it.texte, it.appelant, it.appele, it.locator, it.ap, catnum) })
+    }
+
+    private val ecrivain by lazy { java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "satme-ft-tx-journal").apply { isDaemon = true } } }
+
+    /** A line of the transmissions' journal ([fr.f4ioz.satcombo.domain.JournalTx]) in its day's file, written in the background; never throws. */
+    fun ecritTx(tMs: Long, ligne: String) {
+        runCatching {
+            ecrivain.execute {
+                runCatching {
+                    synchronized(verrou) {
+                        jours.mkdirs()
+                        val f = File(jours, fr.f4ioz.satcombo.domain.JournalTx.nom(tMs))
+                        if (!f.exists()) f.appendText(fr.f4ioz.satcombo.domain.JournalTx.ENTETE + "\n")
+                        f.appendText(ligne + "\n")
+                        val limite = jour(horloge() - GARDE_JOURS * 86_400_000L)
+                        jours.listFiles { x -> x.name.endsWith(".tsv") && x.name.substringBefore('-').substringBefore('.') < limite }?.forEach { it.delete() }
+                    }
+                }
+            }
+        }
     }
 
     /** Written to their day's file (the older days' files purged). */
@@ -87,6 +108,48 @@ class JournalFtPc(
             }
         }
     }.getOrDefault(emptyList())
+
+    /**
+     * The locators the stations gave in any message of the pass's UTC day(s) (all the day's listening, every pass): callsign → its latest square,
+     * what the « Contacts et CQ » table falls back on for a station whose locator this pass never carried.
+     */
+    fun locatorsDuJour(e: JournalPassage.Entree): Map<String, String> = runCatching {
+        val de = e.debutMs; val a = e.finMs
+        val m = HashMap<String, Pair<Long, String>>()
+        generateSequence(de - de % 86_400_000L) { it + 86_400_000L }.takeWhile { it <= a }
+            .map { File(jours, jour(it) + ".tsv") }.filter { it.isFile }
+            .forEach { f ->
+                for (d in runCatching { JournalFt.litTout(f.readText()) }.getOrDefault(emptyList())) {
+                    val c = d.appelant?.trim()?.uppercase()?.takeIf { it.isNotEmpty() } ?: continue
+                    val loc = d.locator?.trim()?.uppercase()?.takeIf { it.length >= 4 } ?: continue
+                    if (m[c]?.first?.let { it < d.tMs } != false) m[c] = d.tMs to loc
+                }
+            }
+        m.mapValues { it.value.second }
+    }.getOrDefault(emptyMap())
+
+    /**
+     * The FT4/FT8 summary of a pass ([fr.f4ioz.satcombo.domain.BilanPassageFt]), read only: the stretch of transmissions of the
+     * transmissions' journal holding [t] (null: the latest of today and yesterday), the messages heard of its window from the days' files
+     * and [memoire] (the decoder's own, not yet written). [fenetre]: the pass's AOS..LOS when known, for the stations heard.
+     */
+    fun bilanPassage(moi: String, t: Long?, memoire: List<JournalFt.Decode> = emptyList(), fenetre: (fr.f4ioz.satcombo.domain.BilanPassageFt.Session) -> Pair<Long, Long>? = { null }): JSONObject {
+        val B = fr.f4ioz.satcombo.domain.BilanPassageFt
+        val ref = t ?: horloge()
+        val texte = synchronized(verrou) {
+            listOf(ref - 86_400_000L, ref).map { File(jours, fr.f4ioz.satcombo.domain.JournalTx.nom(it)) }.distinct().filter { it.isFile }
+                .joinToString("\n") { runCatching { it.readText() }.getOrDefault("") }
+        }
+        val sessions = B.sessions(B.litJournal(texte))
+        val s = (if (t != null) sessions.lastOrNull { t in it.debutMs - 15 * 60_000L..it.finMs + 15 * 60_000L } else sessions.lastOrNull())
+            ?: return JSONObject().put("ok", false).put("erreur", "aucune émission FT4/FT8 au journal pour ce passage")
+        val (de, a) = fenetre(s)?.let { (aos, los) -> minOf(aos, s.debutMs) - MARGE_MS to maxOf(los, s.finMs) + MARGE_MS } ?: ((s.debutMs - 10 * 60_000L) to (s.finMs + 10 * 60_000L))
+        val parJour = generateSequence(de - de % 86_400_000L) { it + 86_400_000L }.takeWhile { it <= a }
+            .map { File(jours, jour(it) + ".tsv") }.filter { it.isFile }
+            .flatMap { f -> runCatching { JournalFt.litTout(f.readText()) }.getOrDefault(emptyList()) }.toList()
+        val ds = JournalFt.fusionne(JournalFt.dans(parJour, de, a), JournalFt.dans(memoire, de, a))
+        return B.json(B.bilan(s, ds, moi, de, a))
+    }
 
     /** The pass's messages: those kept with it, and what was heard of its window since. */
     fun duPassage(e: JournalPassage.Entree): List<JournalFt.Decode> {

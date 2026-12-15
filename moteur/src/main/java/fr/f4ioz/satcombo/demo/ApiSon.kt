@@ -42,6 +42,11 @@ object ApiSon {
         val sonPerdu: fr.f4ioz.satcombo.audio.SonPerdu.Bilan? = null,
         /** Each recording's audio against the time it lasted (« son perdu »), where it is measured. */
         val bilans: Boolean = false,
+        /** « Carte son muette »: the warning in words ("" none), and whether the setting is on. */
+        val alerte: String = "",
+        val alerteReglage: Boolean = true,
+        /** A card that dropped and is being opened again, in words ("" none). */
+        val reprise: String = "",
     )
 
     /** The SSTV decoder: settings, what it hears, the work under way. */
@@ -80,6 +85,13 @@ object ApiSon {
         val peutGif: Boolean = true,
         /** The automatic tuning; null where there is none. */
         val calage: Calage? = null,
+        /** A damaged header mended when the mode is expected for the satellite: on; the last note; the table. */
+        val visCorrection: Boolean = true,
+        val visNote: String = "",
+        /** The callsign sent in FSK after the last picture ("" none), and that picture's file ("" not kept). */
+        val idFin: String = "",
+        val idFinImage: String = "",
+        val attendus: List<fr.f4ioz.satcombo.sstv.ModesAttendus.Ligne> = fr.f4ioz.satcombo.sstv.ModesAttendus.TABLE,
     )
 
     /** The automatic SSTV tuning: on, the offset measured, the correction applied, by what, and advice. */
@@ -114,10 +126,14 @@ object ApiSon {
         .put("erreur", d.erreur).put("conseil", d.conseil)
         .put("redecode", d.redecode).put("redecodeProgres", Math.round(d.redecodeProgres * 1000.0) / 1000.0).put("redecodeImages", d.redecodeImages)
         .put("gif", d.gif).put("peutRedecoder", d.peutRedecoder).put("peutGif", d.peutGif)
+        .put("idFin", d.idFin).put("idFinImage", d.idFinImage)
         .put("afc", d.calage?.let { calage(it) } ?: JSONObject.NULL)
         .put("modes", JSONArray(SstvMode.ALL.map { it.name }))
+        .put("visCorrection", d.visCorrection).put("visNote", d.visNote)
+        .put("attendus", JSONArray(d.attendus.map { JSONObject().put("sat", it.satellite).put("modes", JSONArray(it.modes)).put("periode", it.periode).put("aVerifier", it.aVerifier) }))
 
     fun json(e: Etat): JSONObject = JSONObject().put("present", true)
+        .put("alerteSon", JSONObject().put("texte", e.alerte).put("reglage", e.alerteReglage)).put("reprise", e.reprise)
         .put("cartes", JSONArray(e.cartes.map { JSONObject().put("nom", it.first).put("desc", it.second)
             .put("lib", e.libelles[it.first] ?: it.first).put("poste", it.first == e.carteDuPoste) }))
         .put("carteDuPoste", e.carteDuPoste)
@@ -140,6 +156,7 @@ object ApiSon {
             val o = JSONObject().put("nom", it.fileName).put("sat", it.satName).put("t", it.timeMs).put("mode", it.mode).put("complete", it.complete)
             if (it.trous.isNotEmpty()) o.put("trous", fr.f4ioz.satcombo.sstv.SstvMeta.trousTexte(it.trous))
             if (it.sonPerduMs > 0L) o.put("sonPerdu", it.sonPerduMs)
+            if (it.idFin.isNotBlank()) o.put("idFin", it.idFin)
             if (it.reunion.isNotEmpty()) o.put("reunion", JSONArray(it.reunion))
             if (avec != null) o.put("reunirAvec", avec)
             e.dossierImages?.let { d ->

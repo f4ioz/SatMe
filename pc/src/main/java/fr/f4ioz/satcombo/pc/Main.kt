@@ -8,6 +8,9 @@
  */
 package fr.f4ioz.satcombo.pc
 
+import fr.f4ioz.satcombo.station.Ft8EmissionCoeur
+import fr.f4ioz.satcombo.horloge.PassageHorloge
+import fr.f4ioz.satcombo.horloge.ContexteHorloge
 import fr.f4ioz.satcombo.i18n.I18n
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -117,6 +120,8 @@ fun main(args: Array<String>) {
     carnet.ecouteurs += { lien.qso(it) }
     lien.demarreSiActif()
     val son = SonStation(SonPc(), station, File(dossier, "enregistrements"), File(dossier, "sstv"))
+    // A USB sound card that drops out is opened again by itself (same device, no restart); the log says so.
+    son.son.lanceSurveillance()
     // The demonstration's sound card: the made-up series' SSTV pictures now and then, nothing opened.
     if (ModeDemo.actif) son.son.virtuelles += SonDemo().source()
     // The sound card used last time, started again: listening opens nothing on the rig.
@@ -177,6 +182,9 @@ fun main(args: Array<String>) {
     son.sstv.horsAntenne = { src -> if (src == SstvPc.SDR) horsAntenneSdr() else son.horsAntenne() }
     // A picture is named after the satellite its sound came from (QO-100 by the dongle on QO-100, not the LEO followed).
     son.sstv.satelliteDe = { src -> satelliteSstv(src, son, sdr, station) }
+    // SSTV's own source on QO-100: the receiver's sound while it is on QO-100 and the rig's satellite is not up.
+    son.sstv.stationQo100 = { SstvPc.StationQo100(sdr.etat.value.actif && station.qo100.etat.value.aLaCle,
+        station.etat.value.let { e -> e.suivi != null && (e.position?.elevationDeg ?: -1.0) >= 0.0 }) }
     // QO-100 with the dongle: the beacon followed, the calibration held on it when chosen.
     val qo100 = Qo100Pc(station, sdr)
     son.son.auditeurs += { pcm, n, rate -> qo100.ecouteCarte(pcm, n, rate) }
@@ -191,11 +199,13 @@ fun main(args: Array<String>) {
     val phonie = PhoniePc(station.stockage, InstallPhoniePc(dossier), File(dossier, "phonie"))
     phonie.connus = { carnet.contacts().mapNotNull { fr.f4ioz.satcombo.cw.AnalyseCw.base(it.callsign) }.toSet() }
     phonie.moi = { station.settings.callsign }
+    phonie.locator = { station.settings.manualLocator }
     phonie.contexte = { src -> contextePhonie(station, sdr, src) }
     son.son.auditeurs += { pcm, n, rate -> phonie.ecouteCarte(pcm, n, rate) }
     sdr.ecouteVoix = { pcm, n, sq -> phonie.ecouteSdr(pcm, n, fr.f4ioz.satcombo.sdr.Dsp.AUDIO_RATE, sq) }
     // SSTV hears the dongle directly (« auto »: while it plays), not only through the Son tab.
     sdr.ecouteSstv = { pcm, n -> son.sstv.ecouteSdr(pcm, n, fr.f4ioz.satcombo.sdr.Dsp.AUDIO_RATE) }
+    sdr.ecouteHamDrm = { pcm, n -> son.hamdrm.ecouteSdr(pcm, n, fr.f4ioz.satcombo.sdr.Dsp.AUDIO_RATE) }
     // The SSTV automatic tuning: the dongle's fine offset when it feeds the decoder, else the rig through the CAT loop.
     son.sstv.cibleAfc = { src -> cibleAfcSstv(src, son, sdr, station) }
     // « Décodeurs multiples » on QO-100: off unless chosen; a channel's voice written with its own dial.
@@ -247,6 +257,20 @@ fun main(args: Array<String>) {
         t?.let { fr.f4ioz.satcombo.telemesure.RecepteurGenesis.Profil.pour(it.mode, it.baud)!! to it.description }
     }
     telemesure.suiviGenesis = { station.etat.value.suivi?.let { it.name to it.catalogNumber } }
+    telemesure.contexteDirect = {
+        val e = station.etat.value
+        val s = e.suivi
+        val pos = e.position
+        val ps = e.passage
+        val sd = sdr.etat.value
+        val cat = station.stationCat.etat.value.descenteHz
+        val (rx, src) = if (sd.actif && sd.cielHz > 0) sd.cielHz to "sdr" else if (cat != null && cat > 0) cat to "poste" else 0L to ""
+        fr.f4ioz.satcombo.pc.DirectTlmPc.Contexte(s?.name.orEmpty(), s?.catalogNumber ?: 0, pos?.azimuthDeg, pos?.elevationDeg,
+            ps?.aosEpochMs ?: 0L, ps?.losEpochMs ?: 0L, rx, if (src == "sdr") sd.reposHz else (e.repos ?: 0L), src)
+    }
+    // The telemetry automatic tuning moves the RX fine tuning only (the SDR's offset, or the rig through the Doppler loop's RX writes), never a TX.
+    telemesure.cibleCalage = { src -> cibleCalageTlm(src, sdr, station) }
+    telemesure.demarreDirect()
     telemesure.suiviEnVue = { (station.etat.value.position?.elevationDeg ?: -90.0) > -1.0 }
     telemesure.sonFictif = { son.horsAntenne() != null }
     telemesure.enregistrement = { nom -> son.fichierEnregistrement(nom) }
@@ -414,11 +438,14 @@ fun main(args: Array<String>) {
     JsonPc.noeudMateriel = { noeudDistant.materiel }
     serveur.iq = iq
     serveur.textesDatv = textesDatv
+    serveur.journalFt = journal.ft
     serveur.icomReseau = icomReseau
     // Windows only: the rig's USB driver found missing, installed on the operator's click.
     serveur.piloteUsb = PiloteUsbPc(dossier).also { it.rafraichis() }
     serveur.fichiersDatv = fichiersDatv
     serveur.qrzDatv = QrzDatvPc(dossier, { station.settings.qrzUser.isNotBlank() && station.settings.qrzMdp.isNotBlank() },
+        { c -> kotlinx.coroutines.runBlocking { carnet.ficheQrz(c) } })
+    serveur.qrzFiche = QrzFichePc({ station.settings.qrzUser.isNotBlank() && station.settings.qrzMdp.isNotBlank() },
         { c -> kotlinx.coroutines.runBlocking { carnet.ficheQrz(c) } })
     serveur.large = large
     serveur.balises = balises
@@ -485,6 +512,8 @@ fun main(args: Array<String>) {
     journalWeb.rapport = RapportPc(journal, station, dossier,
         niveaux = { niveaux.series.getValue(NiveauxPc.CANAL).points(86_400_000L, System.currentTimeMillis()).map { it.t to it.moy } },
         kp = { serveur.espace?.etat()?.kp.orEmpty() }, ft8 = ft8Recents)
+    // The reception summary of each pass (signal, time heard, decodes, against the same satellite's earlier passes): a small bounded file.
+    journalWeb.bilans = journalWeb.rapport?.let { r -> BilanReceptionPc(File(dossier, "journal/bilans-reception.jsonl")) { e -> r.rapport(e, RapportPc.Forme.FICHIER) } }
     // Its SSTV pictures as the journal chose them for the pass (as received unless chosen).
     journalWeb.rapport?.montre = { e -> journalWeb.sstv.montrees(e).mapValues { it.value.fichier } }
     // What a GENESIS satellite sent during the pass: its frames read, its voice written down, its SSDV pictures.
@@ -492,6 +521,11 @@ fun main(args: Array<String>) {
     journalWeb.sstvPc = son.sstv
     // The GENESIS voice messages of a pass: heard (made into sound by libcodec2), written down by « Phonie → texte » when asked.
     journalWeb.voixWav = { nom -> telemesure.voixWav(nom) }
+    // The films' subtitles: what a pass's recordings say, written down offline by « Phonie → texte »'s engine (a copy of its own, at the lowest priority).
+    // The optional music engine never runs in the demo mode.
+    journalWeb.musiqueIa.autorise = dossierDemo == null
+    journalWeb.moteurSt = { sens -> phonie.moteurSousTitres(sens) }
+    journalWeb.reglagesSt = { traduire, epel -> phonie.reglagesSousTitres(traduire, epel) }
     fun transcritVoix(o: org.json.JSONObject, seul: Boolean): String? {
         val w = telemesure.voixWav(o.optString("nom"))?.let { fr.f4ioz.satcombo.sstv.SstvSon.litWav(it) }
         return if (w == null) "son du message introuvable (libcodec2 absente ?)"
@@ -551,42 +585,268 @@ fun main(args: Array<String>) {
     emissionPoste.signauxQo100 = { qo100.signaux.recents() }
     emissionPoste.demarre()
     serveur.emissionPoste = emissionPoste
+    // What goes with each rig (its sound cards, its Icom link): kept at each connection, brought back when it is chosen again.
+    val memoirePoste = MemoirePostePc(station, { son }, { emissionPoste }, { icomReseau })
+    son.surCarte = { memoirePoste.carteEntree(it) }
+    emissionPoste.surCarte = { memoirePoste.carteSortie(it) }
+    icomReseau.surReglage = { memoirePoste.icomChange() }
+    station.apresConnexionCat = { memoirePoste.apresConnexion() }
+    // Gentle retry (lot « carteoccupee »): the rig's card held by another program is opened again, receive only, once it is free.
+    memoirePoste.lanceReessai()
+    serveur.memoirePoste = memoirePoste
     // FT8 / FT4 on the air from the FT8 tab: through the PTT above, in the decoder's slots; a contact is started by
-    // the operator only, the attendance watchdog stops the rest. The demonstration simulates, its fake stations answer.
+    // the operator only, one click for one message (never chained). The demonstration simulates, its fake stations answer.
     val ft8Tx = Ft8EmissionPc(station.stockage, son.ft8, emissionPoste, { station.settings.callsign }, { station.etat.value.locator },
         liaison = { liaisonFt8(station) },
-        noteur = { f, mode, note ->
+        noteur = { f, mode, note, origine ->
             val l = liaisonFt8(station)
             carnet.ajouteNumerique(f.indicatif, f.carre, f.rapportEnvoye, f.rapportRecu, note, mode, l.satellite != null,
-                station.stationCat.etat.value.descenteHz)
+                station.stationCat.etat.value.descenteHz, origine).also { err ->
+                // As a contact typed in phone: the name, the town, and the locator when none was heard, asked of QRZ in the background (if it is set up).
+                if (err == null) carnet.completeParQrz(f.indicatif)
+            }
         },
         // « Mode données (USB-D) »: the IC-9700's data flags switched by the station between two Doppler rounds.
-        modeDonnees = object : Ft8EmissionPc.ModeDonnees {
+        modeDonnees = object : Ft8EmissionCoeur.ModeDonnees {
             override fun possible() = station.donneesPossibles()
             override fun pret() = station.donneesPretes()
             override fun modePoste() = station.modePoste()
+            override fun remis() = station.donneesRemises()
         })
-    station.donneesFt8 = { ft8Tx.veutDonnees }
+    ft8Tx.locatorCarnet = { carnet.locatorConnu(it) }
+    // « Régler le niveau » and the menu warning: the IC-9700's DATA MOD / USB MOD Level, ALC and Po read by CI-V (read only).
+    ft8Tx.mesuresPoste = object : Ft8EmissionCoeur.MesuresPoste {
+        override fun menus() = kotlinx.coroutines.runBlocking { kotlinx.coroutines.withTimeoutOrNull(3_000L) { station.menusModulationPoste() } }
+        override fun metres() = kotlinx.coroutines.runBlocking { kotlinx.coroutines.withTimeoutOrNull(1_500L) { station.metresEmissionPoste() } }
+        override fun surVoieTx(bloc: () -> Unit) { kotlinx.coroutines.runBlocking { station.surVoieTxPoste { bloc() } } }
+        override fun reseau() = station.catParReseau
+        override fun donneesTx() = kotlinx.coroutines.runBlocking { kotlinx.coroutines.withTimeoutOrNull(1_500L) { station.donneesTxPoste() } }
+        // The one menu write: USB MOD Level to 50 %, only after the operator's click in the « Régler le niveau » dialog.
+        override fun usbModEcrivable() = station.usbModEcrivablePoste()
+        override fun ecritUsbModLevel(valeur: Int) = kotlinx.coroutines.runBlocking { kotlinx.coroutines.withTimeoutOrNull(3_000L) { station.ecritUsbModLevelPoste(valeur) } } == true
+        // Read by the PTT's own loop while keyed: never blocking here.
+        override fun metresRecents() = emissionPoste.metresRecents()
+        override fun pttVu() = emissionPoste.pttVuOver
+    }
+    // « Pourquoi pas de modulation ? »: the output card and its ALSA volume (read only; changed on a click or by « Tester en émission »).
+    ft8Tx.coteCarte = ChaineSonPc({ emissionPoste }, { if (ModeDemo.actif) emptyList() else runCatching { CartesJava.noms() }.getOrDefault(emptyList()) },
+        { son.carteDuPoste() }, { station.catParReseau && !station.etat.value.catSimule }, { station.etat.value.catSimule || ModeDemo.actif })
+    // The TH-D72's APRS (its KISS TNC keys itself) under the same guard: a valid callsign, one frame per click.
+    kiss.armement = emissionPoste.armement
+    // « Puissance max »: the TH-D72's own TNC under the same limit, when the CAT drives that rig and reads its power.
+    kiss.gardePuissance = { if (station.etat.value.catModele == "THD72") station.refusPuissance() else null }
+    // CW from the CW tab: its own session log (not the APRS KISS's), one message per click, the rig's own keyer by CI-V 17 over USB or the simulation (default).
+    val cwTx = CwEmissionPc(station.stockage, ArmementSession({ station.settings.callsign }, manuel = false),
+        { simulation -> if (simulation) CwEmissionPc.CleSimulee() else CwEmissionPc.ClePoste(station) { emissionPoste.refus() ?: (if (emissionPoste.poste.etat.emet) "le poste émet déjà (PTT tenu)" else null) } },
+        { station.etat.value.locator }, { station.stationCat.etat.value.monteeHz?.let { station.posteTxCat(it) } ?: station.stationCat.etat.value.descenteHz },
+        poste = CwEmissionPc.PosteStation(station))
+    cwTx.demarre()
+    serveur.cwTx = cwTx
+    val manipCw = ManipCwPc(station.stockage)
+    serveur.manipCw = manipCw; son.manipCw = manipCw; manipCw.demarre()
+    // « Aligner la montée »: the echo of an own CW message (or of a Tune asked by a click) measured, a shift proposed, applied or taken back by a click.
+    var echoCwRef: EchoCwPc? = null
+    val sessionAlign = ArmementSession({ station.settings.callsign }, manuel = false)
+    val alignement = AlignementMonteePc(station.stockage,
+        txHz = { station.etat.value.txShiftHz }, poseTx = { station.reglageSat(txHz = it) },
+        satellite = { station.etat.value.suivi?.catalogNumber ?: 0 },
+        inverse = { station.etat.value.let { e -> fr.f4ioz.satcombo.domain.IndicateurBande.transpondeur(e.emetteurs.getOrNull(e.emetteur), e.emetteurs)?.invert } },
+        modeRx = { station.stationCat.etat.value.mode },
+        cibleCw = { cwTx.tonHz },
+        dernierMessageCw = { cwTx.dernierEnvoiReel() },
+        tune = { s -> ft8Tx.tune(s) }, tuneEnCours = { ft8Tx.tuneEnCours() }, tonTune = { ft8Tx.tonTuneHz() }, finTune = { ft8Tx.raison },
+        arreteTune = { ft8Tx.arrete(it, pauseAuto = false) },
+        journalise = { sessionAlign.journalise("ALIGNEMENT", it) },
+        echoCw = { echoCwRef?.dernierEchoRecu(station.etat.value.suivi?.catalogNumber ?: 0) })
+    serveur.alignement = alignement; son.alignement = alignement
+    kotlin.concurrent.thread(isDaemon = true, name = "satme-alignement") { while (true) { runCatching { alignement.tic() }; Thread.sleep(200) } }
+    // « Écho de soi »: my own CW searched in the downlink while a message goes out and just after it (listening only), counted pass by pass.
+    val echoCw = EchoCwPc({ alignement.audio(it) }, { cwTx.dernierEnvoi() }, { cwTx.tonHz },
+        passage = {
+            // « Direct (sans satellite) »: no satellite brings my own note back, the echo is not looked for.
+            station.etat.value.takeUnless { it.direct }?.suivi?.let { s ->
+                val p = station.passageEnCours(s.catalogNumber, System.currentTimeMillis())
+                EchoCwPc.Passage(s.name, s.catalogNumber, p?.first ?: 0L, p?.second ?: 0L)
+            }
+        }, txHz = { station.etat.value.txShiftHz },
+        satelliteAuDessus = {
+            station.etat.value.takeUnless { it.direct }?.suivi?.let { s -> (station.positionSatellite(s.catalogNumber, System.currentTimeMillis())?.elevationDeg ?: -1.0) >= 0.0 } ?: false
+        })
+    echoCwRef = echoCw
+    serveur.echoCw = echoCw
+    kotlin.concurrent.thread(isDaemon = true, name = "satme-echo-cw") {
+        var stationsMs = 0L
+        while (true) {
+            runCatching { echoCw.tic() }
+            // The stations the skimmer validated, noted in the pass every 5 s (read only) for the CW pass summary.
+            val t = System.currentTimeMillis()
+            if (t - stationsMs >= 5_000L && son.skimmer.actif) {
+                stationsMs = t
+                runCatching {
+                    val a = son.skimmer.json(null).optJSONArray("stations")
+                    if (a != null && a.length() > 0) {
+                        val p = station.etat.value.suivi?.let { s -> station.passageEnCours(s.catalogNumber, t).let { EchoCwPc.Passage(s.name, s.catalogNumber, it?.first ?: 0L, it?.second ?: 0L) } }
+                        for (i in 0 until a.length()) a.optJSONObject(i)?.takeIf { it.optString("statut") == "VALIDE" }?.let { o -> echoCw.entendu(o.optString("call"), o.optInt("snr"), o.optInt("wpm"), p) }
+                    }
+                }
+            }
+            Thread.sleep(400)
+        }
+    }
+    // EME: JT65 heard on this PC's sound (off until switched on) and sent through the same rig, disarmed, simulated, one click one message.
+    val jt65 = Jt65Pc(station.stockage)
+    son.jt65 = jt65
+    jt65.contacts = { carnet.contacts() }
+    jt65.moi = { station.settings.callsign }; jt65.carre = { station.etat.value.locator }
+    val jt65Tx = Jt65EmissionPc(station.stockage, ArmementSession({ station.settings.callsign }, manuel = false), emissionPoste, { station.settings.callsign }, { station.etat.value.locator },
+        { station.stationCat.etat.value.monteeHz?.let { station.posteTxCat(it) } ?: station.stationCat.etat.value.descenteHz },
+        satelliteSuivi = { liaisonFt8(station).satellite != null }, decalageHorloge = { jt65.decalageHorloge() })
+    jt65Tx.demarreBoucle()
+    serveur.jt65 = jt65; serveur.jt65Tx = jt65Tx
+    // The Moon's Doppler on the rig (split, written by the CAT loop, never while keyed) and the echo test's receiving side.
+    val dopplerEme = DopplerEmePc(station.stockage, { station.etat.value.observateur }, { station.emeCible = it }, { station.emeEtat }, { station.emeAppliquee })
+    dopplerEme.demarreBoucle()
+    val echoEme = EchoPc(station.stockage,
+        delaiAttendu = { station.etat.value.observateur?.let { o -> fr.f4ioz.satcombo.domain.EmeLune.delaiEcho(fr.f4ioz.satcombo.domain.EmeLune.point(o.latDeg, o.lonDeg, o.altMeters, System.currentTimeMillis(), 144.0).distKm) } ?: 2.55 },
+        decalageAttendu = { if (dopplerEme.actif) 0.0 else dopplerEme.dopplerMaintenant() })
+    son.echo = echoEme
+    jt65Tx.auDebutEcho = { echoEme.debutCycle(it) }
+    serveur.dopplerEme = dopplerEme; serveur.echoEme = echoEme
+    station.donneesFt8 = { ft8Tx.veutDonnees || jt65Tx.veutDonnees }
+    // The operator's own PTT (the rig keyed, neither FT8/FT4 nor the CW doing it): the page asks « tu parles ? » when the rig is held in data mode.
+    ft8Tx.pttManuel = { station.pttALaMain() && !ft8Tx.emet && cwTx.etat() != CwEmissionPc.Etat.EN_EMISSION }
     // FT8/FT4 listening: the CAT's Doppler by 4 Hz steps, not 20 (a 20 Hz sawtooth in the audio kills FT8, hurts FT4).
     station.dopplerFinFt8 = { son.ft8.enMarche }
+    // The steps the CAT still leaves (the loop's round) taken out of the decoder's copy of each slot.
+    son.ft8.ecartDoppler = { t -> station.stationCat.decalageAudioHz(t) }
     // No mode written while the rig is keyed, by FT8/FT4 or anyone else's PTT.
-    station.posteEmet = { emissionPoste.poste.etat.emet || ft8Tx.emet }
+    station.posteEmet = { emissionPoste.poste.etat.emet || ft8Tx.emet || cwTx.etat() == CwEmissionPc.Etat.EN_EMISSION }
     ft8Tx.demarreBoucle()
     serveur.ft8Tx = ft8Tx
+    // The pile-up: what the log knows, and the seconds a caller has left with the satellite followed.
+    // Terrestrial (no satellite link), « new country / new square » counts the terrestrial contacts of the rig's band only (Pileup.connuDe).
+    ft8Tx.connu = {
+        val c = carnet.contacts().map { fr.f4ioz.satcombo.domain.Pileup.Contact(it.callsign, it.theirLocator, it.satName, it.downlinkMhz, it.timeMs) }
+        val terrestre = liaisonFt8(station).satellite == null
+        val bande = station.stationCat.etat.value.descenteHz?.let { fr.f4ioz.satcombo.data.Adif.band(it / 1e6) }
+        fr.f4ioz.satcombo.domain.Pileup.connuDe(c, terrestre, bande, { fr.f4ioz.satcombo.domain.Dxcc.entite(it)?.nom }, System.currentTimeMillis())
+    }
+    // Terrestrial, « already worked » counts per band and UTC day (option C, 14/12): the rig's band, as the pile-up reads the log.
+    ft8Tx.bande = { station.stationCat.etat.value.descenteHz?.let { fr.f4ioz.satcombo.data.Adif.band(it / 1e6) } }
+    // « Already worked on this pass »: the pass of the satellite followed (AOS to LOS); none (QO-100, terrestrial): the coeur's 30-minute window.
+    // « Direct (sans satellite) »: « never the same station twice on a pass » becomes « not twice within the hour » (a window that began an hour ago).
+    ft8Tx.passage = { station.etat.value.let { e -> if (e.direct) System.currentTimeMillis().let { t -> fr.f4ioz.satcombo.station.ModeDirect.dejaDepuis(t) to (t + 1L) } else e.suivi?.let { sat -> e.passage?.takeIf { it.catalogNumber == sat.catalogNumber }?.let { it.aosEpochMs to it.losEpochMs } } ?: (null to null) } }
+    val prioritePile = fr.f4ioz.satcombo.domain.PrioriteFt()
+    ft8Tx.restantLos = { a ->
+        val sat = station.etat.value.suivi; val loc = a.locator
+        if (sat == null || loc == null) null else System.currentTimeMillis().let { now -> prioritePile.vue(sat, loc, now)?.restantS(now) }
+    }
     // « Trafic satellite » (module off until switched on): presets, SO-50's arming, CW and voice memories, APRS by
-    // satellite, through the same PTT; every over from an operator's click, the beacon armed for one pass only.
+    // satellite, through the same PTT; every over from an operator's click, no beacon; a position only when chosen for the frame.
     val traficLeo = TraficLeoPc(station.stockage, emissionPoste, File(dossier, "trafic"), { TraficLeoPc.situation(station) },
         { station.settings.callsign }, { station.etat.value.locator },
         sourceAprs = { fr.f4ioz.satcombo.aprs.EmissionKiss.source(station.settings) },
-        positionAprs = { station.etat.value.observateur?.let { o -> fr.f4ioz.satcombo.aprs.EmissionKiss.position(station.settings, o.latDeg, o.lonDeg) } },
+        positionAprs = { choix -> station.etat.value.observateur?.let { o -> fr.f4ioz.satcombo.aprs.EmissionKiss.positionChoisie(station.settings, choix, o.latDeg, o.lonDeg) } },
         aprsEmis = { t, quand -> son.aprs.ajouteEmis(t, quand) },
         rearme = { station.stationCat.oublieArmement() },
         tonArme = { station.stationCat.tonArme to station.stationCat.armements })
     station.ctcssVoulu = { traficLeo.ctcssVoulu() }
+    // « Direct (sans satellite) »: the APRS of the ground goes on the rig's own dial, read as the dial of the « Poste » tab reads it.
+    traficLeo.direct = { station.etat.value.direct }
+    traficLeo.posteDirect = { station.stationCat.etat.value.let { ce -> (ce.monteeHz ?: ce.descenteHz)?.let { station.posteTxCat(it) } } to station.modePoste() }
     emissionPoste.gardeTrafic = { traficLeo.garde() }
-    station.posteEmet = { emissionPoste.poste.etat.emet || ft8Tx.emet || traficLeo.emet }
+    station.posteEmet = { emissionPoste.poste.etat.emet || ft8Tx.emet || traficLeo.emet || cwTx.etat() == CwEmissionPc.Etat.EN_EMISSION }
     traficLeo.demarreBoucle()
     serveur.traficLeo = traficLeo
+    // Automatic APRS by the ISS (behind its lock): through the KISS radio when it is connected and armed, else the IC-9700's APRS transmitter.
+    val aprsAuto = aprsAutomatique(station, son, kiss, traficLeo)
+    serveur.aprsAuto = aprsAuto
+    // APRS OTA (aprsota.org): the bot's messages read from the APRS tab's inbox, each frame one click through the KISS radio or the satellite path.
+    val ota = AprsOtaPc(station.stockage, { station.settings.callsign }, { station.etat.value.locator },
+        { fr.f4ioz.satcombo.aprs.MessagesAprs.boite(son.aprs.paquets, station.settings.callsign) },
+        envoieMessage = { voie, texte, chemin, confirme ->
+            if (voie == "satellite") traficLeo.envoieAprs("message", fr.f4ioz.satcombo.domain.AprsOta.BOT, texte, null, true)
+            else kotlinx.coroutines.runBlocking { kiss.emet("message", fr.f4ioz.satcombo.domain.AprsOta.BOT, texte, true, chemin, confirme, null, geste = true) }
+        },
+        envoiePosition = { voie, choix, texte, chemin, confirme ->
+            if (voie == "satellite") traficLeo.envoieAprs("position", "", texte, choix, false)
+            else kotlinx.coroutines.runBlocking { kiss.emet("position", "", texte, false, chemin, confirme, choix, geste = true) }
+        },
+        note = { q, satellite ->
+            carnet.ajouteNumerique(q.indicatif, q.carre, "", "", q.commentaire, q.mode, satellite, null)
+        })
+    serveur.aprsOta = ota
+    kotlin.concurrent.thread(isDaemon = true, name = "satme-aprs-ota") { while (true) { runCatching { ota.maj() }; Thread.sleep(2_000) } }
+    // The Ulanzi TC001 clock (AWTRIX 3) as the station's display: off until ticked, display only, its own thread.
+    var horlogeEmetMs = 0L; var horlogeEmet = false
+    val horloge = HorlogeAwtrixPc(station.stockage, dossier, contexte = {
+        val e = station.etat.value; val now = System.currentTimeMillis()
+        val suivi = e.suivi
+        val favoris = e.favoris
+        val pass = e.passages.filter { it.losEpochMs > now }.let { l ->
+            (if (suivi != null) l.filter { it.catalogNumber == suivi.catalogNumber } else l.filter { it.catalogNumber in favoris }.ifEmpty { l }).minByOrNull { it.aosEpochMs }
+        }
+        val ce = station.stationCat.etat.value
+        val duJour = now - Math.floorMod(now, 86_400_000L)
+        val contacts = carnet.contacts().filter { it.timeMs >= duJour }
+        val entendus = son.ft8.entendus.filter { now - it.tranche < 30 * 60_000L }
+        // « On the air » read at most every two seconds (it builds the transmit states' JSON).
+        if (now - horlogeEmetMs >= 2_000L) {
+            horlogeEmetMs = now
+            horlogeEmet = ft8Tx.emet || runCatching { emissionPoste.json(null).optBoolean("emet") || jt65Tx.json().optBoolean("emet") || cwTx.json().optBoolean("emet") }.getOrDefault(false)
+        }
+        val r = station.stationRotor.etat.value
+        ContexteHorloge(
+            maintenantMs = now, demo = ModeDemo.actif,
+            passage = pass?.let { PassageHorloge(it.satName, it.aosEpochMs, it.losEpochMs) },
+            elevationDeg = if (pass != null && suivi != null && pass.catalogNumber == suivi.catalogNumber && now in pass.aosEpochMs..pass.losEpochMs) e.position?.elevationDeg else null,
+            rxHz = ce.descenteHz, txHz = ce.monteeHz, mode = ce.mode,
+            qsoJour = contacts.size, dernierQso = contacts.maxByOrNull { it.timeMs }?.callsign,
+            stationsFt = entendus.mapNotNull { it.appelant }.toSet().size, cqFt = entendus.count { it.texte.startsWith("CQ ") },
+            appelants = ft8Tx.appelantsPourBoitier(),
+            emission = horlogeEmet, autoActive = ft8Tx.autoMarche || aprsAuto.marche,
+            probleme = (e.catModele.isNotBlank() && !e.catConnecte) || (r.rotorEnabled && !r.rotorConnected),
+            stops = serveur.stopsVus.get(),
+            azimutDeg = if (pass != null && suivi != null && pass.catalogNumber == suivi.catalogNumber && now in pass.aosEpochMs..pass.losEpochMs) e.position?.azimuthDeg else null,
+            dopplerHz = e.position?.takeIf { it.elevationDeg > 0.0 }?.let { p -> ce.descenteHz?.let { dl -> Math.round(-p.rangeRateKmS / 299_792.458 * dl) } },
+            indicatif = station.settings.callsign, locator = e.locator,
+        )
+    }, moduleActif = { "horloge" !in fr.f4ioz.satcombo.demo.ModulesStation.coupes(station.stockage) })
+    serveur.horloge = horloge
+    horloge.demarreBoucle()
+    // The Yeelight light strip as a mood light: off until ticked, each effect its own box, display only, its own thread (nothing waits for it).
+    var ledEmetMs = 0L; var ledEmet = false; var ledConnusMs = 0L; var ledConnus: Set<String> = emptySet()
+    val bandeLed = BandeYeelightPc(station.stockage, contexte = {
+        val e = station.etat.value; val now = System.currentTimeMillis()
+        val suivi = e.suivi
+        val pass = if (suivi == null) null else e.passages.filter { it.catalogNumber == suivi.catalogNumber && it.losEpochMs > now }.minByOrNull { it.aosEpochMs }
+        val enPassage = pass != null && now in pass.aosEpochMs..pass.losEpochMs
+        if (now - ledEmetMs >= 500L) {
+            ledEmetMs = now
+            ledEmet = ft8Tx.emet || runCatching { emissionPoste.json(null).optBoolean("emet") || jt65Tx.json().optBoolean("emet") || cwTx.json().optBoolean("emet") || emission.etat.emet || emissionSstv.etat.emet }.getOrDefault(false)
+        }
+        if (now - ledConnusMs >= 5_000L) {
+            ledConnusMs = now
+            ledConnus = runCatching {
+                val k = HashSet<String>()
+                for (c in carnet.contacts()) {
+                    fr.f4ioz.satcombo.domain.Dxcc.entite(c.callsign)?.let { k += "P:" + it.nom }
+                    c.theirLocator.trim().uppercase().takeIf { it.length >= 4 }?.let { k += "C:" + it.take(4) }
+                }
+                k
+            }.getOrDefault(ledConnus)
+        }
+        fr.f4ioz.satcombo.led.ContexteLed(now, emission = ledEmet, aosMs = pass?.aosEpochMs, losMs = pass?.losEpochMs,
+            elevationDeg = if (enPassage) e.position?.elevationDeg else null, auSoleil = if (enPassage) e.position?.sunlit else null,
+            appelants = ft8Tx.appelantsPourBoitier().map { it.first }.toSet(), connus = ledConnus)
+    }, enDemo = { ModeDemo.actif })
+    serveur.bandeLed = bandeLed
+    bandeLed.demarreBoucle()
+    // The ISS beacon announces a dummy point: its real position, from the orbit, at the time each frame was heard.
+    son.aprs.positionIss = { t -> station.positionSatellite(25544, t)?.let { it.latDeg to it.lonDeg } }
+    Thread({ while (true) { runCatching { aprsAuto.tic() }; runCatching { son.aprs.corrigeIss() }; Thread.sleep(3_000) } }, "satme-aprs-auto").apply { isDaemon = true; start() }
+    ft8Tx.journalTx = { t, ligne -> journal.ft.ecritTx(t, ligne) }
+    ft8Tx.dialHz = { station.stationCat.etat.value.let { it.descenteHz to it.monteeHz } }
     if (ModeDemo.actif) {
         val ft8Demo = Ft8DemoPc(son.ft8, { station.settings.callsign })
         ft8Tx.auEnvoi = { tx, debut, hz -> ft8Demo.envoye(tx, debut, hz) }
@@ -594,6 +854,7 @@ fun main(args: Array<String>) {
     }
     // QO-100's narrow band by the Pluto (SSB, CW, digital) and the uplink profiles: nothing keyed until a button is held,
     // every start back into the dummy load; LEILA heard while transmitting cuts it.
+    val pontVara = fr.f4ioz.satcombo.pc.vara.PontSonVara()
     val emissionBe = EmissionBandeEtroitePc(station.stockage, indicatif = { station.settings.callsign },
         plutoHote = { sdr.plutoHote }, plutoPort = { sdr.plutoPort },
         plutoOccupe = { if (sdr.plutoEnReception) "l'ADALM-PLUTO reçoit (onglet SDR) : arrêter cette réception d'abord"
@@ -610,7 +871,10 @@ fun main(args: Array<String>) {
         descenteCockpit = { station.qo100.etat.value.descenteHz },
         signauxQo100 = { qo100.signaux.recents() }, leila = { qo100.leilaEntendue() },
         cartes = { son.son.appareils().map { it.nom } },
-        ouvreCarte = { nom, recoit -> son.son.capture(nom, recoit).let { (r, err) -> r?.second to err } },
+        // VARA SAT's modem output (its virtual card's monitor): read by the bridge, never by a sound-card name lookup.
+        ouvreCarte = { nom, recoit ->
+            if (nom == fr.f4ioz.satcombo.pc.vara.PontSonVara.CARTE_TX) pontVara.captureTx(recoit)
+            else son.son.capture(nom, recoit).let { (r, err) -> r?.second to err } },
         locator = { station.settings.manualLocator }, dossierVoix = java.io.File(dossier, "voix-qo100"))
     beRef = emissionBe
     emissionPoste.autreEmission = { if (emissionBe.emet) beEnCours else null }
@@ -632,6 +896,13 @@ fun main(args: Array<String>) {
     polarisation.niveauSdr = { sdr.etat.value.takeIf { it.actif && !sdr.fictif && sdr.suitSatellite }?.niveauDb?.toDouble() }
     polarisation.demarre()
     serveur.polarisation = polarisation
+    // VARA SAT (module, off unless ticked): the modem under Wine fed by the QO-100 receiver's sound; lot 1, reception only.
+    val varaSat = fr.f4ioz.satcombo.pc.vara.VaraSatPc(java.io.File(dossier, "vara"), station.stockage, { station.settings.callsign }, diffusion,
+        simule = { ModeDemo.actif || System.getProperty("satme.varaSimule") == "1" }, demo = { ModeDemo.actif },
+        chaine = fr.f4ioz.satcombo.pc.vara.ChaineBePluto(emissionBe), reseauAutorise = { station.txReseauAutorise }, pont = pontVara,
+        recus = java.io.File(dossier, "vara-sat/recus"), winlink = java.io.File(dossier, "vara-sat/winlink"))
+    serveur.varaSat = varaSat
+    Runtime.getRuntime().addShutdownHook(Thread { runCatching { varaSat.arrete() } })
     // HTTPS for the remote page (its microphone needs it): off unless chosen on this PC.
     serveur.certificat = CertificatPc(dossier)
     // The station's frequency for logging programs (rigctld protocol): off unless chosen in Réglages › Interfaces.
@@ -646,6 +917,12 @@ fun main(args: Array<String>) {
     molette.demarre()
     serveur.molette = molette
     serveur.relaisMolette = relaisMolette
+    // The box of keys on the desk (Mirabox N3, Linux): off unless chosen in Réglages › Interfaces; safe, receive-side actions only.
+    val boitier = GestionnaireBoitierPc(station.stockage, mondeBoitier(station, ft8Tx),
+        tellusMonde = ClientTellusBoitier({ station.stockage.getString("pc_boitier_tellus_url", "http://127.0.0.1:8093") ?: "http://127.0.0.1:8093" }))
+    if (!ModeDemo.actif) boitier.demarre()
+    serveur.boitier = boitier
+    serveur.boitierProg = ProgrammationBoitier(boitier, IconesUtilisateur(File(dossier, "boitier/icones")))
     // Spoken announcements: off unless chosen in Réglages › Annonces; read from the objects above, said by the browser or this PC.
     // The SDR speaker lowered while either speaks: the lowest level asked wins.
     val baisseSdr = BaisseSon { sdr.gainHautParleur = it }
@@ -666,8 +943,10 @@ fun main(args: Array<String>) {
     annoncesRef = annonces
     // « Traduction parlée »: each over translated said by a synthetic voice (off unless chosen; never transmitted).
     val parole = ParolePc(station.stockage, phonie.install, { phonie.install.python(phonie.python) }, { if (phonie.cible == PhoniePc.WHISPER) "en" else phonie.cible },
-        baisse = { baisseSdr.regle("parole", it) })
+        baisse = { baisseSdr.regle("parole", it) }, flux = true)
     phonie.ecouteParole = { parole.entendu(it) }
+    // Said aloud: the overs cut at each phrase's end, translated apart (the voice starts sooner).
+    phonie.parPhrase = { parole.actif }
     // The DATV's overs said where its sound is heard, that sound lowered here meanwhile.
     parole.sortiesDatv = { datv.sorties() }
     datv.gainParole = { parole.gainDatv }
@@ -726,6 +1005,9 @@ fun main(args: Array<String>) {
     // « Réunir »: two partial pictures put together from the pass recording when their own sounds are gone.
     son.sstv.enregistrementDe = { son.fichierEnregistrement(it) }
     serveur.optionsSstv = optionsSstv
+    classement.occupationRaison = { runCatching { serveur.occupation().raisonPourIa }.getOrDefault("") }
+    classement.fenetresSuivies = { runCatching { serveur.occupation().let { o -> if (o.debutMs != null && o.finMs != null) listOf(o.debutMs to o.finMs) else emptyList() } }.getOrDefault(emptyList()) }
+    classement.reglagesIa = { optionsSstv.options.let { Triple(it.iaLecture, it.iaLectureUrl, it.iaLectureModele) } }
     // The pictures' finish: their colour set right (SSTV › Réglages' defaults, picture by picture), and the « IA » once
     // its model is installed (ia/, downloaded only when asked).
     val iaSstv = IaSstvPc(dossier) { optionsSstv.options.iaFils }
@@ -734,6 +1016,44 @@ fun main(args: Array<String>) {
     optionsSstv.ia = iaSstv
     optionsSstv.retouches = retouches
     optionsSstv.iaPrete = { pret -> retouches.ia = if (pret) iaSstv else null }
+    // The optional AI engines installed in one click (the page) or by installe-satme.sh, through /api/moteurs-ia: Ollama and
+    // its vision model, ACE-Step (music), FLUX (illustration), and the older ones seen through the same door. Installs made by
+    // hand are found and left as they are. SATME_MOTEURS_IA_SIMULE=1: nothing downloaded (fake files), to try the page.
+    val simuleIa = System.getenv("SATME_MOTEURS_IA_SIMULE") == "1"
+    val moteursIa = MoteursIaPc(System.getenv("SATME_MOTEURS_IA_DOSSIER")?.takeIf { it.isNotBlank() }?.let { File(it) } ?: dossier,
+        if (simuleIa) OutilsInstallIaSimules(lenteurMs = 400) else OutilsInstallIaReels(), simuleIa,
+        { station.stockage.getString("pc_musique_script", null)?.trim()?.takeIf { it.isNotEmpty() }?.let { File(it) } ?: File(dossier, "musique/genere.sh") },
+        { station.stockage.getString("pc_image_script", null)?.trim()?.takeIf { it.isNotEmpty() }?.let { File(it) } ?: File(dossier, "image-ia/genere.sh") },
+        { optionsSstv.options.iaLectureUrl }, { optionsSstv.options.iaLectureModele })
+    moteursIa.refusDemo = { if (simuleIa) null else ModeDemo.refus("l'installation des moteurs d'IA") }
+    moteursIa.occupe = {
+        val maintenant = System.currentTimeMillis(); val e = station.etat.value
+        (listOfNotNull(e.passage) + e.passagesSuivi).firstOrNull { it.aosEpochMs - 10 * 60_000L <= maintenant && maintenant <= it.losEpochMs + 60_000L }
+            ?.let { fr.f4ioz.satcombo.i18n.tf("mia_passage_de", it.satName, maxOf(0L, (it.aosEpochMs - maintenant) / 60_000L)) }
+            ?: runCatching { serveur.occupation().raisonPourIa }.getOrDefault("").ifBlank { null }
+    }
+    fun suiviIa(i: InstallPhoniePc.Installation) = org.json.JSONObject().put("enCours", i.enCours).put("etape", i.etape).put("erreur", i.erreur)
+    moteursIa.externes += MoteurExterneIa("whisper", fr.f4ioz.satcombo.i18n.t("mia_x_whisper"), "1,6 Go", "MIT",
+        { phonie.install.python(phonie.python) != null && phonie.install.modeles.listFiles()?.isNotEmpty() == true },
+        { phonie.action("/api/phonie/moteur", mapOf("installe" to "1")); null }, { suiviIa(phonie.install.installation) })
+    moteursIa.externes += MoteurExterneIa("traduction", fr.f4ioz.satcombo.i18n.t("mia_x_traduction"), "0,3 Go", "MIT, CC0, CC-BY",
+        { val c = if (phonie.cible == PhoniePc.WHISPER) "fr" else phonie.cible
+          phonie.install.pairesInstallees().containsAll(InstallPhoniePc.pairesPour(phonie.languesTraduction, c)) },
+        { if (phonie.install.python(phonie.python) == null) fr.f4ioz.satcombo.i18n.t("mia_x_whisper_dabord")
+          else { phonie.action("/api/phonie/moteur", mapOf("installeTraduction" to "1")); null } }, { suiviIa(phonie.install.installationTraduction) })
+    moteursIa.externes += MoteurExterneIa("voix", fr.f4ioz.satcombo.i18n.t("mia_x_voix"), "0,3 Go", "CC0, CC-BY 4.0, domaine public",
+        { phonie.install.voixPresentes().containsAll(VOIX_IA) },
+        { if (phonie.install.python(phonie.python) == null) fr.f4ioz.satcombo.i18n.t("mia_x_whisper_dabord")
+          else { parole.action(mapOf("installeVoix" to VOIX_IA.joinToString(","))); null } }, { suiviIa(phonie.install.installationVoix) })
+    moteursIa.externes += MoteurExterneIa("clonage", fr.f4ioz.satcombo.i18n.t("mia_x_clonage"), "0,5 Go", "MIT",
+        { phonie.install.clonageInstalle() }, { parole.action(mapOf("installeClone" to "1")); null }, { suiviIa(phonie.install.installationClone) })
+    moteursIa.externes += MoteurExterneIa("scunet", fr.f4ioz.satcombo.i18n.t("mia_x_scunet"), "0,2 Go", "Apache-2.0 (SCUNet), MIT (ONNX Runtime)",
+        { iaSstv.installe() }, { if (iaSstv.installe { optionsSstv.iaPrete(true) }) null else fr.f4ioz.satcombo.i18n.t("mia_deja_en_cours") },
+        { org.json.JSONObject().put("enCours", iaSstv.enCours).put("etape", iaSstv.etape).put("erreur", iaSstv.erreur)
+            .put("progres", iaSstv.recus.toDouble() / IaSstvPc.FICHIERS.sumOf { it.octets }) })
+    serveur.moteursIa = moteursIa
+    // SatMe's own Ollama (installed by SatMe, nothing answering): started beside SatMe-PC, stopped with it.
+    if (!ModeDemo.actif) kotlin.concurrent.thread(isDaemon = true, name = "satme-ollama") { moteursIa.ollama.demarreSiBesoin() }
     // « Débruitage IA automatique » (off by default): each noisy picture received, in the background; the site told when done.
     var siteIa: (String) -> Unit = {}
     val iaAuto = fr.f4ioz.satcombo.sstv.IaAuto(retouches, { optionsSstv.options.regleIaAuto },
@@ -756,12 +1076,29 @@ fun main(args: Array<String>) {
     classement.corrections.api.iaFaite = { png -> siteIa(png) }
     son.sstv.nouvelleImage = { nom, _ -> site.nouvelleImage(nom); iaAuto.demande(son.sstv.dossier, nom) }
     carnet.ecouteurs += { c -> site.nouveauContact(c.timeMs) }
+    serveur.relectureAprs = RelectureAprsPc(son.aprs, { son.enregistrements() }, { f -> journal.debutPrecis(f) }, { serveur.occupation().passageEnCours }, dossier)
+    serveur.lieuxStation = LieuxPc(station, carnet, ImportPc(station, carnet, journal), File(dossier, "lieux.json"))
+    serveur.cheminsAprs = CheminsAprsPc(station.stockage, { son.aprs.paquets }, { station.etat.value.suivi?.name ?: "" }).also { c ->
+        kiss.cheminSatellite = c::parCle; traficLeo.cheminAprs = c::chemin
+    }
+    serveur.preuveAprs = PreuveEcoutePc(station.stockage, { station.settings.callsign }, { son.aprs.paquets },
+        passageProche = { son.aprsActif && (station.positionSatellite(25544, System.currentTimeMillis())?.elevationDeg ?: -90.0) > -3.0 },
+        dossier = dossier, version = versionPc())
+    val wsjtx = DiffusionWsjtxPc(station, versionPc()).also { it.demarre() }
+    serveur.wsjtx = wsjtx
+    carnet.ecouteurs += { c -> wsjtx.contact(c) }
+    Runtime.getRuntime().addShutdownHook(Thread { wsjtx.ferme() })
     journalWeb.videoFaite = { f -> site.nouvelleVideo(f.name) }
     // A pass's FT8/FT4 (its digital zones read again in the journal) to the site, by hand, as the FT8 tab's 🌐.
     journalWeb.publieFt = { id -> site.publie(SitePc.Genre.FT8, id, true) }
     journalWeb.siteFtPret = { site.configure && site.mode(SitePc.Genre.FT8) != SitePc.Mode.JAMAIS }
     serveur.site = site
     site.demarre()
+    // « Télémétrie » (Sur clic by default): the decoded telemetry, a pass a document, by the Télémesure tab's « Publier maintenant » or by itself.
+    val publicationTlm = PublicationTelemetrie.pour(station.stockage, site, telemesure, dossier, passageTlm(station), extrait = { s, de, a -> extraitTlm(telemesure, s, de, a) })
+    sourcesSite.telemetrie = { ref -> publicationTlm.contenu(ref) }
+    site.telemetrie = publicationTlm
+    publicationTlm.demarre()
     // The live parts: the auto-pilot, QO-100's spectrum and the DATV picture pushed live (each off unless chosen).
     val directSite = DirectSitePc(station.stockage, site)
     directSite.pilote = { runCatching { autopilote.etatSite() }.getOrNull() }
@@ -772,6 +1109,33 @@ fun main(args: Array<String>) {
     directSite.imageSstv = { aos ->
         son.sstv.imageEnCours() ?: son.images().filter { it.timeMs >= aos - 60_000L && !SstvPc.horsAntenne(it) }.maxByOrNull { it.timeMs }
             ?.let { son.sstv.fichier(it.fileName)?.readBytes() }
+    }
+    // « Réception numérique »: the SSDV picture growing (the assembly's hook, kept beside the « Publication web » one) and the voice messages of the journal.
+    val surAjoutSite = telemesure.paquets.assemblage.surAjout
+    telemesure.paquets.assemblage.surAjout = { ph -> surAjoutSite?.invoke(ph); directSite.ssdvRecu(ph) }
+    directSite.voixJournal = { fr.f4ioz.satcombo.telemesure.AssemblageVoix.liste(dossier, 12) }
+    directSite.voixWav = { nom -> telemesure.voixWav(nom) }
+    directSite.contexteNum = {
+        val g = telemesure.genesis.etat; val p = telemesure.paquets.etat; val t = System.currentTimeMillis()
+        val o = org.json.JSONObject()
+        val sat = directSite.station()?.sat
+        sat?.aos?.takeIf { it > 0 }?.let { o.put("aos", it) }; sat?.los?.takeIf { it > 0 }?.let { o.put("los", it) }
+        if (t - g.derniereMs < 120_000L && g.derniereMs > 0) {
+            o.put("mode", "GENESIS"); g.recoit.toIntOrNull()?.let { o.put("debit", it) }
+            if (g.snrDb != 0.0) o.put("snrDb", g.snrDb)
+            if (g.niveauDb > -119.0) o.put("niveauDb", g.niveauDb)
+        } else if (t - p.derniereMs < 120_000L && p.derniereMs > 0) {
+            o.put("mode", "AX.25").put("debit", p.debit)
+            if (p.niveauDb > -119.0) o.put("niveauDb", p.niveauDb)
+        }
+        directSite.station()?.sdr?.frequenceHz?.takeIf { it > 0 }?.let { o.put("freqHz", it) }
+        // The latest decoded telemetry frames (Genesis), newest first, one line a kind.
+        val tele = runCatching { telemesure.genesis.trames.filter { !it.essai && it.trame.type != fr.f4ioz.satcombo.telemesure.Genesis.TYPE_CODEC2 }.take(40).mapNotNull { f ->
+            fr.f4ioz.satcombo.telemesure.TelemesureGenesis.lis(f.trame.type, f.trame.donnees)?.let { l ->
+                fr.f4ioz.satcombo.telemesure.TelemesureGenesis.nomType(l.type, false) to fr.f4ioz.satcombo.telemesure.TelemesureGenesis.resume(l, false) }
+        } }.getOrDefault(emptyList())
+        NumeriqueSitePc.tele(tele).takeIf { it.length() > 0 }?.let { o.put("tele", it) }
+        o
     }
     directSite.datv = {
         // The station watched: the signal selected on the wide band spectrum, else (locked) the best callsign confirmed;
@@ -808,6 +1172,12 @@ fun main(args: Array<String>) {
             montage = { if (!directSite.on(DirectSitePc.Canal.MONTAGE)) null else runCatching { serveur.montage?.enOeuvrePourSite() }.getOrNull()
                 ?.let { (en, tx) -> DirectSitePc.MontageVif(en, tx) } })
     }
+    // « Sous-titres de la phonie » (off by default): the overs « Phonie → texte » wrote out, text only, none while SatMe-PC transmits
+    // (any of its transmitters, a voice message of « Trafic », the rig keyed by hand when that is read) nor while « Phonie → texte » is off.
+    directSite.phonie = PhonieSitePc({ phonie.sousTitres() }, {
+        emission.etat.emet || emissionSstv.etat.emet || emissionPoste.poste.etat.emet || emissionBe.emet || ft8Tx.emet ||
+            cwTx.etat() == CwEmissionPc.Etat.EN_EMISSION || traficLeo.emet || station.pttALaMain()
+    })
     // With « Balises QO-100 » on: the Sun outage under way too (`soleil`, its end and its words), so the site does not read it as a fault.
     directSite.balises = { balises.siteJson()?.also { o -> serveur.eblouissement.siteJson()?.let { o.put("soleil", it) } } }
     // « Bande large QO-100 (DATV) »: the ground station's strip and our reception on it, while the DATV receiver is on; the
@@ -871,6 +1241,9 @@ fun main(args: Array<String>) {
     ft8Site.derniereLigneMs = { son.ft8.derniereLigneMs }
     ft8Site.moi = { station.settings.callsign }
     ft8Site.contexte = { contexteFt8Site(station, sdr) }
+    // The slots come from the main decoder (never a channel of « Décodeurs multiples »): main only when the listening is FT8/FT4.
+    ft8Site.principal = { trafic.contexte().let { c ->
+        Ft8SitePc.estPrincipale(son.ft8.enMarche, false, c.qo100, c.modeCarnet, c.demod, null, false) } }
     ft8Site.passages = { journal.passages() }
     ft8Site.decodesDe = { e -> journal.ft.duPassage(e) }
     directSite.ft8 = ft8Site
@@ -878,6 +1251,7 @@ fun main(args: Array<String>) {
     sourcesSite.ft8 = { ref -> ft8Site.contenu(ref) }
     // A pass closed with messages: published by itself when « Passages FT8/FT4 » is Automatique.
     journal.apresPassage = { e ->
+        journalWeb.bilans?.demande(e, force = true)
         if (site.actif && site.mode(SitePc.Genre.FT8) == SitePc.Mode.AUTO)
             Thread({ runCatching { if (journal.ft.duPassage(e).isNotEmpty()) site.publie(SitePc.Genre.FT8, e.id, false) } }, "satme-site-ft8").apply { isDaemon = true; start() }
     }
@@ -964,6 +1338,8 @@ fun main(args: Array<String>) {
     serveur.demarrage = demarrage
     portee.launch(kotlinx.coroutines.Dispatchers.IO) { while (true) { runCatching { demarrage.maj.tic() }; kotlinx.coroutines.delay(10_000) } }
     serveur.demarre()
+    // The rig and the mast connected for real last time are opened again (by the adapter's identity), unless switched off.
+    station.reconnecteAuDemarrage()
     // QO-100 received when SatMe-PC stopped: taken back only when chosen in Réglages (reception only).
     Thread({ runCatching { trafic.repriseAuDemarrage() } }, "satme-qo100-reprise").apply { isDaemon = true; start() }
     println("SatMe-PC " + versionPc() + if (ModeDemo.actif) "  — DÉMONSTRATION (données fictives, matériel virtuel)" else "")
@@ -1018,6 +1394,7 @@ fun main(args: Array<String>) {
         a.fais("lien.arrete") { lien.arrete() }
         a.fais("rigctld.arrete") { rigctld.arrete() }
         a.fais("molette.arrete") { molette.arrete() }
+        a.fais("boitier.arrete") { boitier.arrete() }
         a.fais("phonie.arrete") { phonie.arrete() }
         a.fais("parole.arrete") { parole.arrete() }
         a.fais("assistant.arrete") { assistant.arrete() }
@@ -1038,15 +1415,32 @@ fun main(args: Array<String>) {
  * followed satellite while the Doppler loop drives its uplink (its
  * transponder, inverting or not), else terrestrial (the rig's own frequency).
  */
-private fun liaisonFt8(station: StationPc): Ft8EmissionPc.Liaison {
+/** The automatic APRS, by the KISS radio when connected and armed, else by the IC-9700 (kept out of main(): the compiler chokes on its size). */
+private fun aprsAutomatique(station: StationPc, son: SonStation, kiss: KissPc, traficLeo: TraficLeoPc): AprsAutoPc {
+    val envoie = { type: String, dest: String, texte: String, numero: Boolean ->
+        val kissPret = kiss.lien.etat.value.connecte && kiss.armement?.refus() == null
+        if (kissPret) kotlinx.coroutines.runBlocking { kiss.emet(type, dest, texte, numero, "ARISS", true, null, geste = true) }
+        else { traficLeo.vie(); traficLeo.envoieAprs(type, dest, texte, null, numero) }
+    }
+    return AprsAutoPc(station.stockage, { station.settings.callsign }, { station.etat.value.locator }, System::currentTimeMillis,
+        { station.positionSatellite(25544, System.currentTimeMillis())?.elevationDeg }, { son.aprs.paquets }, envoie,
+        canalOccupe = { son.aprs.canalOccupe(1_500L) })
+}
+
+private fun liaisonFt8(station: StationPc): Ft8EmissionCoeur.Liaison {
     val e = station.etat.value
     val ce = station.stationCat.etat.value
-    if (station.qo100.etat.value.auPoste) return Ft8EmissionPc.Liaison("QO-100", false, ce.monteeHz, ce.descenteHz, false)
-    val sat = e.suivi ?: return Ft8EmissionPc.Liaison()
+    if (station.qo100.etat.value.auPoste) return Ft8EmissionCoeur.Liaison("QO-100", false, ce.monteeHz, ce.descenteHz, false)
+    // « Direct (sans satellite) »: on the ground, on the rig's frequency, whatever satellite stays followed on the map.
+    if (e.direct) return Ft8EmissionCoeur.Liaison()
+    val sat = e.suivi ?: return Ft8EmissionCoeur.Liaison()
     val t = station.emetteurChoisi()
-    if (!e.catConnecte || t == null || ce.monteeHz == null) return Ft8EmissionPc.Liaison()
-    return Ft8EmissionPc.Liaison(sat.name, t.uplinkLowHz == null, ce.monteeHz, ce.descenteHz, t.invert,
-        t.uplinkLowHz, t.uplinkHighHz ?: t.uplinkLowHz, e.position?.rangeRateKmS ?: 0.0, lineaire = t.isTransponder)
+    if (!e.catConnecte || t == null || ce.monteeHz == null) return Ft8EmissionCoeur.Liaison()
+    // An FT4/FT8 preset is one point of a linear transponder: its bands and inversion are the transponder's (the pair itself is fixed).
+    val tp = fr.f4ioz.satcombo.data.PrereglageFt.transpondeurDe(t, station.emetteursDe(sat.catalogNumber))
+    return Ft8EmissionCoeur.Liaison(sat.name, t.uplinkLowHz == null, ce.monteeHz, ce.descenteHz, tp?.invert ?: t.invert,
+        tp?.uplinkLowHz ?: t.uplinkLowHz, tp?.uplinkHighHz ?: tp?.uplinkLowHz ?: t.uplinkHighHz ?: t.uplinkLowHz, e.position?.rangeRateKmS ?: 0.0, lineaire = tp != null || t.isTransponder,
+        losMs = e.passage?.takeIf { it.catalogNumber == sat.catalogNumber && it.losEpochMs > System.currentTimeMillis() }?.losEpochMs)
 }
 
 private fun contextePhonie(station: StationPc, sdr: SdrPc, source: String): Pair<Long?, String> {
@@ -1119,6 +1513,28 @@ internal fun cibleAfcSstv(source: String, son: SonStation, sdr: SdrPc, station: 
 }
 
 /**
+ * What the telemetry automatic tuning may move (receive only): the SDR's fine offset when the SDR feeds the decoder;
+ * otherwise the rig, through the CAT loop's RX share ([StationPc.afcTlmHz]), only while that loop drives the dial.
+ */
+internal fun cibleCalageTlm(source: String, sdr: SdrPc, station: StationPc): fr.f4ioz.satcombo.sstv.CibleAfc =
+    if (source == TelemesurePc.CALAGE_IQ || source == TelemesurePc.CALAGE_BPSK || source == TelemesurePc.CALAGE_GENESIS_SDR) object : fr.f4ioz.satcombo.sstv.CibleAfc {
+        override fun sens() = if (source == TelemesurePc.CALAGE_IQ) 1 else fr.f4ioz.satcombo.sstv.SstvAfc.sensDuMode(sdr.modeEffectif())
+        override fun disponible() = sdr.etat.value.actif
+        override val couplee = true
+        override fun position() = sdr.decalageHz.toLong()
+        override fun deplace(hz: Int) { sdr.decalageHz = sdr.decalageHz + hz }
+    } else object : fr.f4ioz.satcombo.sstv.CibleAfc {
+        override fun sens() = if (source == TelemesurePc.CALAGE_GENESIS_CARTE) 1 else fr.f4ioz.satcombo.sstv.SstvAfc.sensDuMode(station.emetteurChoisi()?.mode)
+        override fun disponible(): Boolean {
+            val e = station.etat.value
+            return e.catConnecte && !e.maintienDoppler && !station.qo100.etat.value.auPoste && station.stationCat.etat.value.rxPilote
+        }
+        override val couplee = false
+        override fun position() = station.afcTlmHz
+        override fun deplace(hz: Int) { station.afcTlmHz = station.afcTlmHz + hz }
+    }
+
+/**
  * What the USB knob tunes, through the page's own paths: the satellite's
  * rest and shifts (the CAT loop writes them; nothing keys the rig), the
  * dongle's fine offset, QO-100's downlink.
@@ -1142,6 +1558,48 @@ internal fun mondeMolette(station: StationPc, sdr: SdrPc) = object : MoletteUsbP
     override fun qo100(dHz: Long) = station.qo100.pas(dHz)
 }
 
+/**
+ * What the box of keys acts on: choosing and following a satellite, reading its pass, the receive tuning by the
+ * knob's own path (a transponder's rest, else the RX shift). Never the PTT, never a transmission, never the mast.
+ */
+internal fun mondeBoitier(station: StationPc, ft8Tx: Ft8EmissionPc? = null) = object : MondeBoitier {
+    override fun appelants() = ft8Tx?.appelantsPourBoitier().orEmpty()
+    override fun choisitAppelant(indicatif: String) = ft8Tx?.choisitAppelant(indicatif) ?: false
+    override fun satellites(): List<MondeBoitier.Sat> {
+        val e = station.etat.value
+        val tous = e.satellites.map { MondeBoitier.Sat(it.catalogNumber, it.name) }
+        val fav = tous.filter { it.catnum in e.favoris }
+        return (fav.ifEmpty { tous }).sortedBy { it.nom.lowercase() }
+    }
+    override fun suivi() = station.etat.value.suivi?.catalogNumber
+    override fun suis(catnum: Int) = station.suis(catnum)
+    override fun neSuisRien() = station.neSuisRien()
+    override fun passage() = station.etat.value.passage?.let { MondeBoitier.Passage(it.aosEpochMs, it.losEpochMs, Math.round(it.maxElevationDeg).toInt()) }
+    override fun elevation() = station.etat.value.position?.elevationDeg
+    override fun reposPossible(): Boolean {
+        val e = station.etat.value
+        return e.suivi != null && e.catConnecte && !station.qo100.etat.value.auPoste
+    }
+    private fun transpondeur() = station.emetteurChoisi()?.takeIf { it.isTransponder }
+    override fun deplaceRx(dHz: Long): Boolean {
+        if (!reposPossible()) return false
+        if (transpondeur() != null) station.deplaceRepos(dHz) else station.reglageSat(calibHz = station.etat.value.calibHz + dHz)
+        return true
+    }
+    override fun zeroRx(): Boolean {
+        if (!reposPossible()) return false
+        if (transpondeur() != null) station.choisitEmetteur(station.etat.value.emetteur) else station.reglageSat(calibHz = 0L)
+        return true
+    }
+    override fun decalageRxHz(): Long? {
+        val e = station.etat.value
+        val t = transpondeur() ?: return e.calibHz.takeIf { e.suivi != null }
+        val lo = t.downlinkLowHz ?: return null
+        val hi = t.downlinkHighHz ?: lo
+        return (e.repos ?: return 0L) - (lo + hi) / 2
+    }
+}
+
 /** What the spoken announcements compare from one second to the next: the states the tabs show. */
 internal fun instantaneAnnonces(station: StationPc, son: SonStation, sdr: SdrPc, qo100: Qo100Pc, datv: DatvPc, textesDatv: TextesDatvPc,
                                 adsb: AdsbPc, cw: AnnoncesPc.SuiviCw, avions: Boolean, emissions: Map<String, Long?>): fr.f4ioz.satcombo.annonces.DetecteurAnnonces.Instantane {
@@ -1151,7 +1609,10 @@ internal fun instantaneAnnonces(station: StationPc, son: SonStation, sdr: SdrPc,
     val passage = e.suivi?.let { s -> e.passage?.let { p -> fr.f4ioz.satcombo.annonces.DetecteurAnnonces.Passage(s.name, p.aosEpochMs, p.losEpochMs, Math.round(p.maxElevationDeg).toInt()) } }
     val ft8 = son.ft8.entendus.takeLast(60).filter { it.appele != null && it.appelant != null }.map {
         fr.f4ioz.satcombo.annonces.DetecteurAnnonces.Decode(it.mode + ":" + it.tranche + ":" + it.texte, it.appelant!!, it.appele!!, it.mode, it.rapportDb)
-    }
+    } + son.aprs.paquets.asSequence().takeWhile { t - it.quand < 120_000L }
+        // An APRS message for me, heard in the last two minutes (not one found afterwards in a recording): « mon indicatif décodé ».
+        .filter { !it.emis && !it.retrouvee && it.type == fr.f4ioz.satcombo.aprs.TypeAprs.MESSAGE && !it.destinataire.isNullOrBlank() }
+        .map { fr.f4ioz.satcombo.annonces.DetecteurAnnonces.Decode("aprs:" + it.quand + ":" + it.source, it.source, it.destinataire!!, "APRS") }.toList()
     val d = datv.etat
     val lu = textesDatv.confirmes().filter { t - it.dernierMs < 30_000L }.maxByOrNull { it.dernierMs }?.indicatif.orEmpty()
     val r = station.stationRotor.etat.value
@@ -1306,3 +1767,6 @@ internal fun stationSite(station: StationPc, sdr: SdrPc, datv: DatvPc, son: SonS
     }
     return DirectSitePc.Station(sat, rotor, parabole, sdrC, datvC, poste, enEmission, mode, montage())
 }
+
+/** The voices installed with « voix » by installe-satme.sh / the engines' door: French and English, a man and a woman each. */
+val VOIX_IA = listOf("fr_FR-siwis-medium", "fr_FR-gilles-low", "en_US-ljspeech-medium", "en_US-john-medium")

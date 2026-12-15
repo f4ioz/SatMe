@@ -63,7 +63,15 @@ object ModulesStation {
         Module("datv", "DATV", "Télévision numérique : réception MiniTiouner, émission DVB-S2", listOf("datv"), listOf("#sb-datv"),
             avis = "Un MiniTiouner ; l’émission par un ADALM-PLUTO ou un bladeRF"),
         Module("ft8", "FT8 / FT4", "Décodage, messages, radar", listOf("ft8")),
-        Module("cw", "CW", "Le décodeur CW du Carnet et de QO-100", masques = listOf("#cw-carte")),
+        Module("hamdrm", "HamDRM", "Images numériques HamDRM (2,3 ou 2,5 kHz en BLU) : réception seule, QO-100 bande étroite d’abord", listOf("hamdrm"),
+            avis = "N’écoute que si l’interrupteur de l’onglet est mis ; JPEG 2000 : aperçu avec OpenJPEG (opj_decompress) s’il est installé"),
+        Module("cw", "CW", "L’onglet CW (réception, skimmer, émission gardée) et le décodeur CW du Carnet et de QO-100", listOf("cw"), masques = listOf("#cw-carte")),
+        Module("eme", "EME / Lune", "L'EME tout-en-un : le suivi de la Lune (fenêtres, distance et dégradation, Doppler de l'écho, graphiques), le sked avec un correspondant, le JT65 entendu et émis", listOf("eme"), listOf("#cg-lune-l", "#p-lune-l"),
+            avis = "Désactivé par défaut. L'émission JT65 est simulée d'origine (un clic par message, STOP) ; la Lune et le sked sont de simples calculs",
+            surDemande = true),
+        Module("horloge", "Horloge AWTRIX (Ulanzi TC001)", "Une horloge de bureau à matrice de LED comme afficheur de la station : passage, fréquence, contacts, mascottes", masques = listOf("#hz-carte"),
+            avis = "Désactivé par défaut. Affichage seul (aucun son, rien n'est envoyé au poste) ; l'horloge doit tourner sous AWTRIX 3 sur le réseau local",
+            surDemande = true),
         Module("phonie", "Phonie → texte", "La voix entendue écrite", masques = listOf("#ph-carte", "#phr-carte")),
         Module("annonces", "Annonces vocales", "Passages, émission, appels dits à voix haute", masques = listOf("#ann-carte")),
         Module("aprs", "APRS / KISS", "Les trames APRS entendues, la carte, les trophées", listOf("aprs")),
@@ -91,6 +99,10 @@ object ModulesStation {
             masques = listOf("#ha-carte"), avis = "Désactivé par défaut ; un broker MQTT sur votre réseau", surDemande = true),
         Module(TRAFIC, "Trafic satellite (émission)", "Émettre par les satellites en orbite basse avec l’IC-9700 : préréglages par satellite (tonalité, élévation minimale, puissance), armement de SO-50, mémoires CW et vocales, APRS par digipeater (ARISS), assistant de QSO. Chaque émission part d’un clic de l’opérateur.",
             masques = listOf("#leo-slot", "#leo-carte"), avis = "Désactivé par défaut ; aucun profil ne l’active. Un IC-9700 connecté par CAT", surDemande = true),
+        Module(VARA, "VARA SAT", "Le modem VARA SAT (Winlink) sous Wine, nourri par le récepteur QO-100 : état du modem, stations entendues, chat en lecture, dans l’onglet QO-100. Lot 1 : réception seule, rien n’est émis",
+            masques = listOf("#vara-carte"), avis = "Désactivé par défaut ; aucun profil ne l’active. Wine et l’archive « VARA SAT … setup.zip » de l’auteur (non redistribuable) ; VARA est un logiciel fermé", surDemande = true),
+        Module(MissionJs.MODULE, "Mission d’initiation", "« Premier contact par l’ISS » : une mission en sept étapes guidée par Gamma, Kepler et Doppler (le passage, l’effet Doppler, le relais APRS de l’ISS, écouter, répondre, noter au carnet), avec trois questions corrigées et un badge. Les personnages expliquent et montrent : ils ne cliquent sur aucune commande.",
+            masques = listOf("#mn-lance", "#mn-reglage"), avis = "Désactivé par défaut ; aucun profil ne l’active. Les gestes se jouent en démonstration (satme --demo) ; n’émet jamais. Une fois coché : bouton « Mission » en bas de la page, et Réglages › Aide et affichage", surDemande = true),
     )
 
     private val PAR_ID = MODULES.associateBy { it.id }
@@ -126,6 +138,8 @@ object ModulesStation {
     const val DOMOTIQUE = "domotique"
     /** « Trafic satellite » (TraficLeoPc): transmitting through low-orbit satellites; off until switched on. */
     const val TRAFIC = "trafic"
+    /** « VARA SAT » (VaraSatPc): the modem of EA5HVK fed by the QO-100 receiver; off until switched on. */
+    const val VARA = "vara"
 
     fun module(id: String): Module? = PAR_ID[id]
 

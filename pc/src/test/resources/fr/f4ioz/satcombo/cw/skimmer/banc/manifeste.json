@@ -1,0 +1,12 @@
+{"version": 1,
+ "licence": "Les clips audio ne sont pas dans le dépôt (QSO de tiers entendus par satellite) ; refaits par tools/banc-cw/banc_cw.py extrait à partir des enregistrements SatMe-PC (~/.satme/enregistrements).",
+ "clips": [
+  {"id": "fo29-1011-test", "wav": "fo29-1011-test.wav", "hz": 812, "ref": "VVV G VV TEST SAT VV 29", "appels": [],
+   "source": "FO-29 2026-10-11 20:31:24Z, 66-84 s (enregistrement SatMe_FO-29_20261011_203124Z.wav)", "verifie": "main : temps de marche/arrêt du ton lus à la règle (point 44 ms), accord avec DeepCW"},
+  {"id": "rs44-1021-k2mo-a", "wav": "rs44-1021-k2mo-a.wav", "hz": 1085, "ref": "CQ CQ DE K2MO K2MO", "appels": ["K2MO"],
+   "source": "RS-44 2026-10-21 05:03:25Z, 495,5-512,5 s", "verifie": "main : temps de marche/arrêt lus à la règle (20 WPM) ; le D de DE est faible (QSB)"},
+  {"id": "rs44-1021-k2mo-b", "wav": "rs44-1021-k2mo-b.wav", "hz": 1085, "ref": "CQ CQ DE K2MO K2MO K", "appels": ["K2MO"],
+   "source": "RS-44 2026-10-21 05:03:25Z, 521,5-543,5 s", "verifie": "main : temps de marche/arrêt lus à la règle (20 WPM)"},
+  {"id": "fo29-1014-es4rm", "wav": "fo29-1014-es4rm.wav", "hz": 1010, "ref": "ES4RM ES4RM K", "appels": ["ES4RM"],
+   "source": "FO-29 2026-10-14 19:26:15Z, 103-113 s", "verifie": "signal faible, dérive : ES4RM lu à la règle et par DeepCW ; le reste (K final) d'après l'accord des décodeurs et de DeepCW, moins sûr"}
+ ]}

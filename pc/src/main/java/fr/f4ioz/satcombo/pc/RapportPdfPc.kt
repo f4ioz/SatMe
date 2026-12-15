@@ -57,6 +57,25 @@ object RapportPdfPc {
         ByteArrayOutputStream().also { doc.save(it) }.toByteArray()
     }
 
+    /**
+     * Any sheet drawn on [RapportPdf.Document] pages as a PDF: [dessin] draws, [titre] and [auteur] are
+     * the file's properties (the planning sheet uses it).
+     */
+    fun pdfDe(titre: String, auteur: String, sujet: String, dessin: (RapportPdf.Document) -> Unit): ByteArray = PDDocument().use { doc ->
+        val normale = police("DejaVuSans.ttf").use { PDType0Font.load(doc, it, true) }
+        val grasse = police("DejaVuSans-Bold.ttf").use { PDType0Font.load(doc, it, true) }
+        val d = Feuilles(doc, normale, grasse)
+        dessin(d)
+        d.ferme()
+        doc.documentInformation.apply {
+            this.title = titre; this.author = auteur; subject = sujet
+            creator = "SatMe-PC"; producer = "SatMe-PC (PDFBox)"
+            creationDate = Calendar.getInstance(TimeZone.getTimeZone("UTC"))
+        }
+        doc.documentCatalog.language = "fr"
+        ByteArrayOutputStream().also { doc.save(it) }.toByteArray()
+    }
+
     /** The pages, one after the other; the y from the top, as [RapportPdf] draws. */
     private class Feuilles(val doc: PDDocument, val normale: PDType0Font, val grasse: PDType0Font) : RapportPdf.Document {
         private var cs: PDPageContentStream? = null

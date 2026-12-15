@@ -167,6 +167,33 @@ object Ax25 {
     }
 
     /**
+     * Does a UI frame's text (PID F0: APRS and beacons) look like what stations send? Printable ASCII,
+     * CR, LF, Mic-E's 1C–1F and 7F, a few odd bytes rigs put there (80, 9F, B0, F8) and well-formed UTF-8.
+     * Other frames pass. What a frame mended by guesswork must also pass: bits turned over at random
+     * that happen to give a right FCS almost always leave a stray byte in the text.
+     */
+    fun textePlausible(octets: ByteArray, longueur: Int = octets.size): Boolean {
+        var i = 0
+        while (i + 7 <= longueur && octets[i + 6].toInt() and 1 == 0) i += 7
+        i += 7
+        if (i + 2 > longueur || octets[i].toInt() and 0xEF != 0x03 || octets[i + 1].toInt() and 0xFF != 0xF0) return true
+        i += 2
+        while (i < longueur) {
+            val c = octets[i].toInt() and 0xFF
+            val suite = when {
+                c in 0x1C..0x7F || c == 0x0A || c == 0x0D || c == 0x80 || c == 0x9F || c == 0xB0 || c == 0xF8 -> 0
+                c in 0xC2..0xDF -> 1
+                c in 0xE0..0xEF -> 2
+                c in 0xF0..0xF4 -> 3
+                else -> return false
+            }
+            for (k in 1..suite) if (i + k >= longueur || octets[i + k].toInt() and 0xC0 != 0x80) return false
+            i += 1 + suite
+        }
+        return true
+    }
+
+    /**
      * Do the first bytes of [octets] (FCS left on or not) look like a real
      * AX.25 header? Two to ten addresses, each a callsign of capitals and
      * digits padded with spaces at the end only, the extension bit on the
@@ -398,7 +425,7 @@ object CorrecteurHdlc {
             for (t in tons) retourne(travail, t)
             val r = destuffe(travail, minOctets, maxOctets)
             for (t in tons) retourne(travail, t)
-            return r?.takeIf { Ax25.fcsJuste(it) && Ax25.adressesValides(it, it.size - 2) }
+            return r?.takeIf { Ax25.fcsJuste(it) && Ax25.adressesValides(it, it.size - 2) && Ax25.textePlausible(it, it.size - 2) }
         }
         fun unique(l: List<ByteArray>): ByteArray? = l.distinctBy { it.contentHashCode() }.singleOrNull()
 

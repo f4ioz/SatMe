@@ -54,6 +54,9 @@ Install only what you use.
 |---|---|
 | **Rig (CAT) or rotator** on a serial/USB port | be in the `dialout` group: `sudo usermod -aG dialout $USER`, then log out and in again |
 | **Videos, GIFs, the phone's recordings**, DATV pictures | `sudo apt install ffmpeg` |
+| **AI reading of SSTV image numbers** (optional) | SatMe-PC already reads SSTV image numbers by itself (pixel patterns, learning, schedule). For images it cannot read, a local AI can help: `curl -fsSL https://ollama.com/install.sh \| sh`, then `ollama pull qwen2.5vl:7b` (about 6 GB; 16 GB of memory advised). SatMe-PC finds it on `http://localhost:11434`; the indicator is in *Settings*. Nothing is sent over the Internet. The guided installation does not install it. |
+| **HamDRM pictures** (HamDRM tab, optional) | the JPEG 2000 preview goes through OpenJPEG's `opj_decompress`: `sudo apt install libopenjp2-tools`. Without it the received `.jp2` file is kept and downloadable. Receive only. |
+| **CW skimmer on a graphics card** (optional) | an NVIDIA card with its driver, and Java 22 or later; nothing else to install (no CUDA). Otherwise, or when in doubt, the network runs on the processor (the CW tab's "IA" setting: auto, GPU, CPU, classique, aucune). |
 | **RTL-SDR dongle** (SDR, radiosondes, METEOR, QO-100 panorama) | `sudo apt install rtl-sdr` (SatMe-PC starts `rtl_tcp` itself) |
 | **DATV with a MiniTiouner** plugged into this PC | [LongMynd](#datv-on-this-pc) and its udev rule, below — or a [SatMe-Node](installer-satme-node.md) by the antenna |
 | **The phone joined by QR code** | your firewall must let the page's port + 1 through: `sudo ufw allow from 192.168.0.0/16 to any port 8091 proto tcp` (only if `ufw` is active) |

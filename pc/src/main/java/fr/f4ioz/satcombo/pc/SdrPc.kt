@@ -490,6 +490,9 @@ class SdrPc(val station: StationPc, private val son: SonPc, private val stockage
     fun accordeEchelle(accord: fr.f4ioz.satcombo.domain.EchelleSdr.Accord, hz: Long): String? {
         if (pourQo100()) return "le récepteur est sur QO-100 (onglet QO-100)"
         if (pourSonde) return "le récepteur écoute une radiosonde"
+        // Following a transmitter retunes the whole station (the rig too): never while it transmits. A plain frequency only moves this receiver.
+        if (accord !is fr.f4ioz.satcombo.domain.EchelleSdr.Accord.Terrestre && runCatching { station.posteEmet() }.getOrDefault(true))
+            return "émission en cours : l'accord sur un satellite attend la fin de l'émission"
         val centre = _etat.value.cielHz.takeIf { it > 0 } ?: hz
         val fixe = fictif
         val ecart = { (hz - centre).coerceIn(-DECALAGE_MAX_HZ, DECALAGE_MAX_HZ).toInt() }
@@ -554,6 +557,8 @@ class SdrPc(val station: StationPc, private val son: SonPc, private val stockage
     @Volatile var ecouteVoix: ((ShortArray, Int, Boolean?) -> Unit)? = null
     /** The dongle's sound for the SSTV decoder ([Dsp.AUDIO_RATE]), whatever the Son tab's source. */
     @Volatile var ecouteSstv: ((ShortArray, Int) -> Unit)? = null
+    /** HamDRM's: the dongle's sound (it takes it only when the card does not already carry it). */
+    @Volatile var ecouteHamDrm: ((ShortArray, Int) -> Unit)? = null
     /** The dongle's sound off QO-100 ([Dsp.AUDIO_RATE]), for the 1200 bit/s BPSK telemetry ([TelemesurePc]). */
     @Volatile var ecouteTelemesure: ((ShortArray, Int) -> Unit)? = null
     /**
@@ -921,7 +926,12 @@ class SdrPc(val station: StationPc, private val son: SonPc, private val stockage
         cp0?.dsp?.vide()
         if (cp0 != null) chaine.canaux = { aI, aQ, na, bI, bQ, n1 ->
             val c = cibles
-            if (c.isNotEmpty()) cp0.dsp.traite(aI, aQ, na, bI, bQ, n1, c) { id, p, k -> cp0.recoit(id, p, k) }
+            if (c.isNotEmpty()) {
+                // Measured: « Décoder tout le transpondeur » takes a channel off when they weigh on this thread.
+                val t0 = System.nanoTime()
+                cp0.dsp.traite(aI, aQ, na, bI, bQ, n1, c) { id, p, k -> cp0.recoit(id, p, k) }
+                cp0.noteCharge(System.nanoTime() - t0, na)
+            }
         }
         try {
             val fichier = r as? fr.f4ioz.satcombo.sdr.SourceFichierIq
@@ -1055,6 +1065,7 @@ class SdrPc(val station: StationPc, private val son: SonPc, private val stockage
                     if (!canauxVoix) ecouteVoix?.invoke(pcm, produit,
                         if (settings.sdrSquelchDb > -120 || chaine.toneSquelchHz > 0.0) chaine.squelch.open && !chaine.toneSquelchClosed else null)
                     if (!canauxSstv) ecouteSstv?.let { runCatching { it(pcm, produit) } }
+                    ecouteHamDrm?.let { runCatching { it(pcm, produit) } }
                     if (!pourQo100()) ecouteTelemesure?.let { runCatching { it(pcm, produit) } }
                     // The browsers listening to the dongle (the page open on another PC).
                     diffusion?.ajoute("sdr", ePcm, eN, Dsp.AUDIO_RATE)

@@ -228,6 +228,23 @@ class SdrPcTest {
     }
 
     @Test
+    fun l_echelle_n_accorde_pas_sur_un_satellite_pendant_une_emission() {
+        val st = StationPc(StockageMemoire(), Catalogue(dossier, enLigne = false), PortsSeriePc(), portee)
+        val sdr = SdrPc(st, SonPc(), StockageMemoire(), portee)
+        val suivre = fr.f4ioz.satcombo.domain.EchelleSdr.Accord.Emetteur(25544, "Mode V/U FM")
+        val bande = fr.f4ioz.satcombo.domain.EchelleSdr.Accord.Bande(25544, "Linear", 435_640_000)
+        st.posteEmet = { true }
+        assertTrue(sdr.accordeEchelle(suivre, 145_800_000)!!.startsWith("émission en cours"))
+        assertTrue(sdr.accordeEchelle(bande, 435_640_000)!!.startsWith("émission en cours"))
+        org.junit.Assert.assertNull(st.etat.value.suivi)
+        // A plain frequency only moves this receiver's offset: allowed.
+        org.junit.Assert.assertNull(sdr.accordeEchelle(fr.f4ioz.satcombo.domain.EchelleSdr.Accord.Terrestre(145_800_000), 145_800_000))
+        // Not transmitting: the usual answers (here nothing is known of that satellite).
+        st.posteEmet = { false }
+        assertEquals("satellite ou émetteur inconnu", sdr.accordeEchelle(suivre, 145_800_000))
+    }
+
+    @Test
     fun le_mode_d_un_emetteur() {
         assertEquals(fr.f4ioz.satcombo.sdr.RxMode.NFM, SdrPc.modeDe("FM"))
         assertEquals(fr.f4ioz.satcombo.sdr.RxMode.USB, SdrPc.modeDe("USB"))

@@ -115,4 +115,19 @@ class FiltrePhonieTest {
         assertEquals(3, f.prend(10)); assertEquals(listOf(4, 5), f.tous())
         f.vide(); assertNull(f.prend(5))
     }
+
+    @Test fun `le protocole le nettoyage et la liste de langues`() {
+        val pcm = FloatArray(160)
+        val (h0, _) = ProtocolePhonie.litTrame(java.io.DataInputStream(ProtocolePhonie.trame(1, pcm, "").inputStream()))!!
+        assertFalse(h0.has("nettoyer")); assertFalse(h0.has("ameliore")); assertFalse(h0.has("langues"))
+        val (h, _) = ProtocolePhonie.litTrame(java.io.DataInputStream(ProtocolePhonie.trame(2, pcm, "", nettoyer = true, ameliore = true, langues = listOf("fr", "en")).inputStream()))!!
+        assertTrue(h.getBoolean("nettoyer")); assertTrue(h.getBoolean("ameliore"))
+        assertEquals("en", h.getJSONArray("langues").getString(1))
+    }
+
+    @Test fun `les phrases de Whisper sur le bruit en plus`() {
+        assertTrue(fr.f4ioz.satcombo.phonie.FiltrePhonie.inventee("Sous-titrage ST' 501"))
+        assertTrue(fr.f4ioz.satcombo.phonie.FiltrePhonie.inventee("See you in the next video!"))
+        assertFalse(fr.f4ioz.satcombo.phonie.FiltrePhonie.inventee("Foxtrot four India Oscar Zulu, over."))
+    }
 }

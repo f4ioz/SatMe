@@ -284,4 +284,32 @@ class PlancheTest {
         assertEquals("23102026", Planche.jourFichier("23/10/2026"))
         assertEquals("planche", Planche.jourFichier(" / "))
     }
+
+    @Test fun `la planche passe de 12 a 24 cases sur la meme surface`() {
+        val m = Planche.genereGrille("t", "t", 12).copy(images = mapOf(0 to "a.png", 5 to "b.png", 20 to "c.png"))
+        val zone = Planche.englobe(m.cases)!!
+        val n = Planche.regrille(m, 24)
+        assertEquals(24, n.cases.size)
+        val z2 = Planche.englobe(n.cases)!!
+        assertTrue(z2.w <= zone.w + 0.02f && z2.h <= zone.h + 0.02f)
+        assertEquals(setOf(0, 5, 20), n.images.keys)
+        assertEquals(6, Planche.regrille(n, 6).cases.size)
+        assertEquals(setOf(0, 5), Planche.regrille(n, 6).images.keys)
+        assertEquals(Planche.CASES_MAX, Planche.regrille(m, 500).cases.size)
+    }
+
+    @Test fun les_modeles_de_24_cases_laissent_la_place_du_texte() {
+        for (m in listOf(Planche.genereGrilleN("a", "a", 24), Planche.genereRuban("b", "b", 24),
+                fr.f4ioz.satcombo.sstv.PlancheTitres.genereAffiche("c", "c", fr.f4ioz.satcombo.sstv.PlancheTitres.Infos(), 24))) {
+            assertEquals(m.id, 24, m.cases.size)
+            for (c in m.cases) { assertTrue(m.id, c.x >= 0f && c.y >= 0f && c.x + c.w <= 1.0001f && c.y + c.h <= 1.0001f) }
+            // No text frame covers a box.
+            for (t in m.textes) for (c in m.cases) {
+                val touche = t.zone.x < c.x + c.w && c.x < t.zone.x + t.zone.w && t.zone.y < c.y + c.h && c.y < t.zone.y + t.zone.h
+                assertTrue("${m.id} ${t.champ}", !touche)
+            }
+            // The boxes are not squeezed: each wider than 4 % of the sheet.
+            assertTrue(m.id, m.cases.all { it.w > 0.04f })
+        }
+    }
 }

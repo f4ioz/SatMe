@@ -87,6 +87,15 @@ class DossierSitePc(private val racine: () -> File, private val horloge: () -> L
                 if (jpeg == null) 400 to "{\"ok\":false,\"erreur\":\"image manquante\"}"
                 else { d.mkdirs(); ecritAtomique(File(d, type.removePrefix("direct-").removeSuffix("-image") + ".jpg"), jpeg); 200 to "{\"ok\":true}" }
             }
+            // The digital picture so far and its figures; a voice message as a WAV with its figures (the last one only).
+            "direct-ssdv", "direct-voix" -> {
+                if (jpeg == null) 400 to "{\"ok\":false,\"erreur\":\"fichier manquant\"}"
+                else {
+                    val nom = type.removePrefix("direct-")
+                    d.mkdirs(); ecritAtomique(File(d, if (nom == "ssdv") "ssdv.jpg" else if (jpeg.size > 4 && String(jpeg, 0, 4, Charsets.ISO_8859_1) == "OggS") "voix.opus" else "voix.wav"), jpeg)
+                    ecritAtomique(File(d, "$nom.json"), (o ?: JSONObject()).toString(2).toByteArray(Charsets.UTF_8)); 200 to "{\"ok\":true}"
+                }
+            }
             "favoris" -> {
                 val f = JSONObject().put("version", SitePc.VERSION_API).put("type", "favoris")
                 o?.keySet()?.filter { it != "type" && it != "version" }?.forEach { k -> f.put(k, o.get(k)) }

@@ -71,7 +71,9 @@ object Ft8Hub {
         /** Empty when all is well. */
         val panne: String = "",
         /** Where the sound comes from: "MIC" (the phone's input) or "SDR" (the dongle's receiver). */
-        val source: String = "MIC"
+        val source: String = "MIC",
+        /** Start (UTC ms) of the last slot decoded, -1 before any. */
+        val derniereTranche: Long = -1L
     )
 
     data class Entendu(
@@ -80,7 +82,13 @@ object Ft8Hub {
         val frequenceHz: Int,
         val rapportDb: Int,
         val decalageS: Double,
-        val mode: String
+        val mode: String,
+        /** Start of its slot, UTC ms (-1: unknown). Read by the simulated transmitter. */
+        val tranche: Long = -1L,
+        val appelant: String? = null,
+        val appele: String? = null,
+        val locator: String? = null,
+        val ap: Boolean = false
     )
 
     /** Each slot's decodes and when they were made (PSK Reporter). */
@@ -285,13 +293,14 @@ object Ft8Hub {
             if (n != trancheCourante) {
                 val pleine = tampon
                 val combien = ecrit
+                val debutPrecedente = trancheCourante * (tranche * 1000).toLong()
                 trancheCourante = n
                 tampon = FloatArray(parTranche)
                 ecrit = 0
                 if (premiere) {
                     premiere = false
                 } else if (combien > mode.parSymbole * mode.symboles / 4) {
-                    decodeTranche(pleine.copyOf(combien), mode, nom, cadence)
+                    decodeTranche(pleine.copyOf(combien), mode, nom, cadence, debutPrecedente)
                 }
             }
 
@@ -332,7 +341,7 @@ object Ft8Hub {
     // The per-slot waterfall was removed: the live analyser answers the same
     // question better, and two versions would contradict each other on screen.
 
-    private fun decodeTranche(audio: FloatArray, mode: Ft8Signal.Mode, nom: String, cadence: Int = CADENCE) {
+    private fun decodeTranche(audio: FloatArray, mode: Ft8Signal.Mode, nom: String, cadence: Int = CADENCE, debut: Long = -1L) {
         val entendus = try {
             Ft8Decodeur.decode(audio, cadence.toDouble(), mode)
         } catch (e: Exception) {
@@ -350,7 +359,12 @@ object Ft8Hub {
                 frequenceHz = Math.round(it.frequenceHz).toInt(),
                 rapportDb = it.rapportDb,
                 decalageS = it.instantS,
-                mode = nom
+                mode = nom,
+                tranche = debut,
+                appelant = it.message.appelant,
+                appele = it.message.appele,
+                locator = it.message.locator,
+                ap = it.ap
             )
         }
         val avant = _state.value
@@ -358,7 +372,8 @@ object Ft8Hub {
             // Newest first, capped: an evening of listening would otherwise
             // hold thousands of lines.
             entendus = (nouveaux + avant.entendus).take(300),
-            tranches = avant.tranches + 1)
+            tranches = avant.tranches + 1,
+            derniereTranche = debut)
         if (nouveaux.isNotEmpty()) auDecode?.let { runCatching { it(nouveaux, horloge()) } }
     }
 }

@@ -40,6 +40,9 @@ class EmissionPostePc(
     private val horloge: () -> Long = System::currentTimeMillis,
     /** Where the microphone goes ([reseau]: the network link's TX stream); replaced by the tests. */
     private val fabriqueSortie: ((reseau: Boolean, carte: String?) -> Sortie?)? = null,
+    /** The playback cards present now (Java's names): the card set is found again by its name when its number changed. */
+    private val cartesPresentes: () -> List<String> = { if (fabriqueSortie != null) emptyList() else runCatching {
+        CartesJava.noms() }.getOrDefault(emptyList()) },
 ) {
     /** The microphone's way to the rig while keyed. */
     interface Sortie {
@@ -50,6 +53,12 @@ class EmissionPostePc(
     }
 
     private val stockage = station.stockage
+
+    /**
+     * The session's arming, for the transmitters that have no PTT of ours to
+     * hold (the TH-D72's own KISS TNC keys itself): see [ArmementSession].
+     */
+    val armement = ArmementSession({ station.settings.callsign }, horloge, manuel = false)
 
     // ------------------------------------------------------------ settings (this PC's, see ImportTelephone)
 
@@ -64,7 +73,9 @@ class EmissionPostePc(
     /** The rig's USB card for the microphone (Java's name); empty: the one recognised as the rig's. */
     var carte: String
         get() = stockage.getString("pc_tx_poste_carte", "") ?: ""
-        set(v) { stockage.edit().putString("pc_tx_poste_carte", v.trim().take(200)).apply() }
+        set(v) { stockage.edit().putString("pc_tx_poste_carte", v.trim().take(200)).apply(); surCarte?.invoke(v.trim().take(200)) }
+    /** Told when the output card is chosen (the memory of the rig connected keeps it). */
+    @Volatile var surCarte: ((String) -> Unit)? = null
 
     /**
      * QO-100's level guard (opt-in, off by default): keyed on QO-100, our
@@ -108,6 +119,53 @@ class EmissionPostePc(
         return null
     }
 
+    /** What the band guard said at the last keying it let go unverified (journal: once per reason, and again after a minute). */
+    @Volatile private var nonVerifieDit = ""
+    @Volatile private var nonVerifieMs = Long.MIN_VALUE / 2
+    @Volatile private var refusBandeDit = ""
+
+    /**
+     * The rig as the CAT loop last read it against the uplink of the satellite followed
+     * ([fr.f4ioz.satcombo.station.GardeBandeTx]), **before keying only** (once keyed nothing here releases): the
+     * refusal when the rig said twice that it would transmit elsewhere, else null. No CAT read here — every transmission
+     * by the rig passes this way (the PTT of the page, FT8/FT4, « Trafic satellite » and its APRS, JT65, and CW by the
+     * rig's keyer, which asks [refus]). A state that cannot be told lets the transmission go as before; [noter]: said in
+     * the journal (a real keying, not the page asking whether the rig is ready).
+     */
+    private fun gardeBande(noter: Boolean): String? {
+        if (poste.etat.emet) return null
+        when (val v = runCatching { station.verdictBandeTx() }.getOrNull()) {
+            is fr.f4ioz.satcombo.station.GardeBandeTx.Verdict.Refus -> {
+                // A real keying refused: the next reading comes at once (the page merely asking is served by the loop's own fast reading).
+                if (noter) station.puissanceARelire = true
+                if (noter && v.message != refusBandeDit) { refusBandeDit = v.message; armement.journalise("PTT", "refusé : " + v.message) }
+                return v.message
+            }
+            is fr.f4ioz.satcombo.station.GardeBandeTx.Verdict.NonVerifie -> if (noter) {
+                val t = horloge()
+                if (v.raison != nonVerifieDit || t - nonVerifieMs > 60_000L) {
+                    nonVerifieDit = v.raison; nonVerifieMs = t
+                    armement.journalise("PTT", "poste non vérifié avant l'émission (" + v.raison + ") : émission non bloquée")
+                }
+            }
+            else -> if (noter) refusBandeDit = ""
+        }
+        return null
+    }
+
+    /** The band guard's state for the page: "" (nothing expected), "ok", "non_verifie" or "refus", and its sentence. */
+    fun gardeBandeJson(): JSONObject {
+        val v = runCatching { station.verdictBandeTx() }.getOrNull() ?: fr.f4ioz.satcombo.station.GardeBandeTx.Verdict.SansAttente
+        val sat = station.etat.value.suivi?.name.orEmpty()
+        return JSONObject().put("etat", when (v) {
+            is fr.f4ioz.satcombo.station.GardeBandeTx.Verdict.Refus -> "refus"
+            is fr.f4ioz.satcombo.station.GardeBandeTx.Verdict.NonVerifie -> "non_verifie"
+            is fr.f4ioz.satcombo.station.GardeBandeTx.Verdict.Conforme -> "ok"
+            else -> ""
+        }).put("texte", fr.f4ioz.satcombo.station.GardeBandeTx.ligne(v, sat))
+            .put("refus", (v as? fr.f4ioz.satcombo.station.GardeBandeTx.Verdict.Refus)?.message ?: "")
+    }
+
     /** The CAT went through the network server (as connected, whatever the setting says since). */
     private val reseau: Boolean get() = station.catParReseau
 
@@ -121,7 +179,8 @@ class EmissionPostePc(
             if (perteLien) return "le poste ne répond plus"
             if (reseau && !e.catSimule && !station.txReseauAutorise)
                 return "émission par le réseau non autorisée (Réglages › Émission, sur le PC de la station)"
-            return refusQo100() ?: runCatching { gardeTrafic() }.getOrNull()
+            // The power: over the limit (or unverifiable with the box ticked) → refused, and released while keyed (aCouper asks again).
+            return station.refusPuissance() ?: refusQo100() ?: runCatching { gardeTrafic() }.getOrNull() ?: gardeBande(noter = true)
         }
         override fun joignable(): Boolean {
             val e = station.etat.value
@@ -135,8 +194,16 @@ class EmissionPostePc(
     @Volatile private var perteLien = false
     @Volatile private var reponduMs = 0L
     @Volatile private var lectureTxMs = 0L
+    @Volatile private var lecturePoMs = 0L
     /** The rig's own TX state as read while SatMe keys it (null: unread). */
     @Volatile var posteEmet: Boolean? = null; private set
+    /** The over going or just ended: the rig said it transmits at least once (true), was read but never said so (false), unread (null). */
+    @Volatile var pttVuOver: Boolean? = null; private set
+    /** The rig's ALC and Po (its scale, 0..255) as last read while keyed, and when. */
+    @Volatile var alcLu: Int? = null; private set
+    @Volatile var poLu: Int? = null; private set
+    @Volatile var metresLusMs = Long.MIN_VALUE / 2; private set
+    @Volatile private var lectureAlcMs = 0L
 
     @Volatile private var sortie: Sortie? = null
     @Volatile private var sortieErreur = ""
@@ -163,13 +230,28 @@ class EmissionPostePc(
         if (nouveau) {
             poste.totMs = totMin * 60_000L
             perteLien = false
+            puissanceAvant()?.let { return it }
             plafondAvant()?.let { return it }
         }
         val r = runBlocking { poste.appuie(client, distant, adresse) }
+        if (r == null && nouveau) { pttVuOver = null; alcLu = null; poLu = null; metresLusMs = Long.MIN_VALUE / 2 }
         if (r == null) { reponduMs = horloge(); lectureTxMs = 0L; posteEmet = null; ouvreSortie() }
         // A new over: the level guard starts afresh.
         if (r == null && nouveau) { gardeNiv = fr.f4ioz.satcombo.domain.GardeNiveauQo100(gardeSeuilDb); gardeMessage = "" }
         return r
+    }
+
+    /**
+     * « Puissance max » (watts, Réglages): the rig's power read again right before keying (the CAT loop, 1.5 s at most), then the
+     * guard's verdict. No limit set: nothing asked of the rig. Over the limit, or unverifiable with « Bloquer si non vérifiable »
+     * ticked: the PTT is refused with the reason.
+     */
+    private fun puissanceAvant(): String? {
+        if (station.garde.limite() == null) return null
+        val t0 = System.currentTimeMillis()
+        station.puissanceARelire = true
+        while (System.currentTimeMillis() < t0 + 1_500L && station.garde.tentativeMs < t0) Thread.sleep(50)
+        return station.refusPuissance()
     }
 
     private fun plafondAvant(): String? {
@@ -214,12 +296,25 @@ class EmissionPostePc(
         if (poste.etat.emet && t - lectureTxMs >= 500L) {
             lectureTxMs = t
             val lu = runBlocking { withTimeoutOrNull(1_000L) { runCatching { station.etatTxPoste() }.getOrNull() } }
-            if (lu != null) { reponduMs = t; posteEmet = lu } else if (t - reponduMs > 3_000L) perteLien = true
+            if (lu != null) { reponduMs = t; posteEmet = lu; pttVuOver = lu || pttVuOver == true } else if (t - reponduMs > 3_000L) perteLien = true
+        }
+        // The rig's own output meter while keyed (Icom 15 11, its scale), every 2 s: shown, never decisive.
+        if (poste.etat.emet && t - lecturePoMs >= 2_000L) {
+            lecturePoMs = t
+            val po = runBlocking { withTimeoutOrNull(1_000L) { runCatching { station.poMetrePoste() }.getOrNull() } }
+            station.garde.noteEmis(po)
+            if (po != null) { poLu = po; metresLusMs = t }
+        } else if (!poste.etat.emet) station.garde.noteEmis(null)
+        // The ALC too (one more CI-V read every 2 s, between two Po readings): the « no modulation » diagnosis and the page's bargraph.
+        if (poste.etat.emet && t - lectureAlcMs >= 2_000L && t - lecturePoMs >= 900L) {
+            lectureAlcMs = t
+            runBlocking { withTimeoutOrNull(1_000L) { runCatching { station.alcMetrePoste() }.getOrNull() } }?.let { alcLu = it; metresLusMs = t }
         }
         runBlocking { poste.tic() }
         if (!poste.etat.emet) {
             perteLien = false
-            if (sortie != null) fermeSortie()
+            // The line kept warm for the next message (see [prechauffeSortie]) stays open while it is asked for; closed a few seconds after.
+            if (sortie != null && horloge() > chaudJusquaMs) fermeSortie()
         }
     }
 
@@ -246,7 +341,9 @@ class EmissionPostePc(
     private fun ouvreSortie() {
         if (sortie != null) return
         val e = station.etat.value
+        // The card set is looked for by its name among those present: its number changes when it is plugged again (« CODEC [plughw:1,0] » → « [plughw:2,0] »).
         val nomCarte = carte.ifBlank { runCatching { carteDuPoste() }.getOrNull().orEmpty() }.ifBlank { null }
+            ?.let { n -> fr.f4ioz.satcombo.audio.RepriseCarte.retrouve(n, runCatching { cartesPresentes().distinct() }.getOrDefault(emptyList())) ?: n }
         sortie = runCatching {
             fabriqueSortie?.invoke(reseau && !e.catSimule, nomCarte) ?: when {
                 // The simulated rig: the samples counted, no card ever opened.
@@ -265,6 +362,24 @@ class EmissionPostePc(
             sortieErreur = "son d'émission non demandé à la connexion : reconnecter le poste après avoir autorisé l'émission par le réseau"
     }
 
+    @Volatile private var chaudJusquaMs = 0L
+    private val CHAUD_MS = 8_000L
+
+    /**
+     * Opens the sound path to the rig now, silent and unkeyed, and keeps it open [CHAUD_MS] after the last call: the card's line is then running
+     * (and its 60 ms cushion primed) when the first samples of the next message come. Opened at the key's press instead, it started at the
+     * time the card took to open (variable, long under load) and the whole message came out late.
+     */
+    fun prechauffeSortie() {
+        // The sound card only: the network path (the rig's own LAN stream) opens with the key.
+        if (reseau && !station.etat.value.catSimule) return
+        chaudJusquaMs = horloge() + CHAUD_MS
+        if (sortie == null && !poste.etat.emet) ouvreSortie()
+    }
+
+    /** « Libérer la carte son »: the warm line given up now; [tic] closes it within 200 ms when nothing is on the air. */
+    fun libereSortie() { chaudJusquaMs = 0L }
+
     private fun fermeSortie() {
         val s = sortie ?: return
         sortie = null
@@ -282,7 +397,50 @@ class EmissionPostePc(
         val err = s.pousse(pcm, n, taux)
         if (err != null) { sortieErreur = err; return err }
         echantillons.addAndGet(n.toLong())
+        // The level that goes to the rig, as for the microphone: the page shows it, so that « no modulation » is seen at once.
+        var c = 0.0
+        for (i in 0 until n) { val a = kotlin.math.abs(pcm[i].toInt()) / 32768.0; if (a > c) c = a }
+        val t = horloge()
+        if (t - creteMs > 300L || c > crete) { crete = c; creteMs = t }
         return null
+    }
+
+    /** The meters read lately while keyed (3 s), for the FT8 page; null when none. */
+    fun metresRecents(): fr.f4ioz.satcombo.station.Mesure? =
+        if (poste.etat.emet && horloge() - metresLusMs < 3_000L) fr.f4ioz.satcombo.station.Mesure(alcLu, poLu) else null
+
+    /** The output card switched to [nom] by the sound diagnosis: kept as the setting, the path opened again at the next over. */
+    fun prendCarte(nom: String) {
+        carte = nom
+        if (!poste.etat.emet) fermeSortie()
+    }
+
+    /** The output card as it will be opened (the setting, else the rig's card), found again by its name among [presentes]. */
+    fun carteVoulue(): String = carte.ifBlank { runCatching { carteDuPoste() }.getOrNull().orEmpty() }
+
+    /**
+     * What the page says under « Sortie » when the sound does not go to the card set as it is: the playback side found for a card
+     * that only records (Windows: « Émission : Haut-parleurs (USB Audio CODEC) — trouvée d'après… »), or why none can be opened.
+     * Empty on Linux (one name for both ways), by the network, simulated, and in the tests.
+     */
+    fun sortieNote(): String {
+        if (fabriqueSortie != null || reseau || station.etat.value.catSimule) return ""
+        (sortie as? SortieCarte)?.takeIf { it.nom != it.mixer }?.let { return "Émission : ${it.nom} — ${it.note}" }
+        return runCatching { SortiesSonPc.prevue(carteVoulue())?.second }.getOrNull().orEmpty()
+    }
+
+    /** The playback mixers Java shows and their formats, for the operator to copy (read only: nothing is opened). */
+    fun diagnosticSorties(): String = SortiesSonPc.diagnostic(carteVoulue())
+
+    /** The error of the sound path, empty when none. */
+    val erreurSortie: String get() = sortieErreur
+
+    /** The sound sent to the rig by SatMe itself (FT8/FT4): the card, the level of the last second, the samples so far. */
+    fun sonVers(): JSONObject {
+        val t = horloge()
+        return JSONObject().put("carte", sortie?.nom ?: carte.ifBlank { runCatching { carteDuPoste() }.getOrNull().orEmpty() })
+            .put("creteDb", if (t - creteMs < 1_000L && crete > 0) Math.round(20 * Math.log10(crete) * 10) / 10.0 else JSONObject.NULL)
+            .put("echantillons", echantillons.get()).put("erreur", sortieErreur)
     }
 
     /** Why the rig cannot be keyed now (not connected, not allowed, QO-100's rules), or null. */
@@ -346,6 +504,7 @@ class EmissionPostePc(
 
     /** The rig's TX frequency now (its uplink when the loop drives it, else the dial read), for the watts. */
     private fun frequenceTx(): Long? {
+        station.bandeTxLue()?.let { return it }
         val ce = station.stationCat.etat.value
         return ce.monteeHz?.let { station.posteTxCat(it) } ?: ce.descenteHz
     }
@@ -368,7 +527,9 @@ class EmissionPostePc(
             .put("watts", if (lu != null && f != null) PuissanceRf.watts("IC9700", lu, f)?.let { Math.round(it * 10) / 10.0 } ?: JSONObject.NULL else JSONObject.NULL)
             .put("maxWatts", f?.let { PuissanceRf.maxWatts("IC9700", it) } ?: JSONObject.NULL)
             .put("hzTx", f ?: JSONObject.NULL)
+            .put("puissanceMax", station.garde.json()).put("gardeBande", gardeBandeJson())
             .put("sortie", sortie?.nom ?: "").put("sortieErreur", sortieErreur)
+            .put("sortieNote", sortieNote())
             .put("microDb", if (t - creteMs < 1_000L && crete > 0) Math.round(20 * Math.log10(crete) * 10) / 10.0 else JSONObject.NULL)
             .put("echantillons", echantillons.get()).put("trames", trames.get()).put("ignorees", ignorees.get())
             .put("reseauAutorise", station.txReseauAutorise).put("sonTxDemande", station.icomReseau.sonTxDemande)
@@ -390,7 +551,7 @@ class EmissionPostePc(
         if (!ee.catConnecte) return "poste non connecté (Réglages › Poste)"
         if (ee.catModele != "IC9700") return "émission par SatMe : IC-9700 seulement"
         if (reseau && !ee.catSimule && !station.txReseauAutorise) return "émission par le réseau non autorisée (Réglages › Émission, sur le PC de la station)"
-        return refusQo100() ?: runCatching { gardeTrafic() }.getOrNull()
+        return station.refusPuissance() ?: refusQo100() ?: runCatching { gardeTrafic() }.getOrNull() ?: gardeBande(noter = false)
     }
 
     /**
@@ -399,7 +560,7 @@ class EmissionPostePc(
      */
     fun reglage(q: Map<String, String>, local: Boolean): JSONObject {
         // The guards (network allowed, time-out, cap) and the rig's card: from this PC only; the power, from anyone.
-        if (!local && listOf("reseau", "tot", "plafond", "carte", "garde", "gardeSeuil").any { it in q })
+        if (!local && listOf("reseau", "tot", "plafond", "carte", "garde", "gardeSeuil", "pwmax", "pwposte", "pwbloque", "pwramene").any { it in q })
             return JSONObject().put("ok", false).put("erreur", "ce réglage se change seulement sur le PC de la station")
         q["reseau"]?.let { v ->
             station.txReseauAutorise = v == "1"
@@ -416,6 +577,11 @@ class EmissionPostePc(
         q["garde"]?.let { gardeNiveau = it == "1" }
         q["gardeSeuil"]?.toDoubleOrNull()?.let { gardeSeuilDb = it }
         q["pct"]?.toIntOrNull()?.let { reglePuissance(it) }
+        // « Puissance max (W) »: empty = no limit. A value for the connected rig comes on top (the lower counts).
+        q["pwmax"]?.let { station.garde.reglage.maxW = it.trim().replace(',', '.').toDoubleOrNull(); station.puissanceARelire = true }
+        q["pwposte"]?.let { v -> station.garde.modele.takeIf { it.isNotBlank() }?.let { m -> station.garde.reglage.reglePoste(m, v.trim().replace(',', '.').toDoubleOrNull()) } }
+        q["pwbloque"]?.let { station.garde.reglage.bloqueSiInverifiable = it == "1" }
+        q["pwramene"]?.let { station.ramenePuissance()?.let { e -> return JSONObject().put("ok", false).put("erreur", e) } }
         q["lire"]?.let { station.puissanceARelire = true }
         return JSONObject().put("ok", true)
     }
@@ -464,10 +630,35 @@ class EmissionPostePc(
 
     /** The rig's USB sound card, 48 kHz, a 60 ms cushion. */
     class SortieCarte(val mixer: String) : Sortie {
-        override val nom = mixer
-        private val hp = HautParleurPc(TAUX, 0.06) { HautParleurPc.ligne(TAUX, mixer) }
+        /** The mixer really opened: the playback side found for [mixer] when that one only records (Windows). */
+        @Volatile private var ouverte: fr.f4ioz.satcombo.audio.SortieSon.Ouverte<javax.sound.sampled.SourceDataLine>? = null
+        /** Why nothing can be opened for [mixer], in plain words (no playback side, several): shown as it is. */
+        @Volatile private var refus: String? = null
+        override val nom: String get() = ouverte?.nom ?: mixer
+        /** « stéréo 48 kHz, trouvée d'après … »: what was opened when it is not [mixer] in mono at 48 kHz; empty otherwise. */
+        val note: String get() = ouverte?.let { o ->
+            listOfNotNull(if (o.dApres.isNotEmpty()) "trouvée d'après la carte « ${o.dApres} »" else null,
+                if (o.format.canaux != 1 || o.format.taux != TAUX) fr.f4ioz.satcombo.audio.SortieSon.libelle(o.format) else null).joinToString(", ")
+        }.orEmpty()
+        private val hp = HautParleurPc(TAUX, 0.06) {
+            if (ModeDemo.actif) null else try {
+                SortiesSonPc.ouvre(mixer, TAUX).also { o ->
+                    ouverte = o
+                    if (o.nom != mixer || o.format.canaux != 1 || o.format.taux != TAUX)
+                        SortiesSonPc.journal("son d'émission : « ${o.nom} » ouverte en ${fr.f4ioz.satcombo.audio.SortieSon.libelle(o.format)}" +
+                            (if (o.dApres.isNotEmpty()) " (carte réglée : « ${o.dApres} »)" else ""))
+                }.ligne
+            } catch (e: Exception) {
+                if (e is fr.f4ioz.satcombo.audio.SortieSon.Refus) refus = e.message
+                SortiesSonPc.journal("son d'émission : « $mixer » ne s'ouvre pas : ${e.message}\n" + SortiesSonPc.diagnostic(mixer))
+                throw e
+            }
+        }
         private var reech: fr.f4ioz.satcombo.phonie.Reechantillonneur? = null
         override fun pousse(pcm: ShortArray, n: Int, taux: Int): String? {
+            refus?.let { return it }
+            // The card did not open (gone, renumbered, held): said at once, not played into nothing (« pas de modulation »).
+            hp.echec?.let { if (!ModeDemo.actif) return "carte « " + fr.f4ioz.satcombo.domain.MemoirePoste.nomCourt(mixer) + " » : $it" }
             if (taux == TAUX) { hp.pousse(pcm, n); return null }
             val r = reech?.takeIf { it.entree == taux } ?: fr.f4ioz.satcombo.phonie.Reechantillonneur(taux, TAUX).also { reech = it }
             val y = r.pousse(pcm, n)
@@ -485,3 +676,6 @@ class EmissionPostePc(
         override fun ferme() = station.icomReseau.finSonTx()
     }
 }
+
+/** The arming lives in the engine (shared with Android, where it stays mandatory); the PC builds it with [manuel] = false: no word to type, ready as soon as the settings hold a valid callsign. */
+typealias ArmementSession = fr.f4ioz.satcombo.station.ArmementSession

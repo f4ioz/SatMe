@@ -174,6 +174,21 @@ class Gs232Rotor(private val ports: PortsSerie? = null) : RotorDriver {
     var pacingMs: Long = 20L
 
     /**
+     * « Pause entre commandes »: the quiet time (ms) the box is left after its last frame (sent, or answered) before a move or a
+     * position query goes out. Some slow interfaces lose a `W` written in the same instant as their position report. 0 (the
+     * default): no wait, as before. The stop never waits.
+     */
+    @Volatile var pauseCommandesMs: Long = 0L
+    private var dernierEchangeMs = 0L
+
+    private suspend fun attendPause() {
+        val p = pauseCommandesMs.coerceIn(0L, 1000L)
+        if (p <= 0L) return
+        val reste = dernierEchangeMs + p - System.currentTimeMillis()
+        if (reste > 0L) delay(reste)
+    }
+
+    /**
      * Time left for the board to come back after opening.
      *
      * On Arduino, DTR is tied to RESET through a capacitor: opening the port
@@ -284,6 +299,7 @@ class Gs232Rotor(private val ports: PortsSerie? = null) : RotorDriver {
     private fun send(l: SerialLink, s: String): Boolean {
         val ok = l.write(s.toByteArray(Charsets.US_ASCII), 500)
         lastSent = s.trim()
+        dernierEchangeMs = System.currentTimeMillis()
         CatJournal.log(true, s.toByteArray(Charsets.US_ASCII), Gs232Codec.describe(s, out = true))
         return ok
     }
@@ -391,6 +407,7 @@ class Gs232Rotor(private val ports: PortsSerie? = null) : RotorDriver {
         withContext(Dispatchers.IO) {
             val l = link ?: return@withContext false
             val cmd = Gs232Codec.moveCommand(azDeg, elDeg) ?: return@withContext false
+            attendPause()
             send(l, cmd)
         }
 
@@ -399,8 +416,10 @@ class Gs232Rotor(private val ports: PortsSerie? = null) : RotorDriver {
         // Discard leftovers first: a command echo or a late reply from the
         // previous round would pass for the answer to this `C2`.
         vide(l)
+        attendPause()
         if (!send(l, Gs232Codec.QUERY)) { lastReply = ""; return@withContext null }
         val line = readLine(l, 800)
+        dernierEchangeMs = System.currentTimeMillis()
         // Silence is information — the only one when nothing works. Keep it
         // for the screen rather than let the operator guess between "not
         // plugged", "wrong port" and "wrong baud rate".

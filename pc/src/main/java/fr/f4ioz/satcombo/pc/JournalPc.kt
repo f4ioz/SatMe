@@ -49,8 +49,10 @@ class JournalPc(
         val etat = JournalPassage.Etat(
             dlHz = if (e.catConnecte) c.descenteHz else null,
             ulHz = if (e.catConnecte) c.monteeHz else null,
-            rotorAz = if (r.rotorConnected) r.rotorActualAz else null,
-            rotorEl = if (r.rotorConnected) r.rotorActualEl else null,
+            // The rotor's position read back; when it does not answer (silent for a while: the radio's RF on a USB cable…) the position it was
+            // told to take, so that the pass keeps a rotor path.
+            rotorAz = if (r.rotorConnected) r.rotorActualAz ?: r.rotorTargetAz else null,
+            rotorEl = if (r.rotorConnected) r.rotorActualEl ?: r.rotorTargetEl else null,
             enregistrement = son.etat.value.enregistrement.ifBlank { null },
             transpondeur = station.emetteurChoisi()?.description.orEmpty(),
             locator = e.locator,
@@ -96,9 +98,9 @@ class JournalPc(
         return Liens(
             qsos = contacts.filter { it.timeMs in f && (it.catnum == e.catnum || JournalPassage.memeSatellite(it.satName, e.satName)) }
                 .sortedBy { it.timeMs },
-            images = lesImages.filter { it.timeMs in f && !SstvPc.horsAntenne(it) }.mapNotNull { s -> son.fichierImage(s.fileName)?.let { it to s } }
+            images = lesImages.filter { JournalPassage.duPassage(it.satName, it.timeMs, e) && !SstvPc.horsAntenne(it) }.mapNotNull { s -> son.fichierImage(s.fileName)?.let { it to s } }
                 .sortedBy { it.second.timeMs },
-            trames = son.aprs.paquets.filter { it.quand in f && !it.emis }.sortedBy { it.quand })
+            trames = son.aprs.paquets.filter { JournalPassage.duPassage(it.satellite, it.quand, e) && !it.emis }.sortedBy { it.quand })
     }
 
     /** What happened on the pass, as the phone marks it (contacts put back by the logging delay). */
@@ -292,8 +294,43 @@ class JournalPc(
     fun morceaux(e: JournalPassage.Entree): List<SonPassage.Morceau> =
         e.enregistrements.distinct().mapNotNull { son.fichierEnregistrement(it) }
             .filter { it.name.endsWith(".wav") }
-            .map { SonPassage.Morceau(it, SstvMeta.debutEnregistrement(it.name), 0L, dureeWav(it)) }
+            .map { SonPassage.Morceau(it, debutPrecis(it), 0L, dureeWav(it)) }
             .filter { it.origine > 0L }.sortedBy { it.origine }
+
+    /**
+     * When a recording began: the name's second, and the millisecond the recorder wrote in its « .temps » sidecar when that
+     * falls in the same second or the next (the name is cut to the second: the sound, the subtitles and the marks were up to
+     * a second apart).
+     */
+    fun debutPrecis(f: File): Long {
+        val nom = SstvMeta.debutEnregistrement(f.name)
+        if (nom <= 0L) return nom
+        val t = runCatching { fr.f4ioz.satcombo.audio.BilanEnregistrement.fichierTemps(f).takeIf { it.isFile }?.readText()
+            ?.let { fr.f4ioz.satcombo.audio.BilanEnregistrement.Temps.decode(it) } }.getOrNull() ?: return nom
+        return if (t.debutMs in nom until nom + 2_000L) t.debutMs else nom
+    }
+
+    /**
+     * Where a voice is heard in the pass's recordings, found in the sound itself ([ParoleSignalPc]), as pass times; kept next to
+     * each recording (« .parole »). Digital zones other than voices are left out (tones and packets are not speech).
+     */
+    fun paroleSignal(e: JournalPassage.Entree): List<LongRange> {
+        val num = runCatching { zones(e).filter { it.mode != "PHONIE" && !it.mode.startsWith("GENESIS") }.map { it.debutMs..it.finMs } }.getOrDefault(emptyList())
+        val l = morceaux(e).flatMap { m ->
+            runCatching {
+                val garde = File(m.f.parentFile, m.f.name.substringBeforeLast('.') + ".parole")
+                val p = if (garde.isFile && garde.lastModified() >= m.f.lastModified()) garde.readLines().mapNotNull { it.split('\t').takeIf { t -> t.size == 2 }?.let { t -> t[0].toLong()..t[1].toLong() } } else {
+                    var mesure: ParoleSignalPc.Mesure? = null
+                    decodeur.decode(m.f) { pcm, n, rate -> (mesure ?: ParoleSignalPc.Mesure(rate).also { mesure = it }).ajoute(pcm, n); true }
+                    val pl = mesure?.plages() ?: emptyList()
+                    runCatching { garde.writeText(pl.joinToString("\n") { "${it.first}\t${it.last}" }) }
+                    pl
+                }
+                p.map { (m.origine + it.first)..(m.origine + it.last) }
+            }.getOrDefault(emptyList())
+        }
+        return ParoleSignalPc.sans(l, num)
+    }
 
     /** Where the sound shows activity, as pass times; worked out once, kept next to the recording. */
     fun activite(e: JournalPassage.Entree): List<LongRange> = morceaux(e).flatMap { m ->
@@ -315,7 +352,24 @@ class JournalPc(
      * [ZonesNumeriques]), as pass times; worked out once, kept next to each recording (« .numerique »), again when
      * [refait] (« Rechercher le numérique ») or when kept before the voices were (v1).
      */
-    fun zones(e: JournalPassage.Entree, refait: Boolean = false): List<fr.f4ioz.satcombo.domain.ZonesNumeriques.Zone> = morceaux(e).flatMap { m ->
+    fun zones(e: JournalPassage.Entree, refait: Boolean = false): List<fr.f4ioz.satcombo.domain.ZonesNumeriques.Zone> =
+        sansFm(e, zonesBrutes(e, refait))
+
+    /**
+     * An FM pass's SSTV tones and packets' bursts look like narrow digital ones: a zone (not a voice, not a GENESIS
+     * frame) holding a picture or an APRS frame heard in this pass is those, not FT4/FT8.
+     */
+    private fun sansFm(e: JournalPassage.Entree, l: List<fr.f4ioz.satcombo.domain.ZonesNumeriques.Zone>): List<fr.f4ioz.satcombo.domain.ZonesNumeriques.Zone> {
+        val fm = runCatching { liens(e) }.getOrNull() ?: return l
+        if (fm.images.isEmpty() && fm.trames.isEmpty()) return l
+        return l.filter { z ->
+            z.mode == "PHONIE" || z.mode.startsWith("GENESIS") ||
+                (fm.images.none { (_, s) -> s.timeMs + 30_000L >= z.debutMs && s.timeMs - 150_000L <= z.finMs } &&
+                    fm.trames.none { it.quand + 3_000L >= z.debutMs && it.quand - 3_000L <= z.finMs })
+        }
+    }
+
+    private fun zonesBrutes(e: JournalPassage.Entree, refait: Boolean): List<fr.f4ioz.satcombo.domain.ZonesNumeriques.Zone> = morceaux(e).flatMap { m ->
         val Z = fr.f4ioz.satcombo.domain.ZonesNumeriques
         runCatching {
             val garde = File(m.f.parentFile, m.f.name.substringBeforeLast('.') + ".numerique")

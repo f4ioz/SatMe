@@ -123,4 +123,42 @@ class CanauxPcTest {
         assertTrue(c.journal.texte(), c.journal.texte().contains("CQ DE F4IOZ"))
         assertEquals("RTTY", c.json("F4IOZ").getString("mode"))
     }
+
+    @Test fun `decoder tout le transpondeur, eteint par defaut, place, garde la main, se retire`() {
+        var t = 1_800_000_000_000L
+        val k = CanauxPc(stockage(), horloge = { t })
+        k.coeurs = { 4 }
+        assertFalse(k.tout)
+        val vus = listOf(fr.f4ioz.satcombo.domain.DecodeursMultiples.Vu(10_489_541_022L, "ft8", 0.0),
+            fr.f4ioz.satcombo.domain.DecodeursMultiples.Vu(10_489_521_000L, "cw", 9.0), fr.f4ioz.satcombo.domain.DecodeursMultiples.Vu(10_489_524_000L, "cw", 3.0))
+        k.ajusteAuto(vus, false)
+        assertTrue("rien tant que la case n'est pas cochée", k.liste.isEmpty())
+        k.action("/api/canaux/ajoute", mapOf("hz" to "10489600000", "decodeur" to "rtty"))
+        k.action("/api/canaux/tout", mapOf("on" to "1"))
+        assertTrue(k.tout && k.actif)
+        k.ajusteAuto(vus, false)
+        // Four cores: two automatic channels at most (FT8, the strong CW), the RTTY set by hand kept.
+        assertEquals(listOf("rtty", "ft8", "cw"), k.liste.map { it.decodeur.cle })
+        assertEquals(2, k.autos.size)
+        assertTrue(k.json().getJSONArray("canaux").getJSONObject(1).getBoolean("auto"))
+        // Unchecked: the automatic ones go, the hand-set one stays.
+        k.action("/api/canaux/tout", mapOf("on" to "0"))
+        assertEquals(listOf("rtty"), k.liste.map { it.decodeur.cle })
+    }
+
+    @Test fun `la charge mesuree baisse le plafond`() {
+        var t = 1_800_000_000_000L
+        val k = CanauxPc(stockage(), horloge = { t })
+        k.coeurs = { 12 }
+        k.action("/api/canaux/tout", mapOf("on" to "1"))
+        val vus = (0 until 6).map { fr.f4ioz.satcombo.domain.DecodeursMultiples.Vu(10_489_510_000L + it * 2_000L, "cw", 10.0 - it) }
+        k.ajusteAuto(vus, false)
+        assertEquals(4, k.liste.size)
+        // Half a core for 5 s of samples: one channel goes.
+        k.noteCharge(2_500_000_000L, 5 * fr.f4ioz.satcombo.sdr.Dsp.RTL_RATE)
+        t += CanauxPc.PLAN_MS
+        k.ajusteAuto(vus, false)
+        assertEquals(3, k.liste.size)
+        assertEquals(3, k.json().getInt("plafond"))
+    }
 }

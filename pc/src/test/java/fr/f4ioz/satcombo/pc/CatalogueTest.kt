@@ -57,4 +57,11 @@ class CatalogueTest {
         assertEquals(listOf("FM", "Telemetry", "Beacon"), l.map { it.description })
         assertEquals(null, l[1].mode)
     }
+
+    @Test fun un_satellite_neuf_suit_son_numero_provisoire_de_satnogs() {
+        val json = """[{"sat_id":"A","norad_cat_id":98449,"norad_follow_id":67287,"name":"LUCA"},
+            {"sat_id":"B","norad_cat_id":25544,"norad_follow_id":null,"name":"ISS"},{"sat_id":"C","norad_cat_id":7530,"norad_follow_id":7530}]"""
+        assertEquals(mapOf(67287 to 98449), Catalogue.suivis(json))
+        assertEquals(emptyMap<Int, Int>(), Catalogue.suivis("pas du json"))
+    }
 }

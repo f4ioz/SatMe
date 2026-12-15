@@ -223,6 +223,8 @@ class EmissionBandeEtroitePc(
     // ------------------------------------------------------------ the transmission
 
     private val cw = ManipulateurCw(AUDIO, wpm, MonteeQo100.TON_CW_HZ)
+    /** The keyboard keyer's buffer: what is typed waits here, the keyer takes it letter by letter (gone: grey; waiting: may be corrected). */
+    val frappe = fr.f4ioz.satcombo.cw.emission.TamponFrappeCw().also { t -> cw.alimentation = { t.prend() } }
     private val tampon = TamponAudio(AUDIO)
     @Volatile private var tx: EmetteurDatv? = null
     @Volatile private var nco: MelangeurNco? = null
@@ -340,6 +342,8 @@ class EmissionBandeEtroitePc(
         tx = null; nco = null
         fermeCarte?.let { runCatching { it() } }; fermeCarte = null
         cw.touche(false)
+        // The PTT given back (STOP, Escape, the guards): nothing typed or queued waits for the next over.
+        if (raison != "relancé") { frappe.vide(); cw.annule() }
     }
 
     /** Asked by the transmitter every 200 ms: a reason to stop, or null; the dial followed meanwhile. */
@@ -439,7 +443,12 @@ class EmissionBandeEtroitePc(
     /** CW from the page: text queued, the key down or up; only by the client holding the PTT (the text: anyone may queue it). */
     fun cw(client: String, q: Map<String, String>): JSONObject {
         q["wpm"]?.toIntOrNull()?.let { wpm = it }
-        q["annule"]?.let { cw.annule() }
+        // The shape set in the CW tab (edges, weight), taken for what is queued from now on.
+        cw.rampeMs = CwEmissionPc.rampeSon(stockage); cw.poids = CwEmissionPc.poidsSon(stockage)
+        q["annule"]?.let { cw.annule(); frappe.vide() }
+        // The keyboard keyer's buffer: Escape empties it (with the STOP), Backspace takes back what has not gone.
+        if (q["vide"] != null) { frappe.vide(); cw.annule() }
+        val retour = if (q["retour"] == "1") frappe.retour() else null
         q["lui"]?.let { lui = it }
         q["rst"]?.let { rst = it }
         // A memory, or text with fields: filled now ({MOI}, {LUI}, {LOC}, {RST}).
@@ -447,8 +456,7 @@ class EmissionBandeEtroitePc(
         brut?.let { t ->
             // One key typed (the keyboard keyer): sent as it comes, a space being the word gap.
             if (q["frappe"] == "1") {
-                val c = MacrosCw.nettoie(t.take(1)).ifBlank { if (t.startsWith(" ")) " " else "" }
-                if (c.isNotEmpty()) cw.envoie(c, enchaine = true)
+                frappe.tape(t.take(1))
             } else {
                 val (s, err) = MacrosCw.developpe(t, indicatif(), lui, locator(), rst)
                 if (s == null) return refusJ(err ?: "texte vide")
@@ -460,7 +468,8 @@ class EmissionBandeEtroitePc(
             cw.touche(v == "1")
             if (v == "1") poste.vie(client)
         }
-        return JSONObject().put("ok", true).put("enAttente", cw.enAttente).put("occupe", cw.occupe)
+        return JSONObject().put("ok", true).put("enAttente", cw.enAttente + frappe.restants.length).put("occupe", cw.occupe || !frappe.fini)
+            .put("tampon", frappe.json()).apply { if (retour != null) put("retour", retour) }
     }
 
     /** A frame of microphone from [client]: to the transmitter while it holds the PTT, else dropped. */
@@ -587,7 +596,7 @@ class EmissionBandeEtroitePc(
             .put("simulation", simulation).put("simulationSeule", simulationSeule()).put("destination", destination)
             .put("source", source).put("carte", carte).put("cartes", JSONArray(runCatching { cartes() }.getOrDefault(emptyList())))
             .put("carteErreur", carteErreur)
-            .put("wpm", wpm).put("cwAttente", cw.enAttente).put("cwOccupe", cw.occupe).put("ton", MonteeQo100.TON_CW_HZ)
+            .put("wpm", wpm).put("cwAttente", cw.enAttente + frappe.restants.length).put("cwOccupe", cw.occupe || !frappe.fini).put("tampon", frappe.json()).put("ton", MonteeQo100.TON_CW_HZ)
             .put("correction", correctionHz).put("ppm", Math.round(CorrectionPluto.ppm(correctionHz) * 1000) / 1000.0)
             .put("pluto", plutoHote() + ":" + plutoPort()).put("plutoVu", vu ?: JSONObject.NULL)
             .put("indicatif", indicatif().trim().uppercase()).put("reseauAutorise", reseauAutorise())

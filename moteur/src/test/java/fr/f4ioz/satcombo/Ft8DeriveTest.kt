@@ -59,8 +59,10 @@ class Ft8DeriveTest {
     fun un_lnb_qui_derive_vite_est_decode_quand_meme() {
         val s = bande(320L, pente = 10.0)
         val attendus = s.attendus
-        // Each candidate's own search (±4 Hz/s) does not reach it: nothing, or almost.
-        assertTrue(lus(s, cherche = false).size <= 2)
+        // Each candidate's own search (±8 Hz/s) does not reach it: nothing, or almost, until the frequency was followed
+        // block by block too (8 of 10 then, 0 to 2 before); the slot's common drift search takes the rest (10 of 10).
+        val seul = lus(s, cherche = false)
+        assertTrue("${seul.size} : $seul", seul.size >= 6 && attendus.containsAll(seul))
         val r = lus(s)
         assertTrue("${r.size} : $r", r.size >= 9 && attendus.containsAll(r))
         // The light budget (the phone's) does not look: unchanged, no cost.

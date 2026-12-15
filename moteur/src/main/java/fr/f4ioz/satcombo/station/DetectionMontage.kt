@@ -186,6 +186,8 @@ object DetectionMontage {
         val sdrNoeud = if (noeud != null) carteNoeud(nm.s("sdr"), "SDR prêté à SatMe-PC") else null
         val txNoeud = if (noeud == null) null else if (nm.s("tx") == nm.s("sdr") && sdrNoeud != null) sdrNoeud else carteNoeud(nm.s("tx"), "émetteur")
         listOfNotNull(sdrNoeud, txNoeud).distinct().forEach { b.relie(it, "usb", noeud, "usb") }
+        // The node's SDR is the board SatMe listens to when the receiver chosen is « noeud ».
+        if (sdrNoeud != null) cartesSdr.putIfAbsent(nm.s("sdr"), sdrNoeud)
 
         // ---- QO-100: the chain's oscillators say what stands between the dish and the receivers
         val q = l.qo100

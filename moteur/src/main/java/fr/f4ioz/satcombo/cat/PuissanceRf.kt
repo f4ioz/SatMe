@@ -43,7 +43,7 @@ object PuissanceRf {
 
     /** The rig's full power on the band of [hz] (W), null when the band is not one it transmits on. */
     fun maxWatts(modele: String, hz: Long): Double? = when (modele) {
-        "IC9700", "SIM" -> when (BandPlan.band(hz)) {
+        "IC9700", "SIM", "IC9100", "IC910" -> when (BandPlan.band(hz)) {
             BandPlan.Band.V -> 100.0
             BandPlan.Band.U -> 75.0
             BandPlan.Band.L -> 10.0

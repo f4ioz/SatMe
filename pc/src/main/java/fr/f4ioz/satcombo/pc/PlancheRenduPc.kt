@@ -51,6 +51,8 @@ object PlancheRenduPc {
             Planche.Champ.NOM_LOCATOR -> listOf(nom, if (nom.isNotBlank() && locator.isNotBlank()) "@ $locator" else locator)
                 .filter { it.isNotBlank() }.joinToString("\n")
             Planche.Champ.DATES -> dates
+            Planche.Champ.NOM -> nom
+            Planche.Champ.LOCATOR -> locator
             Planche.Champ.TITRE -> titre
             Planche.Champ.LIBRE -> t.libre
         }
@@ -204,7 +206,7 @@ object PlancheRenduPc {
 
     fun dessine(m: Planche.Modele, fond: BufferedImage?, largeur: Int, images: Map<Int, Pair<BufferedImage, SstvMeta.SstvShot>>,
                 v: Valeurs, logo: BufferedImage? = MarquePc.icone, decor: BufferedImage? = null,
-                ecussons: Map<Int, BufferedImage> = emptyMap()): BufferedImage {
+                ecussons: Map<Int, BufferedImage> = emptyMap(), mentionIa: Boolean = Planche.mentionIa): BufferedImage {
         val ratio = if (fond != null) fond.width.toFloat() / fond.height else m.ratio
         val w = largeur; val h = (largeur / ratio).toInt().coerceAtLeast(1)
         val b = BufferedImage(w, h, BufferedImage.TYPE_INT_RGB)
@@ -230,8 +232,8 @@ object PlancheRenduPc {
             val img = images[i]
             if (img != null || fond == null) cadreAvant(g, m, r, k, w, h)
             if (img != null) {
-                if (m.cadre == PlancheStyle.Cadre.ARRONDI) arrondi(g, r, k) { gg, rr -> contenuCase(gg, m, img, rr, v, k) }
-                else contenuCase(g, m, img, r, v, k)
+                if (m.cadre == PlancheStyle.Cadre.ARRONDI) arrondi(g, r, k) { gg, rr -> contenuCase(gg, m, img, rr, v, k, mentionIa) }
+                else contenuCase(g, m, img, r, v, k, mentionIa)
                 cadreApres(g, m, r, k, w, h)
             } else if (fond == null) {
                 // A generic sheet shows its empty boxes; an imported one has its own.
@@ -278,8 +280,36 @@ object PlancheRenduPc {
             val x = e.zone.x * w + (zw - dw) / 2; val y = e.zone.y * h + (zh - dh) / 2
             g.drawImage(img, x.toInt(), y.toInt(), (x + dw).toInt(), (y + dh).toInt(), 0, 0, img.width, img.height, null)
         }
+        // A background or a patch made by the AI says so, in the bottom-left corner (as the other « IA » mentions, unless switched off).
+        val illustre = (fond == null && decor != null && m.decor.startsWith(Planche.IA_DECOR)) ||
+            m.ecussons.withIndex().any { (i, e) -> e.fichier.startsWith(Planche.IA_ECUSSON) && ecussons[i] != null }
+        if (mentionIa && illustre) {
+            val texte = fr.f4ioz.satcombo.i18n.t("sstv_planche_illu_ia")
+            g.font = Font(Font.SANS_SERIF, Font.BOLD, 1).deriveFont(h * 0.022f).let { if (it.size2D < 10f * k) it.deriveFont(10f * k) else it }
+            val tw = g.fontMetrics.stringWidth(texte); val taille = g.font.size2D
+            val boite = RoundRectangle2D.Float(8 * k, h - taille * 1.3f - 8 * k, tw + 12 * k, taille * 1.3f, 8 * k, 8 * k)
+            g.color = couleur(0xB0000000.toInt()); g.fill(boite)
+            g.color = Color(0xFF, 0xD5, 0x4F); g.drawString(texte, boite.x + 6 * k, boite.y + boite.height - taille * 0.3f)
+        }
         g.dispose()
         return b
+    }
+
+    /** A picture stopped early (saved shorter than 4:3: 320 × 178…). */
+    internal fun partielle(img: BufferedImage) = img.height * 4 < img.width * 3 * 0.99
+
+    /**
+     * An incomplete picture at the scale a complete one has in this box, from the top: the rows it lacks stay
+     * blank, rather than the picture being zoomed (cut at the sides) to fill the box.
+     */
+    private fun dessineNormale(g: Graphics2D, img: BufferedImage, r: Rectangle2D.Float) {
+        val s = maxOf(r.width / img.width, r.height / (img.width * 0.75f))
+        val dw = img.width * s; val dh = img.height * s
+        val ancien = g.clip
+        g.clip(r)
+        g.color = couleur(0xFF05080D.toInt()); g.fill(r)
+        g.drawImage(img, (r.x + (r.width - dw) / 2).toInt(), r.y.toInt(), dw.toInt().coerceAtLeast(1), dh.toInt().coerceAtLeast(1), null)
+        g.clip = ancien
     }
 
     /** The picture filling its box, cut to its shape rather than stretched. */
@@ -340,20 +370,20 @@ object PlancheRenduPc {
     // ------------------------------------------------------------ boxes
 
     /** A box's picture and the line under it, in [r]. */
-    private fun contenuCase(g: Graphics2D, m: Planche.Modele, img: Pair<BufferedImage, SstvMeta.SstvShot>, r: Rectangle2D.Float, v: Valeurs, k: Float) {
+    private fun contenuCase(g: Graphics2D, m: Planche.Modele, img: Pair<BufferedImage, SstvMeta.SstvShot>, r: Rectangle2D.Float, v: Valeurs, k: Float, mentionIa: Boolean) {
         // The line under the picture takes its share of the box.
         val bande = if (m.legende) (r.height * Planche.BANDE).coerceAtLeast(10f * k) else 0f
         val ri = Rectangle2D.Float(r.x, r.y, r.width, r.height - bande)
-        dessineRempli(g, img.first, ri)
+        if (partielle(img.first)) dessineNormale(g, img.first, ri) else dessineRempli(g, img.first, ri)
         if (bande > 0f) {
             g.color = Color.WHITE; g.fill(Rectangle2D.Float(r.x, ri.y + ri.height, r.width, bande))
-            texteAjuste(g, Planche.legende(img.second, v.indicatif, m.marqueTraitees), Rectangle2D.Float(r.x + 3 * k, ri.y + ri.height, r.width - 6 * k, bande), Color.BLACK, false)
+            texteAjuste(g, Planche.legende(img.second, v.indicatif, m.marqueTraitees, mentionIa), Rectangle2D.Float(r.x + 3 * k, ri.y + ri.height, r.width - 6 * k, bande), Color.BLACK, false)
         }
         // A processed picture says so when the sheet asks (legend or corner); else a clean sheet — but a learnt
-        // denoiser's picture always says « IA ».
+        // denoiser's picture says « IA » unless the owner switched [Planche.mentionIa] off.
         if (bande == 0f) {
             if (m.marqueTraitees && img.second.traitement.isNotEmpty()) etiquetteTraitee(g, img.second.traitement, ri, k)
-            else if (img.second.retoucheIa) etiquetteTraitee(g, fr.f4ioz.satcombo.i18n.t("sstv_planche_ia"), ri, k)
+            else if (img.second.retoucheIa && mentionIa) etiquetteTraitee(g, fr.f4ioz.satcombo.i18n.t("sstv_planche_ia"), ri, k)
         }
     }
 

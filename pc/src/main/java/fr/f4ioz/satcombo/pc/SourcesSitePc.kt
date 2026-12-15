@@ -41,6 +41,8 @@ class SourcesSitePc(
 ) {
     /** Which version of an SSTV picture goes ([SitePc.versionSstv]), set by Main. */
     @Volatile var versionSstv: () -> fr.f4ioz.satcombo.demo.ApiCorrectionSstv.VersionSite = { fr.f4ioz.satcombo.demo.ApiCorrectionSstv.VersionSite.RECUE }
+    /** A telemetry document by its key ([PublicationTelemetrie.contenu]), set by Main. */
+    @Volatile var telemetrie: (String) -> SitePc.Contenu? = { null }
 
     /** A journal's pass with its FT8 / FT4 messages, by its id ([Ft8SitePc.contenu]), set by Main. */
     @Volatile var ft8: (String) -> SitePc.Contenu? = { null }
@@ -83,6 +85,7 @@ class SourcesSitePc(
         }
         SitePc.Genre.SSDV -> contenuSsdv(ref)
         SitePc.Genre.FT8 -> ft8(ref)
+        SitePc.Genre.TELEMETRIE -> telemetrie(ref)
         SitePc.Genre.VIDEO -> File(exports, ref).takeIf { File(ref).name == ref && ref.endsWith(".mp4") && it.isFile }?.let { f ->
             // « SatMe_ISS_20261003_135119Z_passage.mp4 »: its satellite and its time.
             val p = ref.removeSuffix(".mp4").split('_')

@@ -988,7 +988,7 @@ const Orbites = (function () {
       if (mode !== 'rejeu' || !sc.rj) return;
       const rj = sc.rj;
       if (rj.marques) rj.marques.forEach(o => o.retire && o.retire());
-      rj.marques = [];
+      rj.marques = []; rj.ftListe = undefined; rj.ftObjs = [];
       rj.images = (rj.donnees.marques || []).filter(m => m.k === 'SSTV' && m.f).sort((a, b) => a.a - b.a);
       (rj.donnees.marques || []).forEach(m => {
         const o = { m: m };
@@ -1040,8 +1040,70 @@ const Orbites = (function () {
       if (rayon2.visible) { const g = rayon2.geometry.attributes.position; g.setXYZ(0, aW.x, aW.y, aW.z); g.setXYZ(1, satP.x, satP.y, satP.z); g.needsUpdate = true; rayon2.material.opacity = .55 + .4 * Math.sin(now / 160 + 1); }
     }
     const passageSol = () => !!sc.enPassage && !sc.libre && OB.cam === 'sol';
+    /* The FT4/FT8 stations of the pass (rj.donnees.stationsFt(): [de, fin, lat, lon, callsign, locator, kind]): a dot where the locator says and its name from the
+       moment it was decoded, fading in its last 10 s; at most 60 names at once (the latest), the dots all. The names are made when first shown, again when the
+       wording (rj.donnees.ftMode()) changes. */
+    const FT_COUL = { moi: '#FF6B6B', qso: '#FF4FA3', cq: '#3FBE6E', x: '#AEB6C2' };
+    function rejeuStationsFt(t) {
+      const rj = sc.rj, liste = rj.donnees.stationsFt ? rj.donnees.stationsFt() : null;
+      if (liste !== rj.ftListe) {
+        (rj.ftObjs || []).forEach(o => { rejeuGp.remove(o.point); if (o.nom) { rejeuGp.remove(o.nom); if (o.nom.material && o.nom.material.map) o.nom.material.map.dispose(); } o.point.geometry.dispose(); o.point.material.dispose(); });
+        rj.ftListe = liste;
+        rj.ftObjs = (liste || []).map(q => {
+          const o = { q: q, nom: null, mode: '' };
+          o.point = new THREE.Mesh(new THREE.SphereGeometry(.006, 10, 6), new THREE.MeshBasicMaterial({ color: FT_COUL[q[6]] || FT_COUL.x, transparent: true }));
+          o.point.position.copy(local(q[2], q[3], 1.004)); o.point.visible = false; rejeuGp.add(o.point);
+          return o;
+        });
+      }
+      const mode = rj.donnees.ftMode ? rj.donnees.ftMode() : 'indicatif';
+      let noms = 0;
+      for (let i = rj.ftObjs.length - 1; i >= 0; i--) {
+        const o = rj.ftObjs[i], q = o.q, vu = t >= q[0] && t <= q[1];
+        o.point.visible = vu; if (o.nom) o.nom.visible = false;
+        if (!vu) continue;
+        const al = Math.min(1, (q[1] - t) / 10000); o.point.material.opacity = al;
+        if (noms >= 60) continue;
+        noms++;
+        if (!o.nom || o.mode !== mode) {
+          if (o.nom) { rejeuGp.remove(o.nom); if (o.nom.material && o.nom.material.map) o.nom.material.map.dispose(); }
+          const tx = mode === 'locator' ? q[5] : mode === 'les-deux' ? q[4] + ' · ' + q[5] : q[4];
+          o.nom = etiquette(tx, FT_COUL[q[6]] || FT_COUL.x, sc.style, 'contact'); o.nom.position.copy(local(q[2], q[3], 1.012)); o.nom.center.set(-.05, .5);
+          if (o.nom.material) o.nom.material.transparent = true; rejeuGp.add(o.nom); o.mode = mode;
+        }
+        o.nom.visible = true; if (o.nom.material) o.nom.material.opacity = al;
+      }
+    }
+    /* The links between the FT4/FT8 stations through the satellite (rj.donnees.liensFt(): [de, fin, tx, rx, txLat, txLon, rxLat, rxLon]): the station that sent
+       it goes up to the satellite (orange), the one called comes down (cyan), each fading in its last 4 s; one line set, at most 24 links at once. */
+    let liaLignes = null;
+    const LIA_UP = new THREE.Color('#F07A1F'), LIA_DOWN = new THREE.Color('#14A89A');
+    function rejeuLiensFt(t, satP) {
+      const rj = sc.rj, liste = rj.donnees.liensFt ? rj.donnees.liensFt() : null, MAXL = 24;
+      if (!liaLignes) {
+        const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(MAXL * 12), 3)); g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(MAXL * 12), 3));
+        liaLignes = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ vertexColors: true })); liaLignes.frustumCulled = false; liaLignes.renderOrder = 8; scene.add(liaLignes);
+      }
+      const pos = liaLignes.geometry.attributes.position, col = liaLignes.geometry.attributes.color; let n = 0;
+      if (liste && liste.length && satP) {
+        const seg = (lat, lon, vers, c, al, depuis) => {
+          if (n >= MAXL * 2) return;
+          const w = terre.localToWorld(local(lat, lon, 1.004)), a = depuis ? satP : w, b = depuis ? w : satP;
+          pos.setXYZ(n * 2, a.x, a.y, a.z); pos.setXYZ(n * 2 + 1, b.x, b.y, b.z); col.setXYZ(n * 2, c.r * al, c.g * al, c.b * al); col.setXYZ(n * 2 + 1, c.r * al, c.g * al, c.b * al); n++;
+        };
+        for (const k of liste) {
+          if (t < k[0] || t > k[1]) continue;
+          const al = Math.min(1, (k[1] - t) / 4000);
+          if (k[4] != null) seg(k[4], k[5], null, LIA_UP, al, false);
+          if (k[6] != null) seg(k[6], k[7], null, LIA_DOWN, al, true);
+        }
+      }
+      liaLignes.geometry.setDrawRange(0, n * 2); pos.needsUpdate = true; col.needsUpdate = true; liaLignes.visible = n > 0;
+    }
     function rejeuImage(t, stW, satP, now) {
       const rj = sc.rj; if (!rj || !rj.marques) return;
+      if (rj.donnees.stationsFt) rejeuStationsFt(t);
+      rejeuLiensFt(t, satP);
       let rang = 0;
       rj.marques.forEach(o => {
         const m = o.m, vu = t >= m.de;

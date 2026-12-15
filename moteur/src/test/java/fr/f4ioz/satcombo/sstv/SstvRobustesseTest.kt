@@ -10,6 +10,8 @@ package fr.f4ioz.satcombo.sstv
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.After
+import org.junit.Before
 import org.junit.Test
 import kotlin.math.PI
 import kotlin.math.abs
@@ -27,6 +29,13 @@ import kotlin.math.sqrt
  * way a receiver degrades them: in-band noise, overdrive, mistuning.
  */
 class SstvRobustesseTest {
+
+    // These measure the decoder's exactness on clean, noise-free, hard-edged signals: the band-pass
+    // ([BandePasseSstv]) rounds such edges a little (and is tested in BandePasseSstvTest, on the real corpus).
+    private var bandeAvant = true
+    @Before fun sansBande() { bandeAvant = RedecodageSstv.bandeParDefaut; RedecodageSstv.bandeParDefaut = false }
+    @After fun rendLaBande() { RedecodageSstv.bandeParDefaut = bandeAvant }
+
 
     private val fs = 44_100
 

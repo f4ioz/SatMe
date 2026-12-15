@@ -6,7 +6,8 @@
 # Guided install of SatMe-PC (this computer) or SatMe-Node (a Raspberry Pi
 # next to the antenna, for the MiniTiouner), on Debian, Ubuntu, Linux Mint
 # or Raspberry Pi OS. It looks at what is plugged in and ticks what goes
-# with it; you choose, it installs, it starts.
+# with it; you choose, it installs, it starts. Last, only when asked (nothing
+# ticked by default): the optional AI engines, installed by SatMe-PC itself.
 #
 #   curl -fsSL https://raw.githubusercontent.com/f4ioz/SatMe/main/installe-satme.sh -o installe-satme.sh
 #   bash installe-satme.sh            # the menus
@@ -252,6 +253,81 @@ Categories=HamRadio;Network;Science;
 EOF
   dit "$(m "SatMe-PC dans le menu des applications" "SatMe-PC in the applications menu")"
 fi
+
+# ------------------------------------------------------------ the optional AI engines (last, never without a « yes »)
+# Installed by SatMe-PC itself, through its local API (http://localhost:PORT/api/moteurs-ia), exactly as its « Installer »
+# buttons do: same checks (card, room, checksums), same folders, an install made by hand is found and left alone.
+# Nothing is chosen by default; with --oui this step is skipped.
+moteurs_ia() {
+  [ "$OUI" = 1 ] && return 0
+  oui "$(m "Installer aussi les moteurs d'IA (voix, sous-titres, traduction, musique, illustration, lecture d'images) ? Tout tourne sur ce PC ; plusieurs Go à télécharger, à la demande." "Also install the AI engines (voices, subtitles, translation, music, illustration, picture reading)? All runs on this PC; several GB to download, on request.")" 0 || return 0
+  command -v python3 >/dev/null 2>&1 || { dit "$(m "python3 manquant : installer les moteurs depuis la page (Réglages)." "python3 missing: install the engines from the page (Settings).")"; return 0; }
+  local GPU; GPU=$(nvidia-smi --query-gpu=name,memory.total --format=csv,noheader 2>/dev/null | head -1 || true)
+  dit "$(m "Carte graphique" "Graphics card") : ${GPU:-$(m "aucune carte NVIDIA (musique et illustration demandent une NVIDIA d'au moins 8 Go)" "no NVIDIA card (music and illustration need a NVIDIA with at least 8 GB)")}"
+  local ITEMS_IA=(
+    whisper    "$(m "Sous-titres, phonie → texte (faster-whisper, ~2 Go)" "Subtitles, speech to text (faster-whisper, ~2 GB)")" OFF
+    traduction "$(m "Traduction hors ligne (Argos, ~0,3 Go ; après les sous-titres)" "Offline translation (Argos, ~0.3 GB; after subtitles)")" OFF
+    voix       "$(m "Voix de synthèse français et anglais (Piper, ~0,3 Go)" "French and English synthetic voices (Piper, ~0.3 GB)")" OFF
+    clonage    "$(m "Voix clonée (OpenVoice, ~0,5 Go)" "Cloned voice (OpenVoice, ~0.5 GB)")" OFF
+    scunet     "$(m "Débruitage des images SSTV (SCUNet, ~0,2 Go)" "SSTV picture denoiser (SCUNet, ~0.2 GB)")" OFF
+    ollama     "$(m "Lecture des numéros SSTV : Ollama + qwen2.5vl:7b (~7,5 Go, processeur)" "SSTV number reading: Ollama + qwen2.5vl:7b (~7.5 GB, processor)")" OFF
+    musique    "$(m "Musique du Journal : ACE-Step 1.5 (~14,5 Go, NVIDIA ≥ 8 Go)" "Journal music: ACE-Step 1.5 (~14.5 GB, NVIDIA ≥ 8 GB)")" OFF
+    image      "$(m "Illustration de planche : FLUX.1-schnell (~16 Go, NVIDIA ≥ 8 Go)" "Sheet illustration: FLUX.1-schnell (~16 GB, NVIDIA ≥ 8 GB)")" OFF
+  )
+  local CHOIX_IA="" i
+  if [ "$UI" = whiptail ]; then
+    CHOIX_IA=$(whiptail --title "SatMe-PC — IA" --separate-output --checklist \
+      "$(m "Cocher les moteurs à installer (rien n'est coché d'origine) :" "Tick the engines to install (nothing is ticked by default):")" 20 86 8 \
+      "${ITEMS_IA[@]}" 3>&1 1>&2 2>&3 <"$TTY") || return 0
+  else
+    for ((i = 0; i < ${#ITEMS_IA[@]}; i += 3)); do oui "${ITEMS_IA[i+1]} ?" 0 && CHOIX_IA="$CHOIX_IA ${ITEMS_IA[i]}"; done
+  fi
+  CHOIX_IA=$(printf '%s\n' $CHOIX_IA)
+  [ -n "$CHOIX_IA" ] || return 0
+  # SatMe-PC running (started here when it is not), its port read from the startup file.
+  local P U k
+  P=$(sed -n 's/^port *= *\([0-9][0-9]*\).*/\1/p' "$CONF" 2>/dev/null | tail -1); P=${P:-8090}; U="http://localhost:$P"
+  if ! curl -fs -o /dev/null "$U/api/etat"; then
+    nohup "$CIBLE/bin/satme" >"$HOME/.satme-pc.log" 2>&1 &
+    for k in $(seq 1 60); do sleep 1; curl -fs -o /dev/null "$U/api/etat" && break; done
+  fi
+  curl -fs -o /dev/null "$U/api/moteurs-ia" || { dit "$(m "SatMe-PC ne répond pas : installer les moteurs depuis la page." "SatMe-PC does not answer: install the engines from the page.")"; return 0; }
+  # The licences of the large engines, shown before anything is fetched; « yes » means accepted.
+  local LIC=""
+  for k in ollama musique image; do
+    printf '%s\n' "$CHOIX_IA" | grep -qx "$k" || continue
+    LIC="$LIC$(curl -fs "$U/api/moteurs-ia/$k" | python3 -c 'import json,sys
+m=json.load(sys.stdin); print("* " + m["nom"] + " :")
+for l in m.get("licences", []): print("   - " + l["nom"] + " — " + l["licence"] + ((" (" + l["note"] + ")") if l.get("note") else "") + "  " + l.get("url", ""))' || true)
+"
+  done
+  local ACCEPTE=1
+  if [ -n "$LIC" ]; then
+    titre "$(m "Licences" "Licences")"; printf '%s' "$LIC"
+    oui "$(m "J'accepte ces licences (les poids sont téléchargés depuis leur source, jamais fournis avec SatMe)." "I accept these licences (the weights are downloaded from their source, never shipped with SatMe).")" 0 || ACCEPTE=0
+  fi
+  for k in whisper traduction voix clonage scunet ollama musique image; do
+    printf '%s\n' "$CHOIX_IA" | grep -qx "$k" || continue
+    case "$k" in ollama|musique|image) [ "$ACCEPTE" = 1 ] || { dit "$k : $(m "licences non acceptées, rien n'est fait" "licences not accepted, nothing done")"; continue; } ;; esac
+    titre "$(m "Moteur d'IA" "AI engine") : $k"
+    local R; R=$(curl -fs -X POST "$U/api/moteurs-ia/$k/installe?accepte=$ACCEPTE" || echo '{"ok":false,"erreur":"SatMe-PC ?"}')
+    if ! printf '%s' "$R" | python3 -c 'import json,sys; sys.exit(0 if json.load(sys.stdin).get("ok") else 1)'; then
+      dit "  $(printf '%s' "$R" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("erreur",""))')"; continue
+    fi
+    while :; do
+      sleep 3
+      local L; L=$(curl -fs "$U/api/moteurs-ia/$k" | python3 -c 'import json,sys
+m=json.load(sys.stdin); print("%d|%d|%s|%s" % (1 if m.get("enCours") else 0, round(100 * (m.get("progres") or 0)), (m.get("pause") or m.get("etape") or "").replace("|", " ")[:60], (m.get("erreur") or "").replace("|", " ")))') || continue
+      local EC PC ET ER; IFS='|' read -r EC PC ET ER <<<"$L"
+      printf '\r  %3s %%  %-62s' "$PC" "$ET"
+      [ "$EC" = 1 ] && continue
+      echo; if [ -n "$ER" ]; then dit "  $(m "échec" "failed") : $ER"; else dit "  $(m "installé" "installed")"; fi
+      break
+    done
+  done
+  dit "$(m "État et désinstallation : dans la page de SatMe-PC, là où chaque fonction se trouve." "State and uninstalling: in SatMe-PC's page, where each feature lives.")"
+}
+moteurs_ia
 
 titre "$(m "C'est prêt" "Ready")"
 dit "$(m "Lancer SatMe-PC" "Start SatMe-PC"): $CIBLE/lance-satme.sh   ($(m "puis" "then") http://localhost:8090/)"

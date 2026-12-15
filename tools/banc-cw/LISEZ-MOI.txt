@@ -1,0 +1,30 @@
+Banc d'essai CW (outils du développeur, hors produit)
+
+1. Test Kotlin : ./gradlew :pc:test --tests 'fr.f4ioz.satcombo.cw.skimmer.BancCwTest'
+   (nice -n 19 ionice -c3, --max-workers=2). Écrit build/reports/banc-cw/{reels,synthese}[-avant].json et les WAV synthétiques.
+   Garde : pc/src/test/resources/.../banc/reference.json ; BANC_CW_ECRIT=1 le réécrit.
+2. Clips réels : hors dépôt (QSO de tiers), dans $BANC_CW_DIR (~/.satme/banc-cw). Liste, références, provenance :
+   pc/src/test/resources/.../banc/manifeste.json. Refaits par :
+   python tools/banc-cw/banc_cw.py extrait <enregistrement.wav> <id> <début s> <fin s>
+   Pour écrire une référence : python tools/banc-cw/banc_cw.py enveloppe <clip.wav> <Hz> [--de s --a s] [--brut]
+3. Juge DeepCW (MIT, ONNX Runtime CPU, jamais embarqué) : python -m venv v; v/bin/pip install numpy scipy onnxruntime
+   DEEPCW=~/lecture-autres/deepcw-engine v/bin/python tools/banc-cw/banc_cw.py juge --synthese build/reports/banc-cw
+4. Rapport : python tools/banc-cw/banc_cw.py rapport build/reports/banc-cw --juge juge-deepcw.json
+Licence des poids DeepCW : MIT (c) 2026 e04, fichier LICENSE du dépôt deepcw-engine (revérifié le 2026-11-08, voir banc_cw.py).
+
+5. Corpus réel vérifié (lot cwia, 2026-12-01) : tools/banc-cw/corpus/ (outils seulement ; les clips et leurs références
+   restent dans $CW_CORPUS, ~/lecture-autres/cw-corpus par défaut : QSO de tiers, jamais dans le dépôt).
+   PYTHON=<python avec numpy scipy onnxruntime>
+   trouve_cw.py audio <wav SatMe...> > candidats/sat.json ; trouve_cw.py iq <sigmf-data TellusMe...> > candidats/hf.json
+   corpus.py choisis | extrais (HF)  ;  corpus.py tri (satellites : garde ce que DeepCW lit comme du CW)
+   corpus.py juge (DeepCW large + étroit + lecture à la règle des durées)  ;  corpus.py reference (consensus)
+   Référence : un mot est vérifié si la règle donne les mêmes lettres que DeepCW large, probable si DeepCW étroit
+   les donne, sinon « * » (joker, ne compte pas). Les lecteurs de SatMe ne votent pas.
+   Banc : BANC_CW_MANIF=$CW_CORPUS/clips BANC_CW_VARIANTES=base,beta0,... ./gradlew :pc:test --tests '*BancCwCorpusTest'
+   puis python3 tools/banc-cw/corpus/note.py pc/build/reports/banc-cw/corpus.json --groupes
+
+6. Suivi de la note (lot cwsuivi, 2026-12-01) : le banc suit la note avec le SuiviNoteCw du skimmer.
+   BANC_CW_SUIVI=ancien (ancien suivi ±3 cases, 1/10) | suivi | suivi+fin (défaut : canal accordé au hertz pour
+   les décodeurs rapide et fin) ; « -v<Hz/s> » change l'ouverture de la fenêtre. Dans BancCwCorpusTest :
+   BANC_CW_VARIANTES=suivi:ancien,suivi:suivi+fin. BANC_CW_TRACE=1 imprime la note suivie (lignes SUIVI).
+   Gradle ne relance pas un test quand seul l'environnement change : ajouter --rerun.

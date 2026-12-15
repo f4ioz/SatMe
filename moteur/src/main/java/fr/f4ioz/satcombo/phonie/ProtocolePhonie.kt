@@ -32,6 +32,9 @@ import java.io.DataOutputStream
  * "avg_logprob":-0.3,"no_speech_prob":0.02,"compression":1.2}],"traduction":"…"}`, or `{"id":7,"erreur":"…"}`.
  * With a "cible": each segment's `"traduction"` too, `"langue_cible":"fr"` (the language the
  * translation is in, "" when none), `"traduction_s"`, and `"traduction_erreur"` (a pair missing…).
+ *
+ * Text only ([trameTraduction], the subtitles' lines): the header `{"id":8,"tache":"traduis","de":"en","cible":"fr","textes":["…"]}`
+ * and no sound; the answer `{"id":8,"traductions":["…"],"langue_cible":"fr"}` (one per text, in order), or `{"id":8,"erreur":"…"}`.
  */
 object ProtocolePhonie {
 
@@ -39,12 +42,21 @@ object ProtocolePhonie {
 
     /** The frame for one piece: [pcm] at 16 kHz, −1…1. */
     fun trame(id: Long, pcm: FloatArray, langue: String = "", traduire: Boolean = false, cible: String = "",
-              prompt: String = "", mots: String = ""): ByteArray {
+              prompt: String = "", mots: String = "", horodateMots: Boolean = false, sensibilite: Double = -1.0,
+              nettoyer: Boolean = false, ameliore: Boolean = false, langues: List<String> = emptyList(),
+              /** The light cleaning only (voice band, gentle denoising: « Traduction parlée »), when [nettoyer] is not asked. */
+              nettoyerLeger: Boolean = false): ByteArray {
         val entete = JSONObject().put("id", id).put("langue", langue).put("tache", "transcribe")
             .put("traduire", traduire).put("rate", RATE).put("format", "s16le")
             .apply { if (cible.isNotBlank()) put("cible", cible) }
             .apply { if (prompt.isNotBlank()) put("prompt", prompt) }
-            .apply { if (mots.isNotBlank()) put("mots", mots) }.toString().toByteArray(Charsets.UTF_8)
+            .apply { if (mots.isNotBlank()) put("mots", mots) }
+            .apply { if (horodateMots) put("horodatage_mots", true) }
+            .apply { if (sensibilite >= 0) put("sensibilite", sensibilite) }
+            // The sound cleaned before Whisper, the improved decoding settings, the short list the language is found among (satme_phonie.py).
+            .apply { if (nettoyer) put("nettoyer", true) else if (nettoyerLeger) put("nettoyer", "leger") }
+            .apply { if (ameliore) put("ameliore", true) }
+            .apply { if (langues.isNotEmpty()) put("langues", org.json.JSONArray(langues)) }.toString().toByteArray(Charsets.UTF_8)
         val o = ByteArrayOutputStream(entete.size + pcm.size * 2 + 8)
         val d = DataOutputStream(o)
         d.writeInt(entete.size); d.write(entete)
@@ -55,6 +67,16 @@ object ProtocolePhonie {
             b[2 * i] = s.toByte(); b[2 * i + 1] = (s shr 8).toByte()
         }
         d.write(b)
+        return o.toByteArray()
+    }
+
+    /** Translate [textes] from [de] into [cible], each on its own (the subtitles' lines): a frame without sound. */
+    fun trameTraduction(id: Long, textes: List<String>, de: String, cible: String): ByteArray {
+        val entete = JSONObject().put("id", id).put("tache", "traduis").put("de", de).put("cible", cible)
+            .put("textes", JSONArray(textes)).toString().toByteArray(Charsets.UTF_8)
+        val o = ByteArrayOutputStream(entete.size + 8)
+        val d = DataOutputStream(o)
+        d.writeInt(entete.size); d.write(entete); d.writeInt(0)
         return o.toByteArray()
     }
 
@@ -74,7 +96,12 @@ object ProtocolePhonie {
     data class Morceau(val debutS: Double, val finS: Double, val texte: String,
                        val avgLogprob: Double, val noSpeechProb: Double, val compression: Double = 1.0,
                        /** This segment translated ("" when not asked, or with Whisper's whole-over translation). */
-                       val traduction: String = "")
+                       val traduction: String = "",
+                       /** Each word with its own times (only when asked, [trame] « horodatage_mots »). */
+                       val mots: List<Mot> = emptyList())
+
+    /** A word, its text as Whisper writes it (a leading space when it begins a word), from [debutS] to [finS] in the piece. */
+    data class Mot(val debutS: Double, val finS: Double, val texte: String, val proba: Double = 1.0)
 
     sealed class Message {
         data class Pret(val modele: String, val calcul: String, val type: String, val chargeS: Double, val repli: String) : Message()
@@ -86,6 +113,8 @@ object ProtocolePhonie {
                            val traductionErreur: String = "", val traductionS: Double = 0.0) : Message() {
             val texte: String get() = morceaux.joinToString(" ") { it.texte.trim() }.trim()
         }
+        /** Texts translated ([trameTraduction]): one per text asked, in order, into [langueCible]. */
+        data class Traductions(val id: Long, val textes: List<String>, val langueCible: String) : Message()
         data class Erreur(val id: Long?, val texte: String, val fatale: Boolean) : Message()
         data class Progres(val texte: String, val mo: Double) : Message()
         object Autre : Message()
@@ -98,13 +127,19 @@ object ProtocolePhonie {
             j.has("erreur") -> Message.Erreur(if (j.has("id")) j.optLong("id") else null, j.optString("erreur"), j.optBoolean("fatal", false))
             j.optBoolean("pret", false) -> Message.Pret(j.optString("modele"), j.optString("calcul"), j.optString("type"),
                 j.optDouble("charge_s", 0.0), j.optString("repli"))
+            j.has("id") && j.has("traductions") -> {
+                val a = j.optJSONArray("traductions") ?: JSONArray()
+                Message.Traductions(j.optLong("id"), (0 until a.length()).map { a.optString(it) }, j.optString("langue_cible"))
+            }
             j.has("id") && j.has("segments") -> {
                 val s = j.optJSONArray("segments") ?: JSONArray()
                 Message.Reponse(j.optLong("id"), j.optString("langue"), j.optDouble("proba", 0.0), j.optDouble("calcul_s", 0.0),
                     (0 until s.length()).mapNotNull { s.optJSONObject(it) }.map {
                         Morceau(it.optDouble("debut", 0.0), it.optDouble("fin", 0.0), it.optString("texte"),
                             it.optDouble("avg_logprob", 0.0), it.optDouble("no_speech_prob", 0.0), it.optDouble("compression", 1.0),
-                            it.optString("traduction"))
+                            it.optString("traduction"),
+                            it.optJSONArray("mots")?.let { a -> (0 until a.length()).mapNotNull { k -> a.optJSONArray(k) }
+                                .map { w -> Mot(w.optDouble(0, 0.0), w.optDouble(1, 0.0), w.optString(2), w.optDouble(3, 1.0)) } } ?: emptyList())
                     }, j.optString("traduction"),
                     // An older helper translated into English only, without saying so.
                     if (j.has("langue_cible")) j.optString("langue_cible") else if (j.optString("traduction").isNotBlank()) "en" else "",

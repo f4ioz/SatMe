@@ -64,6 +64,58 @@ class LectureDiapoTest {
         return px
     }
 
+    /** Series 35's real pictures (9 November 2026, callsigns blanked): file → slide read by eye. */
+    private val REELLES_35 = mapOf("20261109_190537" to 5, "20261109_190808" to 6, "20261109_191047" to 7, "20261109_191352" to 8)
+
+    private fun reelle35(nom: String): IntArray {
+        val b = ImageIO.read(javaClass.getResourceAsStream("/sstv-serie35/$nom.png")!!)
+        return b.getRGB(0, 0, b.width, b.height, null, 0, b.width).also { assertTrue(b.width == 320) }
+    }
+
+    @Test fun la_serie_35_se_lit_sur_les_images_reelles() {
+        var justes = 0; var faux = 0
+        for ((nom, n) in REELLES_35) {
+            val b = ImageIO.read(javaClass.getResourceAsStream("/sstv-serie35/$nom.png")!!)
+            val l = LectureDiapo.litTout(b.getRGB(0, 0, b.width, b.height, null, 0, b.width), b.width, b.height)
+            if (l.diapo == n) justes++ else if (l.diapo != 0) faux++
+            assertEquals("serie de $nom", 35, l.serie)
+        }
+        assertEquals(0, faux)
+        assertTrue("$justes/${REELLES_35.size} lues", justes * 10 >= REELLES_35.size * 9)
+    }
+
+    @Test fun la_serie_35_reelle_decalee_ou_coupee_ne_donne_jamais_un_faux_numero() {
+        for ((nom, n) in REELLES_35) {
+            val b = ImageIO.read(javaClass.getResourceAsStream("/sstv-serie35/$nom.png")!!)
+            val px = b.getRGB(0, 0, b.width, b.height, null, 0, b.width)
+            // Moved up (a picture begun late), moved sideways by the line's jitter, noisy: right or not read, never wrong.
+            for (dy in listOf(0, -12, -40)) for (dx in listOf(-2, 0, 2)) for (bruit in listOf(0.0, 12.0)) {
+                val r = hasard(n * 1000L + dy + dx)
+                val q = IntArray(px.size) { 0xFF shl 24 }
+                for (y in 0 until b.height) for (x in 0 until 320) {
+                    val sy = y - dy; val sx = x - dx
+                    if (sy !in 0 until b.height || sx !in 0..319) continue
+                    val c = px[sy * 320 + sx]
+                    fun k(sh: Int) = (((c shr sh) and 0xFF) + r.nextGaussian() * bruit).toInt().coerceIn(0, 255)
+                    q[y * 320 + x] = (0xFF shl 24) or (k(16) shl 16) or (k(8) shl 8) or k(0)
+                }
+                val l = LectureDiapo.litTout(q, 320, b.height)
+                assertTrue("$nom dy=$dy dx=$dx bruit=$bruit lu ${l.diapo}", l.diapo == 0 || l.diapo == n)
+            }
+        }
+    }
+
+    @Test fun un_nombre_de_la_serie_35_sans_motif_n_est_pas_lu() {
+        // Slide 5's footer with its figure wiped out: nothing to read, not a neighbour's number.
+        val px = reelle35("20261109_190537")
+        val l0 = LectureDiapo.litTout(px, 320, 144)
+        assertEquals(5, l0.diapo)
+        val g = LectureDiapo.gris(px, 320, 144)
+        val (x, y, _) = LectureDiapo.cherche(g, LectureDiapo.SERIE_35)!!
+        for (r in 0 until 19) for (c in x - 14 until x) px[(y + r) * 320 + c] = 0xFF000000.toInt()
+        assertEquals(0, LectureDiapo.litTout(px, 320, 144).diapo)
+    }
+
     @Test fun la_serie_33_en_jaune_coupee_par_le_bas() {
         val s = LectureDiapo.SERIE_33
         // As received: the second line cut two rows short, then four (a picture begun late is moved down by its start).
@@ -80,7 +132,7 @@ class LectureDiapoTest {
         val px = diapo(s, 9, 173, 158, JAUNE, 5L)
         val r = hasard(6)
         for (y in 170 until 240) for (x in 0 until 320) if (r.nextInt(3) == 0) px[y * 320 + x] = (0xFF shl 24) or (r.nextInt(256) shl 8)
-        assertEquals(LectureDiapo.Lecture(9, 12, 33), LectureDiapo.litTout(px, 320, 240))
+        LectureDiapo.litTout(px, 320, 240).let { assertEquals(9, it.diapo); assertEquals(12, it.sur); assertEquals(33, it.serie) }
     }
 
     @Test fun les_numeros_jamais_recus_de_la_serie_33_se_lisent_aussi() {

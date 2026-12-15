@@ -58,6 +58,10 @@ class InstallPhoniePc(val dossier: File, private val windows: Boolean = OutilsPc
         listOf(python, ecritScript().absolutePath, "--modele", modele, "--modeles", modeles.absolutePath, "--calcul", calcul,
             "--traduction", traduction.absolutePath)
 
+    /** The helper translating only (no Whisper, the pairs on the processor): « Traduction parlée »'s translation stage. */
+    fun commandeTraduction(python: String): List<String> =
+        listOf(python, ecritScript().absolutePath, "--traduction-seule", "--modeles", modeles.absolutePath, "--traduction", traduction.absolutePath)
+
     // ------------------------------------------------------------------ what is there
 
     /** The NVIDIA card (name, memory), "" when none or no driver. */

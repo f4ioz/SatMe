@@ -62,7 +62,13 @@ object AdifImport {
             val debut = m.range.last + 1
             // Length past the end of text: take what remains rather than throw.
             // A truncated callsign beats a lost import.
-            val fin = (debut + longueur).coerceAtMost(enregistrement.length)
+            // ADIF counts UTF-8 bytes (« São Paulo » is 10): the value ends after that many bytes; a writer that counted
+            // characters instead is read too (the end that lands on the next tag wins, the bytes first).
+            val parChars = (debut + longueur).coerceAtMost(enregistrement.length)
+            var parOctets = debut; var o = 0
+            while (parOctets < enregistrement.length && o < longueur) { o += enregistrement[parOctets].toString().toByteArray(Charsets.UTF_8).size; parOctets++ }
+            fun bord(i: Int) = enregistrement.substring(i).trimStart().let { it.isEmpty() || it.startsWith("<") }
+            val fin = if (parOctets != parChars && !bord(parOctets) && bord(parChars)) parChars else parOctets
             if (longueur > 0) out[nom] = enregistrement.substring(debut, fin)
             i = fin
         }
@@ -215,5 +221,54 @@ object AdifImport {
                 champs = ChampsAdif.deAdif(f))
         }
         return out.sortedBy { it.quandMs }
+    }
+    /** Every contact of an ADIF, terrestrial or satellite, in full ([entrees]), and what was left out. */
+    class Contacts(val entrees: List<LogEntry>, val lus: Int, val sansIndicatif: Int, val sansDate: Int)
+
+    /**
+     * Every record of [texte] as a [LogEntry] — the logbook's own import, shared by SatMe-PC and TellusMe (one
+     * format, the same fields both ways: what [Adif.export] writes comes back the same). A record without a callsign
+     * or a readable date is counted and skipped, never fatal. Nothing is merged here: the caller decides (FusionCarnet).
+     */
+    fun entrees(texte: String): Contacts {
+        val corps = texte.split(Regex("<EOH>", RegexOption.IGNORE_CASE), 2).let { if (it.size == 2) it[1] else texte }
+        val out = ArrayList<LogEntry>()
+        var lus = 0; var sansIndicatif = 0; var sansDate = 0
+        corps.split(Regex("<EOR>", RegexOption.IGNORE_CASE)).forEach { bloc ->
+            if (!bloc.contains('<')) return@forEach
+            val f = champs(bloc)
+            if (f.isEmpty()) return@forEach
+            lus++
+            val call = f["CALL"].orEmpty().trim().uppercase()
+            if (call.isEmpty()) { sansIndicatif++; return@forEach }
+            val quand = instant(f["QSO_DATE"].orEmpty(), f["TIME_ON"].orEmpty())
+            if (quand == null) { sansDate++; return@forEach }
+            val fin = instant(f["QSO_DATE_OFF"].orEmpty().ifBlank { f["QSO_DATE"].orEmpty() }, f["TIME_OFF"].orEmpty())?.takeIf { it > quand } ?: 0L
+            fun mhz(k: String) = f[k]?.trim()?.replace(',', '.')?.toDoubleOrNull()?.takeIf { it > 0.0 } ?: 0.0
+            // FREQ is what the station transmits on, FREQ_RX what it listens on; a terrestrial contact has one of them.
+            val tx = mhz("FREQ"); val rx = mhz("FREQ_RX").takeIf { it > 0.0 } ?: tx
+            // The finer name: FT4 (MFSK/FT4), USB or LSB (SSB/USB) — read back by Adif.modeOf to the same pair.
+            val mode = f["SUBMODE"].orEmpty().trim().ifBlank { f["MODE"].orEmpty().trim() }.uppercase()
+            val sonCarre = f["GRIDSQUARE"].orEmpty().trim().uppercase()
+            val saGrille = Adif.grilles(f["VUCC_GRIDS"].orEmpty())
+            val monCarre = f["MY_GRIDSQUARE"].orEmpty().trim().uppercase()
+            val monGrilles = Adif.grilles(f["MY_VUCC_GRIDS"].orEmpty())
+            val e = LogEntry(timeMs = quand, satName = f["SAT_NAME"].orEmpty().trim(), catnum = 0, azimuthDeg = 0.0,
+                elevationDeg = f["ANT_EL"]?.trim()?.toDoubleOrNull() ?: -1.0,
+                myLocator = if (Adif.estUneGrille(monCarre)) "" else monCarre,
+                myGrids = if (monGrilles.size >= 2) monGrilles.joinToString(",") else "",
+                callsign = call,
+                theirLocator = if (saGrille.size >= 2) saGrille.joinToString(",") else if (Adif.estUneGrille(sonCarre)) "" else sonCarre,
+                note = f["COMMENT"].orEmpty().trim().ifBlank { f["NOTES"].orEmpty().trim() },
+                nom = f["NAME"].orEmpty().trim(), qth = f["QTH"].orEmpty().trim(), courriel = f["EMAIL"].orEmpty().trim(),
+                mode = mode, rstSent = f["RST_SENT"].orEmpty().trim(), rstRcvd = f["RST_RCVD"].orEmpty().trim(),
+                downlinkMhz = rx, uplinkMhz = tx.takeIf { it > 0.0 } ?: rx,
+                swl = f["SWL"].orEmpty().trim().equals("Y", true), finMs = fin,
+                propMode = f["PROP_MODE"].orEmpty().trim().uppercase().takeUnless { it == "SAT" }.orEmpty(),
+                puissanceW = f["TX_PWR"]?.trim()?.replace(',', '.')?.removeSuffix("W")?.removeSuffix("w")?.trim()?.toDoubleOrNull()?.takeIf { it > 0.0 } ?: 0.0,
+                origine = f[Adif.TAG_ORIGINE].orEmpty().trim(), enreg = f[Adif.TAG_ENREG].orEmpty().trim())
+            out += ChampsAdif.deAdif(f).let { if (it.isEmpty()) e else ChampsAdif.avec(e, it) }
+        }
+        return Contacts(out, lus, sansIndicatif, sansDate)
     }
 }

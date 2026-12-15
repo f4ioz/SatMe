@@ -181,9 +181,2137 @@
    "fr": "Enregistrement du son en cours",
    "en": "Recording the sound"
   },
+  "ec_son_poste": {
+   "fr": "Son du poste…",
+   "en": "Son du poste…"
+  },
+  "ec_deconnecte": {
+   "fr": "Son déconnecté",
+   "en": "Sound disconnected"
+  },
+  "ec_on": {
+   "fr": "connectée",
+   "en": "connected"
+  },
+  "ec_off": {
+   "fr": "déconnectée",
+   "en": "disconnected"
+  },
+  "ec_aucun": {
+   "fr": "Aucun décodeur lancé : un clic sur son nom le lance.",
+   "en": "No decoder running: click a name to start it."
+  },
+  "ec_et": {
+   "fr": " et ",
+   "en": " and "
+  },
+  "ec_ecoute": {
+   "fr": " écoute ",
+   "en": " listens to "
+  },
+  "ec_ecoutent": {
+   "fr": " écoutent ",
+   "en": " listen to "
+  },
+  "ec_attend": {
+   "fr": " attend le son : il est déconnecté (Son du poste)",
+   "en": " is waiting for sound: it is disconnected (Son du poste)"
+  },
+  "ec_attendent": {
+   "fr": " attendent le son : il est déconnecté (Son du poste)",
+   "en": " are waiting for sound: it is disconnected (Son du poste)"
+  },
+  "ec_cette": {
+   "fr": "cette source",
+   "en": "this source"
+  },
+  "ec_src_phonie": {
+   "fr": "la source réglée dans sa carte",
+   "en": "the source set in its own card"
+  },
+  "ec_src_sdr": {
+   "fr": "le récepteur SDR",
+   "en": "the SDR receiver"
+  },
+  "ec_clic_arret": {
+   "fr": " est à l’écoute — clic : l’arrêter",
+   "en": " is listening — click to stop it"
+  },
+  "ec_clic_lance": {
+   "fr": " est arrêté — clic : le lancer",
+   "en": " is stopped — click to start it"
+  },
+  "ec_regler": {
+   "fr": "Régler dans Son du poste…",
+   "en": "Set up in Son du poste…"
+  },
+  "ec_connecter": {
+   "fr": "Connecter dans Son du poste…",
+   "en": "Connect in Son du poste…"
+  },
+  "ec_lance": {
+   "fr": " : décodeur lancé",
+   "en": ": decoder started"
+  },
+  "ec_arrete": {
+   "fr": " : décodeur arrêté",
+   "en": ": decoder stopped"
+  },
   "ap_disposition": {
    "fr": "⊞ Disposition",
    "en": "⊞ Layout"
+  },
+  "ap_facile": {
+   "fr": "Facile",
+   "en": "Easy"
+  },
+  "ap_facile_d": {
+   "fr": "gros boutons, six onglets, réception seulement",
+   "en": "big buttons, six tabs, receive only"
+  },
+  "fc_nom": {
+   "fr": "Facile",
+   "en": "Easy"
+  },
+  "fc_rx": {
+   "fr": "Émission désarmée · réception seulement",
+   "en": "Transmit disarmed · receive only"
+  },
+  "fc_tx": {
+   "fr": "TX en cours : STOP (Décoder › CW) ou interface complète",
+   "en": "TX on: STOP (Decode › CW) or the complete interface"
+  },
+  "fc_complete_btn": {
+   "fr": "Interface complète",
+   "en": "Complete interface"
+  },
+  "fc_t_satellites": {
+   "fr": "Satellites",
+   "en": "Satellites"
+  },
+  "fc_t_suivre": {
+   "fr": "Suivre",
+   "en": "Follow"
+  },
+  "fc_t_carnet": {
+   "fr": "Carnet",
+   "en": "Log"
+  },
+  "fc_t_decoder": {
+   "fr": "Décoder",
+   "en": "Decode"
+  },
+  "fc_t_passages": {
+   "fr": "Passages",
+   "en": "Passes"
+  },
+  "fc_t_reglages": {
+   "fr": "Réglages",
+   "en": "Settings"
+  },
+  "fc_cherche": {
+   "fr": "Chercher un satellite : ISS, SO-50…",
+   "en": "Find a satellite: ISS, SO-50…"
+  },
+  "fc_favoris": {
+   "fr": "★ Favoris",
+   "en": "★ Favourites"
+  },
+  "fc_tous": {
+   "fr": "Tous",
+   "en": "All"
+  },
+  "fc_direction": {
+   "fr": "Direction",
+   "en": "Direction"
+  },
+  "fc_elevation": {
+   "fr": "Élévation",
+   "en": "Elevation"
+  },
+  "fc_fin": {
+   "fr": "Fin du passage",
+   "en": "End of pass"
+  },
+  "fc_debut": {
+   "fr": "Début du passage",
+   "en": "Start of pass"
+  },
+  "fc_rx_f": {
+   "fr": "Tu reçois (RX)",
+   "en": "You receive (RX)"
+  },
+  "fc_tx_f": {
+   "fr": "Montée (TX), pour info",
+   "en": "Uplink (TX), for info"
+  },
+  "fc_tx_note": {
+   "fr": "affichage seulement : rien n'est émis d'ici",
+   "en": "display only: nothing is transmitted from here"
+  },
+  "fc_indicatif": {
+   "fr": "Indicatif",
+   "en": "Callsign"
+  },
+  "fc_locator": {
+   "fr": "Locator (facultatif)",
+   "en": "Locator (optional)"
+  },
+  "fc_note": {
+   "fr": "Note (facultatif)",
+   "en": "Note (optional)"
+  },
+  "fc_rs": {
+   "fr": "Report envoyé",
+   "en": "Report sent"
+  },
+  "fc_rr": {
+   "fr": "Report reçu",
+   "en": "Report received"
+  },
+  "fc_enregistrer": {
+   "fr": "Enregistrer le contact",
+   "en": "Save the contact"
+  },
+  "fc_derniers": {
+   "fr": "Derniers contacts",
+   "en": "Latest contacts"
+  },
+  "fc_adif": {
+   "fr": "Exporter en ADIF",
+   "en": "Export as ADIF"
+  },
+  "fc_envoyer": {
+   "fr": "Envoyer au carnet en ligne",
+   "en": "Send to the online log"
+  },
+  "fc_tous_sats": {
+   "fr": "Tous les satellites",
+   "en": "All satellites"
+  },
+  "fc_suivi_seul": {
+   "fr": "Le satellite suivi",
+   "en": "The followed satellite"
+  },
+  "fc_reg_theme": {
+   "fr": "Thème",
+   "en": "Theme"
+  },
+  "fc_reg_station": {
+   "fr": "Ma station",
+   "en": "My station"
+  },
+  "fc_reg_station_d": {
+   "fr": "L'indicatif, le locator, le poste et le rotor se règlent dans l'interface complète (Réglages).",
+   "en": "Callsign, locator, rig and rotator are set in the complete interface (Settings)."
+  },
+  "fc_reg_complets": {
+   "fr": "Tous les réglages",
+   "en": "All settings"
+  },
+  "fc_reg_interface": {
+   "fr": "Interface",
+   "en": "Interface"
+  },
+  "fc_reg_interface_d": {
+   "fr": "Le choix est gardé par SatMe-PC. L'interface complète offre aussi l'émission, désarmée ici.",
+   "en": "The choice is kept by SatMe-PC. The complete interface also offers transmitting, which is disarmed here."
+  },
+  "fc_rose": {
+   "fr": "N,NNE,NE,ENE,E,ESE,SE,SSE,S,SSO,SO,OSO,O,ONO,NO,NNO",
+   "en": "N,NNE,NE,ENE,E,ESE,SE,SSE,S,SSW,SW,WSW,W,WNW,NW,NNW"
+  },
+  "fc_en_cours": {
+   "fr": "Passage en cours",
+   "en": "Pass in progress"
+  },
+  "fc_fin_dans": {
+   "fr": "fin dans",
+   "en": "ends in"
+  },
+  "fc_dans": {
+   "fr": "Dans",
+   "en": "In"
+  },
+  "fc_elmax": {
+   "fr": "élévation max",
+   "en": "max elevation"
+  },
+  "fc_fav": {
+   "fr": "Favori",
+   "en": "Favourite"
+  },
+  "fc_suivi": {
+   "fr": "Suivi ✓",
+   "en": "Following ✓"
+  },
+  "fc_suivre": {
+   "fr": "Suivre",
+   "en": "Follow"
+  },
+  "fc_aucun_fav": {
+   "fr": "Aucun favori : touche « Tous » puis ☆ pour en choisir.",
+   "en": "No favourite yet: touch “All”, then ☆ to pick some."
+  },
+  "fc_aucun": {
+   "fr": "Aucun satellite ne correspond.",
+   "en": "No satellite matches."
+  },
+  "fc_aucun_suivi": {
+   "fr": "Aucun satellite suivi",
+   "en": "No satellite followed"
+  },
+  "fc_aucun_suivi_d": {
+   "fr": "Choisis un satellite : le poste et le rotor le suivront.",
+   "en": "Pick a satellite: the rig and the rotator will follow it."
+  },
+  "fc_reprendre": {
+   "fr": "Reprendre",
+   "en": "Resume"
+  },
+  "fc_choisir": {
+   "fr": "Choisir un satellite",
+   "en": "Choose a satellite"
+  },
+  "fc_arreter": {
+   "fr": "Arrêter le suivi",
+   "en": "Stop following"
+  },
+  "fc_monte": {
+   "fr": "MONTE",
+   "en": "RISING"
+  },
+  "fc_descend": {
+   "fr": "DESCEND",
+   "en": "SETTING"
+  },
+  "fc_prochain": {
+   "fr": "Prochain passage dans",
+   "en": "Next pass in"
+  },
+  "fc_se_leve": {
+   "fr": "se lève au",
+   "en": "rises in the"
+  },
+  "fc_monte_a": {
+   "fr": "monte à",
+   "en": "peaks at"
+  },
+  "fc_pas_de_passage": {
+   "fr": "Pas de passage prévu pour le moment.",
+   "en": "No pass expected for now."
+  },
+  "fc_poste": {
+   "fr": "Poste",
+   "en": "Rig"
+  },
+  "fc_rotor": {
+   "fr": "Rotor",
+   "en": "Rotator"
+  },
+  "fc_simule": {
+   "fr": "simulé",
+   "en": "simulated"
+  },
+  "fc_non_connecte": {
+   "fr": "non connecté",
+   "en": "not connected"
+  },
+  "fc_doppler": {
+   "fr": "Doppler",
+   "en": "Doppler"
+  },
+  "fc_au_sat": {
+   "fr": "au satellite",
+   "en": "at the satellite"
+  },
+  "fc_passages": {
+   "fr": "passages",
+   "en": "passes"
+  },
+  "fc_jusqua": {
+   "fr": "jusqu'à",
+   "en": "until"
+  },
+  "fc_aucun_passage": {
+   "fr": "Aucun passage à venir.",
+   "en": "No pass to come."
+  },
+  "fc_choisis_sat": {
+   "fr": "Choisis d'abord un satellite",
+   "en": "Choose a satellite first"
+  },
+  "fc_le_contact": {
+   "fr": "Le contact",
+   "en": "The contact"
+  },
+  "fc_le_contact_d": {
+   "fr": "Tape un indicatif : son nom, son lieu, la distance et le cap apparaissent ici.",
+   "en": "Type a callsign: its name, place, distance and bearing show up here."
+  },
+  "fc_locator_l": {
+   "fr": "Locator",
+   "en": "Locator"
+  },
+  "fc_cap": {
+   "fr": "cap",
+   "en": "bearing"
+  },
+  "fc_deja": {
+   "fr": "Déjà contacté",
+   "en": "Already worked"
+  },
+  "fc_fois": {
+   "fr": "fois",
+   "en": "times"
+  },
+  "fc_fois1": {
+   "fr": "fois",
+   "en": "time"
+  },
+  "fc_nouveau": {
+   "fr": "Nouveau contact !",
+   "en": "New contact!"
+  },
+  "fc_le_passage": {
+   "fr": "Le passage",
+   "en": "The pass"
+  },
+  "fc_pas_de_sat": {
+   "fr": "Aucun satellite suivi.",
+   "en": "No satellite followed."
+  },
+  "fc_dans_min": {
+   "fr": "dans",
+   "en": "in"
+  },
+  "fc_maintenant": {
+   "fr": "maintenant",
+   "en": "now"
+  },
+  "fc_bande": {
+   "fr": "Dans la bande du satellite",
+   "en": "Inside the satellite band"
+  },
+  "fc_pb_dans": {
+   "fr": "Dans la bande",
+   "en": "In the band"
+  },
+  "fc_pb_bord": {
+   "fr": "Près du bord de la bande",
+   "en": "Near the band edge"
+  },
+  "fc_pb_hors": {
+   "fr": "Hors bande",
+   "en": "Out of band"
+  },
+  "fc_pb_centre": {
+   "fr": "du centre",
+   "en": "from the centre"
+  },
+  "fc_pb_montee": {
+   "fr": "montée",
+   "en": "uplink"
+  },
+  "fc_bande_rien": {
+   "fr": "Suis un satellite pour voir où tu es dans sa bande.",
+   "en": "Follow a satellite to see where you are in its band."
+  },
+  "fc_doppler_ici": {
+   "fr": "Chez toi, avec le Doppler",
+   "en": "At your place, with Doppler"
+  },
+  "fc_fm_note": {
+   "fr": "Une seule fréquence, sans transpondeur : le poste suit le Doppler tout seul.",
+   "en": "A single frequency, no transponder: the rig follows the Doppler on its own."
+  },
+  "fc_inverseur": {
+   "fr": "inverseur",
+   "en": "inverting"
+  },
+  "fc_descente": {
+   "fr": "Descente (tu écoutes)",
+   "en": "Downlink (you listen)"
+  },
+  "fc_curseur": {
+   "fr": "Fréquence d'écoute dans la bande",
+   "en": "Listening frequency in the band"
+  },
+  "fc_centre": {
+   "fr": "Centre",
+   "en": "Centre"
+  },
+  "fc_montee": {
+   "fr": "Montée (suit, rien n'est émis d'ici)",
+   "en": "Uplink (follows; nothing is transmitted from here)"
+  },
+  "fc_chez_toi": {
+   "fr": "Chez toi",
+   "en": "At your place"
+  },
+  "fc_milieu": {
+   "fr": "au milieu",
+   "en": "centred"
+  },
+  "fc_du_bas": {
+   "fr": "du bas",
+   "en": "from the bottom"
+  },
+  "fc_aucun_contact": {
+   "fr": "Pas encore de contact.",
+   "en": "No contact yet."
+  },
+  "fc_envoi": {
+   "fr": "envoi…",
+   "en": "sending…"
+  },
+  "fc_il_faut_indicatif": {
+   "fr": "Il faut un indicatif.",
+   "en": "A callsign is needed."
+  },
+  "fc_enregistre": {
+   "fr": "enregistré",
+   "en": "saved"
+  },
+  "fc_pas_enregistre": {
+   "fr": "Pas enregistré.",
+   "en": "Not saved."
+  },
+  "fc_t_station": {
+   "fr": "Station",
+   "en": "Station"
+  },
+  "fc_poste_t": {
+   "fr": "Le poste (radio)",
+   "en": "The rig (radio)"
+  },
+  "fc_rotor_t": {
+   "fr": "Le rotor (antenne)",
+   "en": "The rotator (antenna)"
+  },
+  "fc_freq": {
+   "fr": "Fréquence",
+   "en": "Frequency"
+  },
+  "fc_mode": {
+   "fr": "Mode",
+   "en": "Mode"
+  },
+  "fc_smetre": {
+   "fr": "Signal (S)",
+   "en": "Signal (S)"
+  },
+  "fc_modele": {
+   "fr": "Modèle du poste",
+   "en": "Rig model"
+  },
+  "fc_port": {
+   "fr": "Port USB",
+   "en": "USB port"
+  },
+  "fc_chercher_ports": {
+   "fr": "Chercher les ports",
+   "en": "Look for the ports"
+  },
+  "fc_rot_reel": {
+   "fr": "Position réelle",
+   "en": "Actual position"
+  },
+  "fc_rot_cible": {
+   "fr": "Cible",
+   "en": "Target"
+  },
+  "fc_rot_suit": {
+   "fr": "Suit",
+   "en": "Following"
+  },
+  "fc_type": {
+   "fr": "Type de rotor",
+   "en": "Rotator type"
+  },
+  "fc_rot_usb": {
+   "fr": "Contrôleur USB (GS-232)",
+   "en": "USB controller (GS-232)"
+  },
+  "fc_rot_res": {
+   "fr": "Réseau (rotctld)",
+   "en": "Network (rotctld)"
+  },
+  "fc_rot_sim": {
+   "fr": "Essai sans matériel (simulé)",
+   "en": "Try without hardware (simulated)"
+  },
+  "fc_rot_adr": {
+   "fr": "Adresse et port du réseau",
+   "en": "Network address and port"
+  },
+  "fc_rot_note": {
+   "fr": "Ici le rotor ne bouge jamais à la main : il suit le satellite, comme d'habitude. Les déplacements à la main sont dans l'interface complète.",
+   "en": "Here the rotator never moves by hand: it follows the satellite as usual. Manual moves are in the complete interface."
+  },
+  "fc_demarrage_t": {
+   "fr": "Au démarrage de SatMe-PC",
+   "en": "When SatMe-PC starts"
+  },
+  "fc_demarrage_d": {
+   "fr": "Le poste qui marchait la dernière fois est rouvert tout seul (aucune émission, quelques essais espacés, abandon propre s'il est débranché). Le rotor ne l'est jamais sans que tu l'aies demandé : il ne doit pas bouger au démarrage de lui-même. Un clic sur « Déconnecter » les laisse tranquilles.",
+   "en": "The rig that worked last time is opened again by itself (nothing is transmitted, a few spaced tries, a clean give-up if unplugged). The rotator never is unless you ask: it must not move by itself at start. Touching “Disconnect” leaves them alone."
+  },
+  "fc_essai": {
+   "fr": "Essai en cours…",
+   "en": "Trying…"
+  },
+  "fc_muet": {
+   "fr": "Connecté mais muet",
+   "en": "Connected but silent"
+  },
+  "fc_connecte": {
+   "fr": "Connecté",
+   "en": "Connected"
+  },
+  "fc_reco_en_cours": {
+   "fr": "Reconnexion au démarrage…",
+   "en": "Reconnecting at start…"
+  },
+  "fc_echec": {
+   "fr": "Échec",
+   "en": "Failed"
+  },
+  "fc_reco_abandon": {
+   "fr": "Au démarrage, SatMe-PC n'a pas pu rouvrir le poste",
+   "en": "At start, SatMe-PC could not open the rig again"
+  },
+  "fc_reco_abandon_r": {
+   "fr": "Au démarrage, SatMe-PC n'a pas pu rouvrir le rotor",
+   "en": "At start, SatMe-PC could not open the rotator again"
+  },
+  "fc_f_absent": {
+   "fr": "câble débranché ou appareil éteint",
+   "en": "cable unplugged or device off"
+  },
+  "fc_attend_lever": {
+   "fr": "attend le lever",
+   "en": "waiting for rise"
+  },
+  "fc_oui": {
+   "fr": "oui",
+   "en": "yes"
+  },
+  "fc_non": {
+   "fr": "non",
+   "en": "no"
+  },
+  "fc_deconnecter": {
+   "fr": "Déconnecter",
+   "en": "Disconnect"
+  },
+  "fc_connecter": {
+   "fr": "Connecter",
+   "en": "Connect"
+  },
+  "fc_choisir_port": {
+   "fr": "— choisir le port —",
+   "en": "— choose the port —"
+  },
+  "fc_aucun_port": {
+   "fr": "aucun port USB trouvé",
+   "en": "no USB port found"
+  },
+  "fc_pourquoi_demo": {
+   "fr": "Mode démonstration",
+   "en": "Demonstration mode"
+  },
+  "fc_pourquoi_port": {
+   "fr": "Aucun port trouvé",
+   "en": "No port found"
+  },
+  "fc_pourquoi_acces": {
+   "fr": "Le système refuse l'accès au port",
+   "en": "The system refuses access to the port"
+  },
+  "fc_pourquoi_muet": {
+   "fr": "Le port s'ouvre mais l'appareil ne répond pas",
+   "en": "The port opens but the device does not answer"
+  },
+  "fc_pourquoi_autre_poste": {
+   "fr": "Ce port est celui d'un autre poste",
+   "en": "This port belongs to another rig"
+  },
+  "fc_pourquoi_ouverture": {
+   "fr": "Le port n'a pas pu être ouvert",
+   "en": "The port could not be opened"
+  },
+  "fc_pourquoi_autre": {
+   "fr": "Ça n'a pas marché",
+   "en": "It did not work"
+  },
+  "fc_pourquoi_delai": {
+   "fr": "Pas de réponse à temps",
+   "en": "No answer in time"
+  },
+  "fc_f_demo": {
+   "fr": "Seuls les appareils simulés se connectent dans la démonstration.",
+   "en": "Only simulated devices connect in the demonstration."
+  },
+  "fc_f_port": {
+   "fr": "Allume l'appareil, branche son câble USB directement sur le PC, puis touche ↻ et choisis le port. Sous Windows, il faut parfois le pilote USB (Réglages complets).",
+   "en": "Switch the device on, plug its USB cable straight into the PC, then touch ↻ and choose the port. On Windows the USB driver is sometimes needed (full settings)."
+  },
+  "fc_f_acces": {
+   "fr": "Sous Linux, ajoute ton utilisateur au groupe « dialout » puis rouvre ta session. Sinon un autre programme tient le port.",
+   "en": "On Linux, add your user to the “dialout” group and log in again. Otherwise another program holds the port."
+  },
+  "fc_f_muet_poste": {
+   "fr": "Vérifie que c'est le bon port (celui du poste, pas l'autre), le modèle choisi et la vitesse CI-V du poste. Le poste doit être allumé.",
+   "en": "Check it is the right port (the rig’s, not the other one), the model chosen and the rig’s CI-V speed. The rig must be on."
+  },
+  "fc_f_muet_rotor": {
+   "fr": "Vérifie le câble, l'alimentation du contrôleur et que c'est bien le port du rotor.",
+   "en": "Check the cable, the controller’s power and that this is the rotator’s port."
+  },
+  "fc_f_muet": {
+   "fr": "Vérifie le câble, l'alimentation et le port choisi.",
+   "en": "Check the cable, the power and the port chosen."
+  },
+  "fc_f_autre_poste": {
+   "fr": "Choisis le port de cet appareil : ouvrir celui d'un autre poste pourrait le faire émettre.",
+   "en": "Choose this device’s own port: opening another rig’s could make it transmit."
+  },
+  "fc_f_ouverture": {
+   "fr": "Un autre programme utilise peut-être ce port : ferme-le, ou choisis l'autre port, puis réessaie.",
+   "en": "Another program may be using this port: close it, or choose the other port, then try again."
+  },
+  "fc_f_autre": {
+   "fr": "Relis le message ci-dessus ; les réglages complets (Poste et rotor) donnent plus de détails.",
+   "en": "Read the message above; the full settings (Rig and rotator) give more details."
+  },
+  "fc_f_delai": {
+   "fr": "Rien n'est revenu : vérifie que l'appareil est allumé et réessaie.",
+   "en": "Nothing came back: check the device is on and try again."
+  },
+  "fc_connexion": {
+   "fr": "Connexion…",
+   "en": "Connecting…"
+  },
+  "fc_pas_de_reponse": {
+   "fr": "SatMe-PC n'a pas répondu.",
+   "en": "SatMe-PC did not answer."
+  },
+  "fc_delai": {
+   "fr": "Pas de réponse au bout de 25 secondes.",
+   "en": "No answer after 25 seconds."
+  },
+  "fc_pas_connecte": {
+   "fr": "Pas connecté.",
+   "en": "Not connected."
+  },
+  "fc_test_ok": {
+   "fr": "Connexion réussie : ",
+   "en": "Connection succeeded: "
+  },
+  "fc_deconnecte": {
+   "fr": "Déconnecté.",
+   "en": "Disconnected."
+  },
+  "fc_choisis_port": {
+   "fr": "Choisis d'abord le port USB.",
+   "en": "Choose the USB port first."
+  },
+  "fc_reco": {
+   "fr": "Reconnecter au démarrage",
+   "en": "Reconnect at start"
+  },
+  "fc_retenu": {
+   "fr": "Retenu",
+   "en": "Remembered"
+  },
+  "fc_rien_retenu": {
+   "fr": "Rien de retenu pour le moment.",
+   "en": "Nothing remembered yet."
+  },
+  "fc_reco_rotor": {
+   "fr": "Reconnecter le rotor au démarrage",
+   "en": "Reconnect the rotator at start"
+  },
+  "fc_memorise_non_reco": {
+   "fr": "mémorisé, non reconnecté au démarrage : touche Connecter",
+   "en": "remembered, not reconnected at start: touch Connect"
+  },
+  "fd_poste_ok": {
+   "fr": "Poste : connecté",
+   "en": "Rig: connected"
+  },
+  "fd_poste_non": {
+   "fr": "Poste : pas connecté (facultatif pour écouter)",
+   "en": "Rig: not connected (optional for listening)"
+  },
+  "fd_son_non": {
+   "fr": "Son : arrêté",
+   "en": "Sound: stopped"
+  },
+  "fd_son_faible": {
+   "fr": "Son : très faible",
+   "en": "Sound: very weak"
+  },
+  "fd_son_ok": {
+   "fr": "Son : bon",
+   "en": "Sound: good"
+  },
+  "fd_dec_non": {
+   "fr": "Décodeur : à l’arrêt",
+   "en": "Decoder: stopped"
+  },
+  "fd_dec_ok": {
+   "fr": "Décodeur : à l’écoute",
+   "en": "Decoder: listening"
+  },
+  "fd_dec_tlm_att": {
+   "fr": "Décodeur : règle dans l’interface complète",
+   "en": "Decoder: set it up in the complete interface"
+  },
+  "fd_passer": {
+   "fr": "Passer sur",
+   "en": "Switch to"
+  },
+  "fd_s_son_arret": {
+   "fr": "Son arrêté : rien à écouter",
+   "en": "Sound stopped: nothing to listen to"
+  },
+  "fd_s_coupe": {
+   "fr": "Décodeur SSTV coupé",
+   "en": "SSTV decoder switched off"
+  },
+  "fd_s_trouve": {
+   "fr": "Signal trouvé : l’image arrive",
+   "en": "Signal found: the picture is arriving"
+  },
+  "fd_lignes": {
+   "fr": "lignes",
+   "en": "lines"
+  },
+  "fd_s_fini": {
+   "fr": "Image terminée",
+   "en": "Picture finished"
+  },
+  "fd_s_ecoute": {
+   "fr": "À l’écoute…",
+   "en": "Listening…"
+  },
+  "fd_s_vide": {
+   "fr": "Pas encore d’image. Dès qu’un signal SSTV arrive, elle se dessine ici.",
+   "en": "No picture yet. As soon as an SSTV signal arrives, it is drawn here."
+  },
+  "fd_arreter_ecoute": {
+   "fr": "Arrêter l’écoute",
+   "en": "Stop listening"
+  },
+  "fd_ecouter": {
+   "fr": "Écouter",
+   "en": "Listen"
+  },
+  "fd_g_vide": {
+   "fr": "Aucune image aujourd’hui pour le moment.",
+   "en": "No picture today yet."
+  },
+  "fd_poste_regle": {
+   "fr": "Poste réglé sur",
+   "en": "Rig tuned to"
+  },
+  "fd_poste_libre": {
+   "fr": "Accord du poste : interface complète",
+   "en": "Rig tuning: complete interface"
+  },
+  "fd_audio": {
+   "fr": "son",
+   "en": "audio"
+  },
+  "fd_horloge": {
+   "fr": "Horloge du PC",
+   "en": "PC clock"
+  },
+  "fd_creneaux": {
+   "fr": "créneaux écoutés",
+   "en": "slots heard"
+  },
+  "fd_nouveau_pays": {
+   "fr": "nouveau pays",
+   "en": "new country"
+  },
+  "fd_nouveau_carre": {
+   "fr": "nouveau carré",
+   "en": "new square"
+  },
+  "fd_noter": {
+   "fr": "Noter au carnet",
+   "en": "Note in the log"
+  },
+  "fd_f_attente": {
+   "fr": "En attente du prochain créneau…",
+   "en": "Waiting for the next slot…"
+  },
+  "fd_f_arret": {
+   "fr": "L’écoute est à l’arrêt : touche « Écouter ».",
+   "en": "Listening is stopped: touch “Listen”."
+  },
+  "fd_note_fait": {
+   "fr": "Prérempli depuis le décodeur : vérifie, puis enregistre.",
+   "en": "Filled in from the decoder: check it, then save."
+  },
+  "fd_ssdv_cours": {
+   "fr": "en cours",
+   "en": "in progress"
+  },
+  "fd_ssdv_fin": {
+   "fr": "terminée",
+   "en": "finished"
+  },
+  "fd_paquets": {
+   "fr": "paquets reçus",
+   "en": "packets received"
+  },
+  "fd_ssdv_vide": {
+   "fr": "Pas d’image SSDV pour le moment. Quand un satellite en envoie, elle se construit ici paquet après paquet.",
+   "en": "No SSDV picture yet. When a satellite sends one, it builds up here packet by packet."
+  },
+  "fd_voix_vide": {
+   "fr": "Pas de message vocal reçu.",
+   "en": "No voice message received."
+  },
+  "fd_v_bat": {
+   "fr": "Batterie",
+   "en": "Battery"
+  },
+  "fd_v_temp": {
+   "fr": "Température batterie",
+   "en": "Battery temperature"
+  },
+  "fd_v_seq": {
+   "fr": "Numéro de trame",
+   "en": "Frame number"
+  },
+  "fd_val_vide": {
+   "fr": "Aucune valeur décodée pour le moment.",
+   "en": "No value decoded yet."
+  },
+  "fd_trames_vide": {
+   "fr": "Aucune trame reçue.",
+   "en": "No frame received."
+  },
+  "fd_stations": {
+   "fr": "stations",
+   "en": "stations"
+  },
+  "fd_via_iss": {
+   "fr": "via l’ISS",
+   "en": "via the ISS"
+  },
+  "fd_plus_loin": {
+   "fr": "la plus loin",
+   "en": "farthest"
+  },
+  "fd_aprs_pas_msg": {
+   "fr": "Aucun message reçu.",
+   "en": "No message received."
+  },
+  "fd_aprs_pas_st": {
+   "fr": "Aucune station entendue.",
+   "en": "No station heard."
+  },
+  "fd_mpm": {
+   "fr": "mots/min",
+   "en": "words/min"
+  },
+  "fd_cw_vide": {
+   "fr": "Rien décodé pour le moment.",
+   "en": "Nothing decoded yet."
+  },
+  "fd_m_recoit": {
+   "fr": "Réception METEOR en cours",
+   "en": "Receiving METEOR"
+  },
+  "fd_m_arret": {
+   "fr": "METEOR à l’arrêt",
+   "en": "METEOR stopped"
+  },
+  "fd_m_vide": {
+   "fr": "Pas encore d’image.",
+   "en": "No picture yet."
+  },
+  "fd_e_sstv": {
+   "fr": "La SSTV : des images envoyées par radio, ligne par ligne.",
+   "en": "SSTV: pictures sent by radio, line by line."
+  },
+  "fd_e_ft8": {
+   "fr": "FT8 et FT4 : de courts messages numériques, décodés toutes les 15 (ou 7,5) secondes.",
+   "en": "FT8 and FT4: short digital messages, decoded every 15 (or 7.5) seconds."
+  },
+  "fd_e_tlm": {
+   "fr": "La télémesure : ce que le satellite dit de lui-même (batterie, température), parfois une image ou un message vocal.",
+   "en": "Telemetry: what the satellite says about itself (battery, temperature), sometimes a picture or a voice message."
+  },
+  "fd_e_aprs": {
+   "fr": "L’APRS : de petits messages et positions envoyés par des radioamateurs.",
+   "en": "APRS: short messages and positions sent by radio amateurs."
+  },
+  "fd_e_cw": {
+   "fr": "La CW : du texte en morse, lu par SatMe-PC.",
+   "en": "CW: Morse code text, read by SatMe-PC."
+  },
+  "fd_e_meteor": {
+   "fr": "METEOR : les images de la Terre prises par des satellites météo russes.",
+   "en": "METEOR: pictures of the Earth taken by Russian weather satellites."
+  },
+  "fd_enregistrer": {
+   "fr": "Enregistrer l'image",
+   "en": "Save the picture"
+  },
+  "fd_fiche": {
+   "fr": "Ouvrir la fiche complète",
+   "en": "Open the full page"
+  },
+  "fd_galerie": {
+   "fr": "Les images d'aujourd'hui",
+   "en": "Today’s pictures"
+  },
+  "fd_cq": {
+   "fr": "CQ seulement",
+   "en": "CQ only"
+  },
+  "fd_ssdv_t": {
+   "fr": "Image SSDV",
+   "en": "SSDV picture"
+  },
+  "fd_voix_t": {
+   "fr": "Message vocal du satellite",
+   "en": "Voice message from the satellite"
+  },
+  "fd_val_t": {
+   "fr": "Valeurs reçues",
+   "en": "Values received"
+  },
+  "fd_trames_t": {
+   "fr": "Dernières trames",
+   "en": "Latest frames"
+  },
+  "fd_aprs_msg": {
+   "fr": "Messages reçus",
+   "en": "Messages received"
+  },
+  "fd_aprs_st": {
+   "fr": "Stations entendues",
+   "en": "Stations heard"
+  },
+  "fd_fermer": {
+   "fr": "Fermer",
+   "en": "Close"
+  },
+  "fd_sug_sstv": {
+   "fr": "Ce satellite envoie de la SSTV",
+   "en": "This satellite sends SSTV"
+  },
+  "fd_sug_aprs": {
+   "fr": "Ce satellite relaie de l’APRS",
+   "en": "This satellite relays APRS"
+  },
+  "fd_sug_tlm": {
+   "fr": "Ce satellite envoie de la télémesure numérique",
+   "en": "This satellite sends digital telemetry"
+  },
+  "fd_sug_cw": {
+   "fr": "Ce satellite a une balise CW",
+   "en": "This satellite has a CW beacon"
+  },
+  "fd_m_sstv": {
+   "fr": "SSTV",
+   "en": "SSTV"
+  },
+  "fd_m_ft8": {
+   "fr": "FT8 / FT4",
+   "en": "FT8 / FT4"
+  },
+  "fd_m_tlm": {
+   "fr": "Télémesure",
+   "en": "Telemetry"
+  },
+  "fd_m_autres": {
+   "fr": "Autres",
+   "en": "Others"
+  },
+  "fd_m_aprs": {
+   "fr": "APRS",
+   "en": "APRS"
+  },
+  "fd_m_cw": {
+   "fr": "CW",
+   "en": "CW"
+  },
+  "fd_m_meteor": {
+   "fr": "METEOR",
+   "en": "METEOR"
+  },
+  "fd_galerie_der": {
+   "fr": "Les dernières images",
+   "en": "The latest pictures"
+  },
+  "ca_titre": {
+   "fr": "Chute audio",
+   "en": "Audio waterfall"
+  },
+  "ca_contraste": {
+   "fr": "Contraste",
+   "en": "Contrast"
+  },
+  "ca_couper": {
+   "fr": "Couper",
+   "en": "Hide"
+  },
+  "ca_couper_d": {
+   "fr": "Couper la chute d’eau (moins de travail pour le navigateur)",
+   "en": "Hide the waterfall (less work for the browser)"
+  },
+  "ca_coupee": {
+   "fr": "Chute d’eau coupée.",
+   "en": "Waterfall hidden."
+  },
+  "ca_remettre": {
+   "fr": "Remettre",
+   "en": "Show"
+  },
+  "ca_clic": {
+   "fr": "Un clic pose un repère (il ne change rien d’autre) ; un double-clic l’enlève.",
+   "en": "A click puts a mark (it changes nothing else); a double click takes it off."
+  },
+  "ca_pas_de_son": {
+   "fr": "Pas de son sur cette entrée",
+   "en": "No sound on this input"
+  },
+  "ca_indispo": {
+   "fr": "Chute d’eau indisponible",
+   "en": "Waterfall unavailable"
+  },
+  "ca_colonne": {
+   "fr": "colonne",
+   "en": "column"
+  },
+  "bd_titre": {
+   "fr": "Le satellite suivi, la fréquence RX (descente) et TX (montée) avec le Doppler : lecture seule",
+   "en": "The satellite followed, the RX (downlink) and TX (uplink) frequencies with Doppler: read only"
+  },
+  "bd_monte": {
+   "fr": "monte",
+   "en": "rising"
+  },
+  "bd_descend": {
+   "fr": "descend",
+   "en": "setting"
+  },
+  "bd_hors": {
+   "fr": "hors passage",
+   "en": "out of pass"
+  },
+  "bd_prochain": {
+   "fr": "prochain",
+   "en": "next"
+  },
+  "bd_aucun": {
+   "fr": "aucun suivi",
+   "en": "not tracking"
+  },
+  "bd_du_poste": {
+   "fr": "lu sur le poste",
+   "en": "age of the reading from the rig:"
+  },
+  "bd_du_ciel": {
+   "fr": "calculé (Doppler appliqué)",
+   "en": "calculated (Doppler applied)"
+  },
+  "bd_transpondeur": {
+   "fr": "transpondeur",
+   "en": "transponder"
+  },
+  "bd_inverse": {
+   "fr": "transpondeur inverseur",
+   "en": "inverting transponder"
+  },
+  "bd_descente": {
+   "fr": "descente",
+   "en": "downlink"
+  },
+  "bd_montee": {
+   "fr": "montée",
+   "en": "uplink"
+  },
+  "bd_simule": {
+   "fr": "simulé",
+   "en": "simulated"
+  },
+  "bd_non_connecte": {
+   "fr": "poste non connecté",
+   "en": "rig not connected"
+  },
+  "bd_poste": {
+   "fr": "Poste",
+   "en": "Rig"
+  },
+  "bd_sat": {
+   "fr": "Satellite",
+   "en": "Satellite"
+  },
+  "bd_origine": {
+   "fr": "Origine",
+   "en": "Source"
+  },
+  "bd_type": {
+   "fr": "Type",
+   "en": "Type"
+  },
+  "ap_chute": {
+   "fr": "Chute d’eau audio (SSTV, APRS, télémesure, CW, Facile › Décoder), dans ce navigateur",
+   "en": "Audio waterfall (SSTV, APRS, telemetry, CW, Easy › Decode), in this browser"
+  },
+  "cw_appuyer": {
+   "fr": "Appuie sur Écouter : le décodeur lit le son de la carte son.",
+   "en": "Press Listen: the decoder reads the sound card’s audio."
+  },
+  "cw_arm_pour": {
+   "fr": "Émission pour",
+   "en": "Transmitting for"
+  },
+  "cw_aide_titre": {
+   "fr": "✎ Créer ou modifier une mémoire (assistant)",
+   "en": "✎ Create or edit a memory (helper)"
+  },
+  "cw_arreter": {
+   "fr": "Arrêter",
+   "en": "Stop"
+  },
+  "cw_aucun_msg": {
+   "fr": "Rien envoyé pour l’instant.",
+   "en": "Nothing sent yet."
+  },
+  "cw_aucun_valide": {
+   "fr": "Aucun pour l’instant.",
+   "en": "None yet."
+  },
+  "cw_cle_lue": {
+   "fr": "clé lue",
+   "en": "key read"
+  },
+  "cw_c_libre": {
+   "fr": "Envoyer en CW :",
+   "en": "Send in CW:"
+  },
+  "cw_c_poste": {
+   "fr": "Le poste va émettre.",
+   "en": "The rig will transmit."
+  },
+  "cw_c_reel": {
+   "fr": "Quitter la simulation : le message sera manipulé par le poste (CI-V 17, USB). Continuer ?",
+   "en": "Leave the simulation: the message will be keyed by the rig (CI-V 17, USB). Continue?"
+  },
+  "cw_c_sim": {
+   "fr": "(simulation : rien ne part au poste)",
+   "en": "(simulation: nothing goes to the rig)"
+  },
+  "cw_classique_seul": {
+   "fr": "décodeur classique",
+   "en": "classic decoder"
+  },
+  "cw_coupe": {
+   "fr": "coupé",
+   "en": "off"
+  },
+  "cw_decode": {
+   "fr": "Texte décodé",
+   "en": "Decoded text"
+  },
+  "cw_duree_max": {
+   "fr": "Durée max. par message",
+   "en": "Longest message"
+  },
+  "cw_e_armee": {
+   "fr": "ÉMISSION PRÊTE",
+   "en": "TRANSMIT READY"
+  },
+  "cw_e_desarmee": {
+   "fr": "INDICATIF MANQUANT",
+   "en": "CALLSIGN MISSING"
+  },
+  "cw_e_emission": {
+   "fr": "EN ÉMISSION",
+   "en": "ON THE AIR"
+  },
+  "cw_ecouter": {
+   "fr": "Écouter",
+   "en": "Listen"
+  },
+  "cw_effacer": {
+   "fr": "Effacer",
+   "en": "Clear"
+  },
+  "cw_emettre": {
+   "fr": "Émettre en CW",
+   "en": "Transmit CW"
+  },
+  "cw_enregistre": {
+   "fr": "enregistré",
+   "en": "saved"
+  },
+  "cw_envoyer": {
+   "fr": "Envoyer ce texte",
+   "en": "Send this text"
+  },
+  "cw_ia": {
+   "fr": "IA",
+   "en": "AI"
+  },
+  "cw_ia_aucune": {
+   "fr": "aucune",
+   "en": "none"
+  },
+  "cw_ia_auto": {
+   "fr": "auto",
+   "en": "auto"
+  },
+  "cw_ia_classique": {
+   "fr": "classique",
+   "en": "classic"
+  },
+  "cw_m_aucune": {
+   "fr": "une seule note (classique)",
+   "en": "single note (classic)"
+  },
+  "cw_m_classique": {
+   "fr": "décodeur classique",
+   "en": "classic decoder"
+  },
+  "cw_m_cpu": {
+   "fr": "IA · processeur",
+   "en": "AI · processor"
+  },
+  "cw_m_edit": {
+   "fr": "Texte de la mémoire (champs : {MOI} {LUI} {LOC} {RST}, prosignes <AR> <SK>…)",
+   "en": "Memory text (fields: {MOI} {LUI} {LOC} {RST}, prosigns <AR> <SK>…)"
+  },
+  "cw_m_gpu": {
+   "fr": "IA · carte graphique",
+   "en": "AI · graphics card"
+  },
+  "cw_m_repli": {
+   "fr": "repli automatique, sans coupure",
+   "en": "automatic fallback, without a break"
+  },
+  "cw_ma_station": {
+   "fr": "Ma station",
+   "en": "My station"
+  },
+  "cw_mes_msgs": {
+   "fr": "Mes messages",
+   "en": "My messages"
+  },
+  "cw_n_traces": {
+   "fr": "note(s)",
+   "en": "note(s)"
+  },
+  "cw_noter": {
+   "fr": "Noter au carnet",
+   "en": "Log the QSO"
+  },
+  "cw_pas": {
+   "fr": "Pas",
+   "en": "Step"
+  },
+  "cw_ph_indicatif": {
+   "fr": "Indicatif",
+   "en": "Callsign"
+  },
+  "cw_ph_loc": {
+   "fr": "Locator",
+   "en": "Locator"
+  },
+  "cw_ph_note": {
+   "fr": "Note",
+   "en": "Note"
+  },
+  "cw_ph_saisie": {
+   "fr": "Texte à manipuler (Ctrl+Entrée pour envoyer)",
+   "en": "Text to key (Ctrl+Enter to send)"
+  },
+  "cw_qso": {
+   "fr": "QSO",
+   "en": "QSO"
+  },
+  "cw_qso_indicatif": {
+   "fr": "l’indicatif ?",
+   "en": "the callsign?"
+  },
+  "cw_qso_refus": {
+   "fr": "refusé (indicatif et satellite suivi ?)",
+   "en": "refused (callsign and satellite followed?)"
+  },
+  "cw_rien": {
+   "fr": "Rien d’entendu pour l’instant.",
+   "en": "Nothing heard yet."
+  },
+  "cw_sa_station": {
+   "fr": "Sa station",
+   "en": "His station"
+  },
+  "cw_note_ms": {
+   "fr": "retard de la note (ms)",
+   "en": "note delay (ms)"
+  },
+  "cw_t_note_ms": {
+   "fr": "Décale la note de contrôle du PC : positif = plus tard, négatif = plus tôt (0 par défaut). Pour la caler sur ce que tu entends du poste.",
+   "en": "Shifts the PC's side tone: positive = later, negative = earlier (0 by default). To line it up with what you hear from the rig."
+  },
+  "cw_sidetone": {
+   "fr": "écoute de contrôle",
+   "en": "side tone"
+  },
+  "cw_simulation": {
+   "fr": "simulation",
+   "en": "simulation"
+  },
+  "cw_simule": {
+   "fr": "simulé",
+   "en": "simulated"
+  },
+  "cw_stop": {
+   "fr": "■ STOP",
+   "en": "■ STOP"
+  },
+  "cw_t_ia": {
+   "fr": "Quel lecteur lit la CW : la carte graphique, le processeur, le décodeur classique, ou rien",
+   "en": "Which reader decodes the CW: the graphics card, the processor, the classic decoder, or nothing"
+  },
+  "cw_t_sim": {
+   "fr": "Simulation : aucun octet n’est envoyé au poste ; la manipulation est seulement comptée et entendue dans la page.",
+   "en": "Simulation: no byte is sent to the rig; the keying is only counted and heard in the page."
+  },
+  "cw_t_stop": {
+   "fr": "Coupe la manipulation et relâche le PTT (Échap)",
+   "en": "Cuts the keying and releases the PTT (Esc)"
+  },
+  "cw_traces": {
+   "fr": "Notes entendues",
+   "en": "Notes heard"
+  },
+  "cw_valides": {
+   "fr": "Indicatifs validés",
+   "en": "Validated callsigns"
+  },
+  "cw_verrou": {
+   "fr": "verrouiller sur cette trace",
+   "en": "lock on this trace"
+  },
+  "cw_vitesse": {
+   "fr": "Vitesse",
+   "en": "Speed"
+  },
+  "fd_cw_m_gpu": {
+   "fr": "Lecture par l’IA, sur la carte graphique.",
+   "en": "Read by the AI, on the graphics card."
+  },
+  "fd_cw_m_cpu": {
+   "fr": "Lecture par l’IA, sur le processeur.",
+   "en": "Read by the AI, on the processor."
+  },
+  "fd_cw_m_classique": {
+   "fr": "Lecture par le décodeur classique.",
+   "en": "Read by the classic decoder."
+  },
+  "fd_cw_m_aucune": {
+   "fr": "Lecture d’une seule note.",
+   "en": "Reading a single note."
+  },
+  "cw_voie_sim": {
+   "fr": "simulation (aucun octet vers un poste)",
+   "en": "simulation (no byte goes to a rig)"
+  },
+  "cw_voie_poste": {
+   "fr": "poste IC-9700 (CI-V 17, USB)",
+   "en": "IC-9700 rig (CI-V 17, USB)"
+  },
+  "cw_al_titre": {
+   "fr": "📐 Aligner la montée (écho)",
+   "en": "📐 Align the uplink (echo)"
+  },
+  "cw_al_aide": {
+   "fr": "Sur un transpondeur linéaire : l’écho de ta propre note est mesuré dans la descente, le décalage d’émission qu’il faut est proposé, et c’est toi qui l’appliques (ou pas). Rien n’est changé tout seul. Coupe la note de contrôle du poste (moniteur) pour une mesure juste.",
+   "en": "On a linear transponder: the echo of your own note is measured on the downlink, the transmit shift it calls for is proposed, and you apply it (or not). Nothing changes by itself. Switch the rig's monitor tone off for a true measure."
+  },
+  "cw_al_cw": {
+   "fr": "Mesurer l’écho de mon message",
+   "en": "Measure the echo of my message"
+  },
+  "cw_al_tune": {
+   "fr": "Tune (porteuse courte) + mesurer",
+   "en": "Tune (short carrier) + measure"
+  },
+  "cw_al_t_cw": {
+   "fr": "Après avoir envoyé toi-même un message CW (carte ci-dessus), mesure son écho. Rien n’est émis par ce bouton.",
+   "en": "After sending a CW message yourself (card above), measures its echo. This button transmits nothing."
+  },
+  "cw_al_t_tune": {
+   "fr": "Une porteuse de quelques secondes au plus (le Tune de l’onglet FT8/FT4, avec ses garde-fous : limite de puissance, STOP, refus si le poste émet déjà), puis l’écho est mesuré.",
+   "en": "A carrier of a few seconds at most (the FT8/FT4 tab's Tune, with its guards: power limit, STOP, refused if the rig is already transmitting), then the echo is measured."
+  },
+  "cw_al_plafond": {
+   "fr": "Plafond du décalage (Hz)",
+   "en": "Shift ceiling (Hz)"
+  },
+  "cw_al_appliquer": {
+   "fr": "Appliquer",
+   "en": "Apply"
+  },
+  "cw_al_annuler": {
+   "fr": "Annuler (revenir à l’ancienne valeur)",
+   "en": "Undo (back to the previous value)"
+  },
+  "cw_al_c_tune": {
+   "fr": "Une porteuse de quelques secondes va être émise par le poste (puissance limitée par ta limite de puissance), puis l’écho sera mesuré. STOP l’arrête à tout moment. Continuer ?",
+   "en": "The rig will transmit a carrier of a few seconds (power limited by your power limit), then the echo is measured. STOP stops it at any time. Continue?"
+  },
+  "cw_al_pas_lin": {
+   "fr": "pas de transpondeur linéaire suivi",
+   "en": "no linear transponder followed"
+  },
+  "cw_al_cible": {
+   "fr": "visé : note CW",
+   "en": "aimed at: CW note"
+  },
+  "cw_al_tx": {
+   "fr": "décalage d’émission",
+   "en": "transmit shift"
+  },
+  "cw_al_echo": {
+   "fr": "Écho",
+   "en": "Echo"
+  },
+  "cw_al_prop": {
+   "fr": "décalage proposé",
+   "en": "proposed shift"
+  },
+  "cw_al_deja": {
+   "fr": "déjà aligné",
+   "en": "already aligned"
+  },
+  "cw_al_plafond_dep": {
+   "fr": "au-dessus du plafond : rien proposé",
+   "en": "above the ceiling: nothing proposed"
+  },
+  "cw_bk": {
+   "fr": "Break-in",
+   "en": "Break-in"
+  },
+  "cw_bk_0": {
+   "fr": "coupé",
+   "en": "off"
+  },
+  "cw_bk_1": {
+   "fr": "semi",
+   "en": "semi"
+  },
+  "cw_bk_2": {
+   "fr": "full",
+   "en": "full"
+  },
+  "cw_bk_nl": {
+   "fr": "non lisible",
+   "en": "not readable"
+  },
+  "cw_bk_pour": {
+   "fr": "Break-in pour la CW",
+   "en": "Break-in for CW"
+  },
+  "cw_bk_ne_pas": {
+   "fr": "ne pas toucher",
+   "en": "leave alone"
+  },
+  "cw_bk_laisse": {
+   "fr": "le laisser activé",
+   "en": "leave it on"
+  },
+  "cw_bk_lu": {
+   "fr": "lu sur le poste il y a",
+   "en": "age of the reading from the rig:"
+  },
+  "cw_bk_remis": {
+   "fr": "activé pour le message : sera remis comme avant",
+   "en": "switched on for the message: will be put back as it was"
+  },
+  "cw_mt_montee": {
+   "fr": "montée",
+   "en": "uplink"
+  },
+  "cw_mt_poste": {
+   "fr": "poste",
+   "en": "rig"
+  },
+  "cw_mt_tenue": {
+   "fr": "tenue",
+   "en": "held"
+  },
+  "cw_mt_passer_montee": {
+   "fr": "Passer la montée en CW",
+   "en": "Put the uplink in CW"
+  },
+  "cw_mt_passer_poste": {
+   "fr": "Passer le poste en CW",
+   "en": "Put the rig in CW"
+  },
+  "cw_mt_remettre": {
+   "fr": "Remettre le mode d’origine",
+   "en": "Put the original mode back"
+  },
+  "cw_t_mt_passer": {
+   "fr": "La voie d’émission seule passe en CW (la réception garde son mode) ; tenu pour ce satellite jusqu’au retrait.",
+   "en": "Only the transmit leg goes to CW (reception keeps its mode); held for this satellite until taken back."
+  },
+  "cw_t_mt_remettre": {
+   "fr": "La voie d’émission reprend le mode du transpondeur.",
+   "en": "The transmit leg takes the transponder's mode again."
+  },
+  "cw_t_bk": {
+   "fr": "Le break-in (BK-IN) du poste, relu régulièrement : sans lui, le manipulateur du poste ne fait que la tonalité locale, rien ne part.",
+   "en": "The rig's break-in (BK-IN), read again regularly: without it the rig's keyer only sounds its side tone, nothing goes on the air."
+  },
+  "cw_t_bk_s": {
+   "fr": "Régler le break-in du poste à la main",
+   "en": "Set the rig's break-in by hand"
+  },
+  "cw_t_bk_pour": {
+   "fr": "Si le break-in du poste est coupé au moment d’envoyer : SatMe le met ainsi pour le message, puis le remet comme avant.",
+   "en": "If the rig's break-in is off when sending: SatMe sets it so for the message, then puts it back as it was."
+  },
+  "cw_t_bk_laisse": {
+   "fr": "Coché : le break-in activé pour un message n’est pas remis comme avant à la fin.",
+   "en": "Ticked: the break-in switched on for a message is not put back afterwards."
+  },
+  "fe_titre": {
+   "fr": "Émettre en CW",
+   "en": "Transmit CW"
+  },
+  "fe_stop": {
+   "fr": "■ STOP",
+   "en": "■ STOP"
+  },
+  "fe_envoyer": {
+   "fr": "Envoyer ce texte",
+   "en": "Send this text"
+  },
+  "fe_vitesse": {
+   "fr": "Vitesse",
+   "en": "Speed"
+  },
+  "fe_simulation": {
+   "fr": "simulation (aucun octet vers le poste)",
+   "en": "simulation (no byte goes to the rig)"
+  },
+  "fe_c_reel": {
+   "fr": "Quitter la simulation : le message sera manipulé par le poste (CI-V 17, USB). Continuer ?",
+   "en": "Leave the simulation: the message will be keyed by the rig (CI-V 17, USB). Continue?"
+  },
+  "fe_c_libre": {
+   "fr": "Envoyer en CW :",
+   "en": "Send in CW:"
+  },
+  "fe_c_sim": {
+   "fr": "(simulation : rien ne part au poste)",
+   "en": "(simulation: nothing goes to the rig)"
+  },
+  "fe_c_poste": {
+   "fr": "Le poste va émettre.",
+   "en": "The rig will transmit."
+  },
+  "fe_e_emission": {
+   "fr": "EN ÉMISSION",
+   "en": "ON THE AIR"
+  },
+  "fe_simule": {
+   "fr": "simulé",
+   "en": "simulated"
+  },
+  "fe_e_armee": {
+   "fr": "ÉMISSION PRÊTE",
+   "en": "TRANSMIT READY"
+  },
+  "fe_e_desarmee": {
+   "fr": "INDICATIF MANQUANT",
+   "en": "CALLSIGN MISSING"
+  },
+  "fe_arm_pour": {
+   "fr": "Émission pour",
+   "en": "Transmitting for"
+  },
+  "fe_voie_sim": {
+   "fr": "simulation : aucun octet vers un poste",
+   "en": "simulation: no byte goes to a rig"
+  },
+  "fe_voie_poste": {
+   "fr": "poste IC-9700 (CI-V 17, USB)",
+   "en": "IC-9700 rig (CI-V 17, USB)"
+  },
+  "fe_ph_saisie": {
+   "fr": "Texte à manipuler",
+   "en": "Text to key"
+  },
+  "fe_h_emission": {
+   "fr": "Émission CW en cours",
+   "en": "CW transmission on"
+  },
+  "fe_h_armee": {
+   "fr": "Émission CW prête",
+   "en": "CW transmit ready"
+  },
+  "fe_h_desarmee": {
+   "fr": "Émission CW : indicatif manquant",
+   "en": "CW transmit: callsign missing"
+  },
+  "cw_arm_manque": {
+   "fr": "Indicatif manquant (Réglages › Station) : rien ne part",
+   "en": "Callsign missing (Settings › Station): nothing is sent"
+  },
+  "fe_arm_manque": {
+   "fr": "Indicatif manquant (Réglages › Station)",
+   "en": "Callsign missing (Settings › Station)"
+  },
+  "cw_f_hors": {
+   "fr": "Hors passage",
+   "en": "Outside a pass"
+  },
+  "cw_f_hors_d": {
+   "fr": "Aucun passage suivi en ce moment.",
+   "en": "No pass followed right now."
+  },
+  "cw_f_ce_passage": {
+   "fr": "Ce passage",
+   "en": "This pass"
+  },
+  "cw_f_dernier": {
+   "fr": "Dernier passage",
+   "en": "Last pass"
+  },
+  "cw_f_prochain": {
+   "fr": "prochain AOS",
+   "en": "next AOS"
+  },
+  "cw_f_aucun_passage": {
+   "fr": "Aucun contact sur ce passage.",
+   "en": "No contact on this pass."
+  },
+  "cw_f_pas_commence": {
+   "fr": "Le passage n’a pas commencé.",
+   "en": "The pass has not begun."
+  },
+  "cw_f_doublon": {
+   "fr": "DÉJÀ FAIT SUR CE PASSAGE",
+   "en": "ALREADY WORKED THIS PASS"
+  },
+  "cw_f_doublon_dernier": {
+   "fr": "déjà fait au dernier passage",
+   "en": "worked on the last pass"
+  },
+  "cw_f_nouveau": {
+   "fr": "nouveau",
+   "en": "new"
+  },
+  "cw_f_carnet": {
+   "fr": "carnet",
+   "en": "log"
+  },
+  "cw_f_inconnu": {
+   "fr": "Nom inconnu",
+   "en": "Name unknown"
+  },
+  "cw_f_opere": {
+   "fr": "opère depuis",
+   "en": "operating from"
+  },
+  "cw_f_locator": {
+   "fr": "Locator",
+   "en": "Locator"
+  },
+  "cw_f_sans_loc": {
+   "fr": "Locator inconnu",
+   "en": "Locator unknown"
+  },
+  "cw_f_deja": {
+   "fr": "Déjà contacté",
+   "en": "Worked before"
+  },
+  "cw_f_jamais": {
+   "fr": "Jamais contacté",
+   "en": "Never worked"
+  },
+  "cw_echo": {
+   "fr": "Écho de soi",
+   "en": "Own echo"
+  },
+  "cw_t_echo": {
+   "fr": "Ma propre note cherchée dans la descente pendant le message et juste après (écoute seulement). Coupe la note de contrôle du poste pour une mesure juste.",
+   "en": "My own note searched on the downlink during the message and just after it (listening only). Switch the rig's monitor tone off for a true measure."
+  },
+  "cw_echo_passage": {
+   "fr": "écho(s) ce passage",
+   "en": "echo(es) this pass"
+  },
+  "cw_cale_m": {
+   "fr": "🎯 Se caler au clic",
+   "en": "🎯 Tune onto a click"
+  },
+  "cw_t_cale_m": {
+   "fr": "Le prochain clic sur la chute d’eau CW cale ma montée pour que mon écho tombe sur cette note (une fréquence seulement, rien n’est émis). 🎯 sur une ligne fait de même.",
+   "en": "The next click on the CW waterfall sets my uplink so that my echo falls on that note (a frequency only, nothing is sent). 🎯 on a line does the same."
+  },
+  "cw_cale_annule": {
+   "fr": "↶ Annuler le calage",
+   "en": "↶ Undo the tuning"
+  },
+  "cw_t_cale_annule": {
+   "fr": "Remet le décalage d’émission d’avant le calage",
+   "en": "Puts back the transmit shift from before the tuning"
+  },
+  "cw_t_cale": {
+   "fr": "Caler ma montée pour que mon écho tombe sur cette note (rien n’est émis)",
+   "en": "Set my uplink so that my echo falls on this note (nothing is sent)"
+  },
+  "cw_meme_v": {
+   "fr": "même vitesse",
+   "en": "same speed"
+  },
+  "cw_t_meme_v": {
+   "fr": "Reprend la vitesse mesurée de la station choisie pour ma vitesse d’émission (un réglage, rien n’est émis)",
+   "en": "Takes the speed measured on the chosen station for my sending speed (a setting, nothing is sent)"
+  },
+  "cw_t_rs": {
+   "fr": "Le report envoyé ({RST}) : pris du signal mesuré quand tu cliques un indicatif décodé ; modifiable",
+   "en": "The report sent ({RST}): taken from the measured signal when you click a decoded callsign; editable"
+  },
+  "cw_fin_qso": {
+   "fr": "QSO terminé avec",
+   "en": "QSO finished with"
+  },
+  "cw_fin_noter": {
+   "fr": "le noter au carnet ?",
+   "en": "log it?"
+  },
+  "cw_bilan": {
+   "fr": "📋 Bilan",
+   "en": "📋 Summary"
+  },
+  "cw_t_bilan": {
+   "fr": "Bilan CW du passage : mes messages, les échos revenus, les stations entendues, les QSO notés et la cause probable (lecture seule)",
+   "en": "CW pass summary: my messages, the echoes that came back, the stations heard, the QSOs logged and the likely cause (read only)"
+  },
+  "cw_bilan_titre": {
+   "fr": "Bilan CW du passage",
+   "en": "CW pass summary"
+  },
+  "cw_bilan_rien": {
+   "fr": "pas de réponse du serveur",
+   "en": "no answer from the server"
+  },
+  "cw_bilan_sans_sat": {
+   "fr": "sans satellite suivi",
+   "en": "no satellite tracked"
+  },
+  "cw_bilan_cause": {
+   "fr": "Cause probable",
+   "en": "Likely cause"
+  },
+  "cw_bilan_emissions": {
+   "fr": "Mes messages",
+   "en": "My messages"
+  },
+  "cw_bilan_envoyes": {
+   "fr": "envoyé(s) au poste",
+   "en": "sent to the rig"
+  },
+  "cw_bilan_simules": {
+   "fr": "simulé(s)",
+   "en": "simulated"
+  },
+  "cw_bilan_echos": {
+   "fr": "écho(s) reçu(s)",
+   "en": "echo(es) heard"
+  },
+  "cw_bilan_faibles": {
+   "fr": "faible(s)",
+   "en": "weak"
+  },
+  "cw_bilan_decales": {
+   "fr": "décalé(s) de plus de 100 Hz",
+   "en": "off by more than 100 Hz"
+  },
+  "cw_bilan_qsos": {
+   "fr": "QSO notés",
+   "en": "QSOs logged"
+  },
+  "cw_bilan_aucun": {
+   "fr": "aucun",
+   "en": "none"
+  },
+  "cw_bilan_stations": {
+   "fr": "Stations entendues",
+   "en": "Stations heard"
+  },
+  "cw_bilan_indicatif": {
+   "fr": "Indicatif",
+   "en": "Callsign"
+  },
+  "cw_bilan_aucune": {
+   "fr": "aucune",
+   "en": "none"
+  },
+  "cw_son_titre": {
+   "fr": "🎚 Manipulation en mode son",
+   "en": "🎚 Keying as a tone"
+  },
+  "cw_son_aide": {
+   "fr": "Pour la CW envoyée en tonalité (son du poste en BLU, Pluto QO-100) : des fronts adoucis contre les claquements, et le poids des signes. Le manipulateur du poste (CI-V) garde ses propres réglages.",
+   "en": "For CW sent as a tone (the rig's sound in SSB, the QO-100 Pluto): softened edges against clicks, and the weight of the elements. The rig's own keyer (CI-V) keeps its own settings."
+  },
+  "cw_son_rampe": {
+   "fr": "Fronts",
+   "en": "Edges"
+  },
+  "cw_son_poids": {
+   "fr": "Poids",
+   "en": "Weight"
+  },
+  "cw_son_reglage": {
+   "fr": "🎚 Réglage du son d’émission…",
+   "en": "🎚 Transmit audio setup…"
+  },
+  "cw_t_son_reglage": {
+   "fr": "Le niveau envoyé, l’ALC et la puissance du poste, et « Pourquoi pas de modulation ? »",
+   "en": "The level sent, the rig's ALC and power, and \"Why no modulation?\""
+  },
+  "cw_son_rapport": {
+   "fr": "point/espace",
+   "en": "dot/space"
+  },
+  "cw_q_ouvre": {
+   "fr": "🗔 Fenêtre QSO",
+   "en": "🗔 QSO window"
+  },
+  "cw_q_t_ouvre": {
+   "fr": "Ouvre la fenêtre flottante du QSO CW : indicatif, reports, texte décodé, message qui part, mémoires Alt+1 à Alt+6, STOP",
+   "en": "Opens the floating CW QSO window: callsign, reports, decoded text, message going out, memories Alt+1 to Alt+6, STOP"
+  },
+  "cw_q_t_tete": {
+   "fr": "Déplacer la fenêtre ; double-clic : la remettre au centre",
+   "en": "Move the window; double-click: back to the centre"
+  },
+  "cw_q_t_ferme": {
+   "fr": "Fermer la fenêtre (rien n’est arrêté)",
+   "en": "Close the window (nothing is stopped)"
+  },
+  "cw_q_t_tampon": {
+   "fr": "Le message qui part : en gris les lettres déjà parties, en clair celles qui restent",
+   "en": "The message going out: letters already sent in grey, those still waiting in bright"
+  },
+  "cw_q_cale": {
+   "fr": "🎯 se caler",
+   "en": "🎯 tune onto"
+  },
+  "cw_q_t_cale": {
+   "fr": "Cale ma montée pour que mon écho tombe sur la note suivie (une fréquence seulement, rien n’est émis)",
+   "en": "Shifts my uplink so my echo lands on the note followed (a frequency only, nothing is sent)"
+  },
+  "cw_q_sans": {
+   "fr": "QSO CW",
+   "en": "CW QSO"
+  },
+  "cw_q_rien_part": {
+   "fr": "rien ne part",
+   "en": "nothing going out"
+  },
+  "cx_f_aucun": {
+   "fr": "Aucun satellite sur la frise : elle montre les ★ favoris, le satellite suivi et ceux de l’agenda.",
+   "en": "No satellite on the timeline: it shows the ★ favourites, the followed satellite and those of the agenda."
+  },
+  "cx_f_choisir": {
+   "fr": "Choisir des favoris dans le Suivi",
+   "en": "Choose favourites in Tracking"
+  },
+  "cx_suivre": {
+   "fr": "Suivre {0}",
+   "en": "Follow {0}"
+  },
+  "cx_f_sats": {
+   "fr": "<b>{0}</b> satellites",
+   "en": "<b>{0}</b> satellites"
+  },
+  "cx_f_sat": {
+   "fr": "<b>{0}</b> satellite",
+   "en": "<b>{0}</b> satellite"
+  },
+  "cx_f_passages": {
+   "fr": "<b>{0}</b> passages en {1} h",
+   "en": "<b>{0}</b> passes in {1} h"
+  },
+  "cx_f_passage": {
+   "fr": "<b>{0}</b> passage en {1} h",
+   "en": "<b>{0}</b> pass in {1} h"
+  },
+  "cx_f_hauts": {
+   "fr": ", dont <b>{0}</b> à 40° ou plus",
+   "en": ", <b>{0}</b> of them at 40° or more"
+  },
+  "cx_f_encours": {
+   "fr": "En cours : <b>{0}</b>, fin à {1}",
+   "en": "Now: <b>{0}</b>, ends at {1}"
+  },
+  "cx_f_prochain": {
+   "fr": "Prochain : <b>{0}</b> à {1}, {2}° · dans {3}",
+   "en": "Next: <b>{0}</b> at {1}, {2}° · in {3}"
+  },
+  "cx_f_plushaut": {
+   "fr": "Le plus haut : <b>{0}</b> {1}° à {2}",
+   "en": "Highest: <b>{0}</b> {1}° at {2}"
+  },
+  "cx_f_rien": {
+   "fr": "Aucun passage dans cette durée : essaie une durée plus longue.",
+   "en": "No pass in this span: try a longer one."
+  },
+  "cx_f_fixe": {
+   "fr": "toujours visible, {0}°",
+   "en": "always in view, {0}°"
+  },
+  "cx_f_en_cours": {
+   "fr": "en cours",
+   "en": "under way"
+  },
+  "cx_f_top": {
+   "fr": "{0}° à {1}",
+   "en": "{0}° at {1}"
+  },
+  "cx_proche": {
+   "fr": "Le plus proche : {0} à {1} km, azimut {2}°",
+   "en": "Nearest: {0} at {1} km, azimuth {2}°"
+  },
+  "cx_loin": {
+   "fr": " · le plus loin : {0} à {1} km",
+   "en": " · farthest: {0} at {1} km"
+  },
+  "cx_haut": {
+   "fr": " · le plus haut : {0} ft",
+   "en": " · highest: {0} ft"
+  },
+  "cx_route": {
+   "fr": " · {0} en route",
+   "en": " · {0} under way"
+  },
+  "cx_m_aucun": {
+   "fr": "Aucun passage METEOR-M connu dans les 48 h. L’enregistrement d’un passage (WAV I/Q) se décode aussi.",
+   "en": "No METEOR-M pass known within 48 h. A recorded pass (I/Q WAV) can be decoded too."
+  },
+  "cx_m_envue": {
+   "fr": "{0} passe en ce moment (fin à {1}) : « Recevoir » lance la clé SDR.",
+   "en": "{0} is passing now (ends at {1}): “Receive” starts the SDR dongle."
+  },
+  "cx_m_auto": {
+   "fr": "La clé SDR démarrera toute seule une minute avant le passage de {0}, {1} (dans {2}, {3}° au plus haut).",
+   "en": "The SDR dongle will start by itself one minute before the pass of {0}, {1} (in {2}, {3}° at the top)."
+  },
+  "cx_m_prochain": {
+   "fr": "Prochain passage : {0} {1} (dans {2}), {3}° au plus haut. La clé SDR peut le recevoir toute seule.",
+   "en": "Next pass: {0} {1} (in {2}), {3}° at the top. The SDR dongle can receive it by itself."
+  },
+  "cx_av_t": {
+   "fr": "Aucun avion reçu",
+   "en": "No aircraft received"
+  },
+  "cx_av_d": {
+   "fr": "La réception ADS-B est arrêtée. Elle écoute les avions à 1090 MHz avec la clé SDR choisie à gauche : positions, altitudes, et les fenêtres de diffusion par avions vers un correspondant.",
+   "en": "ADS-B reception is stopped. It listens to aircraft on 1090 MHz with the SDR dongle chosen on the left: positions, altitudes, and the aircraft-scatter windows towards a correspondent."
+  },
+  "cx_voir_sdr": {
+   "fr": "Voir la clé SDR",
+   "en": "See the SDR dongle"
+  },
+  "cx_ai_t": {
+   "fr": "Aucun navire reçu",
+   "en": "No ship received"
+  },
+  "cx_ai_d": {
+   "fr": "La réception AIS est arrêtée. Elle écoute les deux voies marines (161,975 et 162,025 MHz) avec la clé SDR choisie à gauche. Loin de la mer ou d'un fleuve navigable, « Essai » montre ce que ça donne avec des navires simulés.",
+   "en": "AIS reception is stopped. It listens to the two marine channels (161.975 and 162.025 MHz) with the SDR dongle chosen on the left. Far from the sea or a navigable river, “Essai” shows what it looks like with simulated ships."
+  },
+  "cx_m_t": {
+   "fr": "Aucune image METEOR encore",
+   "en": "No METEOR picture yet"
+  },
+  "cx_m_rx": {
+   "fr": "Recevoir maintenant",
+   "en": "Receive now"
+  },
+  "cx_m_seul": {
+   "fr": "Recevoir tout seul le prochain passage",
+   "en": "Receive the next pass automatically"
+  },
+  "cx_m_fichier": {
+   "fr": "Décoder un enregistrement…",
+   "en": "Decode a recording…"
+  },
+  "cx_f_canvas": {
+   "fr": "Aucun satellite : marque des ★ favoris (onglet Suivi).",
+   "en": "No satellite: mark ★ favourites (Tracking tab)."
+  },
+  "cx_ag_rien": {
+   "fr": "Rien de prévu.",
+   "en": "Nothing planned."
+  },
+  "cx_ag_rdv": {
+   "fr": "Nouveau rendez-vous",
+   "en": "New appointment"
+  },
+  "cx_ag_suivi": {
+   "fr": "Choisir un passage dans le Suivi",
+   "en": "Choose a pass in Tracking"
+  },
+  "cx_ag_suivi_t": {
+   "fr": "Dans la liste des passages du Suivi, 📅 ajoute un passage à l’agenda",
+   "en": "In the pass list of Tracking, 📅 adds a pass to the agenda"
+  },
+  "cx_ve_aucun": {
+   "fr": "Aucun satellite choisi : ajoute-en un à gauche.",
+   "en": "No satellite chosen: add one on the left."
+  },
+  "cx_ve_favoris": {
+   "fr": "★ Prendre mes favoris",
+   "en": "★ Take my favourites"
+  },
+  "hs_aucun": {
+   "fr": "Aucun décodeur lancé.",
+   "en": "No decoder running."
+  },
+  "hs_vers_ecoute": {
+   "fr": "Lancer ou arrêter : tuile « À l'écoute »",
+   "en": "Start or stop: the “Listening” tile"
+  },
+  "sstv_direct": {
+   "fr": "Décodage en direct",
+   "en": "Live decoding"
+  },
+  "sstv_direct_on": {
+   "fr": "en marche",
+   "en": "running"
+  },
+  "sstv_direct_off": {
+   "fr": "arrêté",
+   "en": "stopped"
+  },
+  "ap_avis": {
+   "fr": "Fenêtre du poste",
+   "en": "Rig notice"
+  },
+  "ap_avis_d": {
+   "fr": "quand SatMe-PC change la fréquence ou le mode du poste (FT4, CW…) ; 0 : jamais ; un avertissement reste plus longtemps",
+   "en": "when SatMe-PC changes the rig's frequency or mode (FT4, CW…); 0: never; a warning stays longer"
   }
  }
 }

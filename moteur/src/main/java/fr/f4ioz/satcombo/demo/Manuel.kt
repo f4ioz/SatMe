@@ -53,6 +53,7 @@ object Manuel {
         "ais" to "navires-ais",
         "espace" to "météo-spatiale",
         "tlm" to "télémesure",
+        "eme" to "eme--suivi-de-la-lune",
         "son" to "enregistrer-le-son",
         "sstv" to "sstv",
         "images" to "la-galerie-images",

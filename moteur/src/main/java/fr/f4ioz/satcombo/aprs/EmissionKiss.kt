@@ -58,12 +58,16 @@ object EmissionKiss {
     }
 
     /**
-     * Where a position is sent from: the QTH, or — with the approximate
-     * position option — the QTH shifted by a fixed random offset under 500 m
-     * (drawn once, kept in the settings).
+     * Where a position is sent from, by the phone's own setting: the QTH, or
+     * — with the approximate position option — the QTH shifted by a fixed
+     * random offset under 500 m (drawn once, kept in the settings). SatMe-PC
+     * does not use this one: it asks [positionChoisie] for each frame.
      */
-    fun position(s: SettingsStore, lat: Double, lon: Double): Pair<Double, Double> {
-        if (!s.aprsPositionFloue) return lat to lon
+    fun position(s: SettingsStore, lat: Double, lon: Double): Pair<Double, Double> =
+        if (!s.aprsPositionFloue) lat to lon else floue(s, lat, lon)
+
+    /** The QTH shifted by the fixed random offset under 500 m (drawn once, kept in the settings). */
+    fun floue(s: SettingsStore, lat: Double, lon: Double): Pair<Double, Double> {
         var n = s.aprsFlouNordM; var e = s.aprsFlouEstM
         if (n.isNaN() || e.isNaN()) {
             // Uniform over the disc: radius from the square root, so the centre is not favoured.
@@ -75,6 +79,22 @@ object EmissionKiss {
         return (lat + n / 111_320.0) to (lon + e / (111_320.0 * kotlin.math.cos(Math.toRadians(lat)).coerceAtLeast(0.01)))
     }
 
-    /** The ISS beacon may go now through the KISS radio: connected, on 145.825 as read by SatMe. */
+    /** The choices of position for one frame. */
+    const val POS_AUCUNE = "aucune"
+    const val POS_FLOUE = "floue"
+    const val POS_EXACTE = "exacte"
+
+    /**
+     * The position to join to **one** frame, as the operator chose it for
+     * that frame ([choix]: [POS_AUCUNE], [POS_FLOUE], [POS_EXACTE]); null for
+     * none or anything else — the default. Never read from a lasting setting.
+     */
+    fun positionChoisie(s: SettingsStore, choix: String?, lat: Double, lon: Double): Pair<Double, Double>? = when (choix) {
+        POS_EXACTE -> lat to lon
+        POS_FLOUE -> floue(s, lat, lon)
+        else -> null
+    }
+
+    /** Used by the phone's own ISS beacon (the phone app keeps it); SatMe-PC has no beacon. */
     fun balisePrete(e: LienKiss.Etat): Boolean = e.connecte && e.frequenceHz != null && e.frequenceHz in AprsEmission.FENETRES[0]
 }

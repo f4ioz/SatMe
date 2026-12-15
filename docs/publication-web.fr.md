@@ -284,6 +284,7 @@ Content-Type: image/png
 | `direct-large` | JSON | — | la [bande large QO-100](#la-bande-large-qo-100) et votre réception, tant que le récepteur DATV est en marche, seulement si coché |
 | `direct-video`, `direct-soustitres` (+ `PUT …/direct-video/<qualité>/<n>.ts`, et le WebSocket `/ws/direct/station`) | JSON, MPEG-TS | `video/mp2t` | le [direct rapide](#direct-rapide-facultatif-pour-une-connexion-à-haut-débit), seulement si coché |
 | `ft8-passage` | multipart | JSON | un passage du journal avec ses messages [FT8 / FT4](#ft8--ft4) (sur clic, ou chaque passage en Automatique) |
+| `telemetrie` | multipart | JSON | la [télémétrie](#la-télémétrie-telemetrie) décodée d'un satellite, un document par passage (sur clic, ou en Automatique au plus toutes les N s) |
 
 **`ping`** : `{"type":"ping","version":1,"logiciel":"SatMe-PC/…","types":["sstv-image","planche",…]}`
 (`types` : ceux qui ne sont pas à « Jamais »). Le récepteur répond **n'importe
@@ -341,6 +342,76 @@ le disque** (dossier `site/` des données de SatMe-PC : `file.json` et
 
 ---
 
+## La télémétrie (`telemetrie`)
+
+<!-- Format « telemetrie » v1 : ce bloc est le même dans docs/publication-web.fr.md (SatMe) et docs/api-telemetrie.md (site). -->
+
+Ce que SatMe-PC décode d'un satellite (GENESIS de HADES-SA, FUNcube…), **un
+document par satellite et par passage** : `POST …/telemetrie` (type
+`telemetrie`, en-têtes habituels, jeton). Envoyé **sur clic** (bouton
+**🌐 Publier maintenant** de l'onglet Télémesure, d'origine) ou en
+**Automatique** (au plus un envoi toutes les N s — 60 s d'origine, de 30 s à
+15 min — et seulement quand un décodeur a entendu du nouveau). Il passe par
+la file : une nouvelle version d'un passage remplace celle qui attend
+encore ; refusé en 403, il sort de la file.
+
+Corps : le multipart v1 habituel (`meta` : l'enveloppe ; `fichier` :
+`telemetrie.json`, `application/json`) ; un récepteur accepte aussi le
+document JSON nu. **4 Mo au plus.**
+
+```json
+{
+  "version": 1, "type": "telemetrie", "t": 1794150600000, "logiciel": "SatMe-PC/2026.11",
+  "satellite": { "nom": "HADES-SA", "norad": 59112 },
+  "passage": { "cle": "p29902495", "aos": 1794149700000, "los": 1794150420000, "elevationMax": 31.4,
+               "trace": [[200.0, 0.0], [203.1, 2.1]] },
+  "reception": { "mode": "GENESIS", "debit": 200, "snrDb": 11.5, "derniere": 1794150400000 },
+  "compteurs": { "paquets": 67, "trames": 64, "crcFaux": 3, "ssdv": 22, "images": 1, "voix": 1 },
+  "series": [ { "cle": "g1_vbat1", "nom": "Tension batterie 1", "nomEn": "Battery voltage 1",
+                "groupe": "Énergie", "groupeEn": "Power", "unite": "mV",
+                "points": [[1794149760000, 3950], [1794149850000, 3943]] } ],
+  "etats": [ { "cle": "g3_pa", "nom": "Amplificateur", "nomEn": "Power amplifier",
+               "texte": "en défaut", "texteEn": "failed", "niveau": "alerte", "t": 1794150000000 } ],
+  "images": [ { "cle": "EA4RCT-144", "numero": 144, "t": 1794150150000, "pourcent": 40, "complete": false,
+                "jpeg": "<base64>" } ],
+  "sons": [ { "cle": "voix-20261108-1441", "genre": "voix", "t": 1794150060000, "duree": 4.8,
+              "titre": "Codec2 700C · 12 paquets", "type": "audio/ogg", "donnees": "<base64>" } ],
+  "journal": [ { "t": 1794150420000, "texte": "Fin du passage (LOS)", "texteEn": "End of the pass (LOS)", "niveau": "info" } ]
+}
+```
+
+| Champ | Type, bornes | Sens |
+|---|---|---|
+| `version`, `type` | `1`, `"telemetrie"` | obligatoires |
+| `t` | entier, ms UTC | quand le document a été fait (obligatoire) |
+| `satellite.nom` | texte, 40 car. | obligatoire ; `norad` (1–999999) si connu |
+| `passage` | objet | `aos`, `los` (ms UTC), `elevationMax` (°), `trace` : 120 paires `[azimut 0–360, élévation −5–90]` au plus, `cle` : le nom du passage |
+| `reception` | objet | `mode` (texte, 24 car.), `debit` (bit/s), `snrDb`, `derniere` (ms UTC : dernière trame) |
+| `compteurs` | entiers ≥ 0 | `paquets`, `trames`, `crcFaux`, `ssdv`, `images`, `voix` (du passage) |
+| `series` | 64 au plus | une valeur décodée : `cle` (`[A-Za-z0-9_.:-]`, 48 car.), `nom`/`nomEn` (60), `groupe`/`groupeEn` (40), `unite` (12), `points` : 720 paires `[ms UTC, nombre]` au plus, sur 24 h |
+| `etats` | 40 au plus | une valeur en mots : `texte`/`texteEn` (80), `niveau` `ok`, `alerte` ou `info` |
+| `images` | 8 au plus | une image SSDV, complète ou partielle : `numero`, `pourcent` (0–100), `complete`, `jpeg` : miniature JPEG en base64 (320 px chez SatMe-PC, **200 Ko** au plus décodée) |
+| `sons` | 8 au plus | `genre` `voix` (un message Codec2 rejoué) ou `extrait` (quelques secondes du signal) ; `type` `audio/ogg` (Ogg/Opus) ou `audio/wav` ; `donnees` en base64, **400 Ko** au plus ; `duree` (s), `titre` (80) |
+| `journal` | 50 au plus | `t`, `texte`/`texteEn` (160), `niveau` |
+
+Ce qui est envoyé se règle dans Réglages › Services en ligne › Site web
+(cases **courbes**, **images SSDV**, **messages vocaux**, **extrait du
+signal** — ce dernier décoché d'origine) : une partie décochée est absente
+du document. **Rien sur la station** : ni indicatif, ni position, ni
+adresse ; seulement ce que le satellite a envoyé et quand (la trace du
+passage est en azimut et élévation, sans lieu).
+
+Le récepteur garde ce qu'il veut. Le site SatMe (module `site`) lit chaque
+champ comme ci-dessus, ignore les autres, refait les images (sans
+métadonnées), vérifie les sons par leurs premiers octets, garde 24 h d'origine
+et répond `201` (`{"ok":true,"type":"telemetrie","satellite":"…","series":n,"images":n,"sons":n}`),
+`400` (illisible), `403` (« Télémétrie en direct » non cochée),
+`413` (trop gros), `415` (média du mauvais genre), `429` (trop d'envois).
+L'exemple complet, celui que SatMe-PC produit et que le site accepte (testé
+des deux côtés) : `docs/exemples/publication-web/telemetrie.json`.
+
+---
+
 ## Le direct (facultatif)
 
 Sous **En direct**, chaque partie se coche à part (rien d'origine). Pas de
@@ -355,6 +426,9 @@ un code d'appairage, un mot de passe ou une clé.
 | `direct-spectre` | JSON `{"type","version","centreHz","largeurHz","minDb","maxDb","bins"}` : `bins` = 1024 octets en base64, 0 = `minDb`, 255 = `maxDb` | 1 à 10 s, quand le SDR est sur QO-100 |
 | `direct-datv-image` | multipart, `fichier` = JPEG ≤ 190 Ko, 640 px | tant que le récepteur DATV est verrouillé |
 | `direct-sstv-image` | multipart, `fichier` = JPEG | toutes les 5 s pendant un passage de l'auto-pilote, si l'image a changé |
+| `direct-ssdv` | multipart, `meta` (`sat`, `indicatif`, `cle`, `numeroImage`, `recus`, `total`, `pourcent`, `paquets`, `lignes`, `mode`, `debit`, `freqHz`, `niveauDb`, `snrDb`, `tele`…) + `fichier` = JPEG en l'état | « Réception numérique » : à chaque paquet SSDV reçu, au plus toutes les 3 s |
+| `direct-voix` | multipart, `meta` (`nom`, `sat`, `debut`, `duree`, `manquants`) + `fichier` = Ogg/Opus (`audio/ogg`, 24 kb/s) ou, sans libopus de ffmpeg, WAV (8 kHz) | « Réception numérique » : chaque message vocal Codec2 une fois terminé (fait par libcodec2, jamais joué seul par le site) |
+| `direct-phonie` | JSON `{"type","version","id","t","dureeMs","mode","langue","conf","texte","elements","de"}` — un passage de voix écrit par « Phonie → texte » : `texte` (écriture radioamateur, 280 caractères au plus), `mode` (le satellite, 8 caractères au plus), `elements` (12 au plus : `g` = `INDICATIF`, `CARRE` ou `REPORT`, `v` sa valeur, `d`/`f` sa place dans le texte ; pour un indicatif : `c` = `sur`, `probable` ou `incertain`, `dit` ce qui a été dit, `p` une autre lecture proposée), `de` celui qui parle. Le même message que le `soustitres` de TellusMe. Jamais de son, de fréquence ni de texte brut du moteur | « Sous-titres de la phonie » (coupé d'origine) : un passage toutes les 2 s au plus ; rien pendant une émission de SatMe-PC ni si « Phonie → texte » est coupé ; jamais vers un dossier. 403 si le site ne les montre pas (réessai 2 min plus tard), 404/415 si le site ne connaît pas le type (laissé tranquille un jour) |
 | `direct-efface` | JSON `{"type","version","t"}` | bouton **Effacer le direct** : oubliez tout le direct |
 
 `pilote` : `{"maitre": bool, "prochain": {"campagne","sat","aos","los","el"}, "enCours": {…, "phase","mode","images","elMaintenant","azMaintenant","image": {"phase","progression","mode","prochaine"}}, "derniere": {"sat","utc","mode"}}` (heures en ms UTC).

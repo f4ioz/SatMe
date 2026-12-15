@@ -1,0 +1,110 @@
+{
+ "synthese": {
+  "neuronal faisceau": {
+   "cer": 0.018387553041018388,
+   "motErr": 13,
+   "faux": 9,
+   "mots": 179,
+   "valides": 1,
+   "wer": 0.07262569832402235,
+   "car": 707,
+   "appelsTrouves": 30,
+   "carErr": 13,
+   "fauxValides": 1,
+   "appels": 33
+  },
+  "rapide": {
+   "cer": 0.2164073550212164,
+   "motErr": 71,
+   "faux": 10,
+   "mots": 179,
+   "valides": 1,
+   "wer": 0.39664804469273746,
+   "car": 707,
+   "appelsTrouves": 18,
+   "carErr": 153,
+   "fauxValides": 0,
+   "appels": 33
+  },
+  "fin": {
+   "cer": 0.05233380480905234,
+   "motErr": 25,
+   "faux": 5,
+   "mots": 179,
+   "valides": 3,
+   "wer": 0.13966480446927373,
+   "car": 707,
+   "appelsTrouves": 29,
+   "carErr": 37,
+   "fauxValides": 0,
+   "appels": 33
+  },
+  "neuronal glouton": {
+   "cer": 0.019801980198019802,
+   "motErr": 14,
+   "faux": 9,
+   "mots": 179,
+   "valides": 1,
+   "wer": 0.0782122905027933,
+   "car": 707,
+   "appelsTrouves": 30,
+   "carErr": 14,
+   "fauxValides": 1,
+   "appels": 33
+  }
+ },
+ "reels": {
+  "neuronal faisceau": {
+   "cer": 0.0945945945945946,
+   "motErr": 6,
+   "faux": 0,
+   "mots": 21,
+   "valides": 0,
+   "wer": 0.2857142857142857,
+   "car": 74,
+   "appelsTrouves": 3,
+   "carErr": 7,
+   "fauxValides": 0,
+   "appels": 3
+  },
+  "rapide": {
+   "cer": 0.21621621621621623,
+   "motErr": 11,
+   "faux": 0,
+   "mots": 21,
+   "valides": 0,
+   "wer": 0.5238095238095238,
+   "car": 74,
+   "appelsTrouves": 3,
+   "carErr": 16,
+   "fauxValides": 0,
+   "appels": 3
+  },
+  "fin": {
+   "cer": 0.16216216216216217,
+   "motErr": 11,
+   "faux": 0,
+   "mots": 21,
+   "valides": 0,
+   "wer": 0.5238095238095238,
+   "car": 74,
+   "appelsTrouves": 3,
+   "carErr": 12,
+   "fauxValides": 0,
+   "appels": 3
+  },
+  "neuronal glouton": {
+   "cer": 0.10810810810810811,
+   "motErr": 6,
+   "faux": 0,
+   "mots": 21,
+   "valides": 0,
+   "wer": 0.2857142857142857,
+   "car": 74,
+   "appelsTrouves": 3,
+   "carErr": 8,
+   "fauxValides": 0,
+   "appels": 3
+  }
+ }
+}

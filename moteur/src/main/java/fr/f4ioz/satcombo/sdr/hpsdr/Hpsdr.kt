@@ -226,30 +226,45 @@ object HpsdrDecouverte {
      * Asks [hote] (if any) and the broadcast addresses (if [diffusion] or no host) on [port]; waits [attenteMs]
      * for the first answer. Only ever on the operator's request: a broadcast reaches every radio of the LAN.
      * The question leaves from source port 1024 (fallback: an ephemeral one) and also goes to the broadcast
-     * address of each active interface: the Brick2 answers only that way (checked on the real one).
+     * address of each active interface, asked again every 600 ms: the Brick2 answers only that way, and often
+     * not to the first questions (checked on the real one).
      */
-    fun cherche(hote: String, port: Int, diffusion: Boolean, attenteMs: Int = 1500,
-                diffusions: () -> List<InetAddress> = ::adressesDiffusion, portSource: Int = 1024): Radio = try {
+    fun cherche(hote: String, port: Int, diffusion: Boolean, attenteMs: Int = 4000,
+                diffusions: () -> List<InetAddress> = ::adressesDiffusion, portSource: Int = 1024, reprisesMs: Int = 600): Radio = try {
         DatagramSocket(null).use { s ->
             s.reuseAddress = true; s.broadcast = true
             try { s.bind(InetSocketAddress(portSource)) } catch (e: Exception) { s.bind(InetSocketAddress(0)) }
-            s.soTimeout = attenteMs
             val p = paquet()
             fun envoie(a: InetAddress) { try { s.send(DatagramPacket(p, p.size, a, port)) } catch (_: Exception) { } }
-            if (hote.isNotEmpty()) envoie(InetAddress.getByName(hote))
-            if (diffusion || hote.isEmpty()) {
-                envoie(InetAddress.getByName("255.255.255.255"))
-                diffusions().forEach { envoie(it) }
+            val cibles = buildList {
+                if (hote.isNotEmpty()) add(InetAddress.getByName(hote))
+                if (diffusion || hote.isEmpty()) { add(InetAddress.getByName("255.255.255.255")); addAll(diffusions()) }
             }
             val moi = adressesLocales()
             val b = ByteArray(1500)
             val fin = System.currentTimeMillis() + attenteMs
+            var prochaine = 0L
             var r: Radio? = null
+            val arret = HpsdrProtocole.metis(false)
+            fun arrete(a: InetAddress) { try { s.send(DatagramPacket(arret, arret.size, a, port)) } catch (_: Exception) { } }
+            // A radio left streaming by a client that went away without stopping it answers no discovery (pihpsdr
+            // sends the Metis STOP first, for the same reason): to the host at once, to the broadcasts if nobody answered.
+            if (hote.isNotEmpty()) { arrete(InetAddress.getByName(hote)); Thread.sleep(20) }
+            var reprise = 0
+            // The question is asked again every [reprisesMs]: the real Brick2 often lets the first ones go unanswered.
             while (r == null && System.currentTimeMillis() < fin) {
+                val now = System.currentTimeMillis()
+                if (now >= prochaine) {
+                    if (reprise++ == 1) cibles.forEach(::arrete)
+                    cibles.forEach(::envoie); prochaine = now + reprisesMs
+                }
+                s.soTimeout = maxOf(1L, minOf(prochaine, fin) - System.currentTimeMillis()).toInt()
                 val dp = DatagramPacket(b, b.size)
-                try { s.receive(dp) } catch (e: SocketTimeoutException) { break }
+                try { s.receive(dp) } catch (e: SocketTimeoutException) { continue }
                 // Our own question coming back from a broadcast is not an answer.
                 if (dp.port == s.localPort && dp.address.hostAddress in moi) continue
+                // An IQ frame (EF FE 01) from a radio streaming to us unasked: stop it, its answer follows.
+                if (dp.length > 3 && dp.data[0] == 0xEF.toByte() && dp.data[1] == 0xFE.toByte() && dp.data[2].toInt() == 1) { arrete(dp.address); continue }
                 r = reponse(dp.data, dp.length, dp.address.hostAddress, dp.port)
             }
             r ?: Radio(false)

@@ -28,7 +28,7 @@ object AprsCarteJs {
   .aq-tuile .aq-s { font-size:var(--fs-s); color:var(--texte-2); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .aq-tuile canvas { width:100%; height:18px; display:block; margin-top:2px; }
   .aq-etat { grid-column:1/-1; font-size:var(--fs-s); color:var(--texte-2); margin-top:-2px; }
-  .aq-corps { display:grid; grid-template-columns:minmax(0,1fr) 380px; gap:10px; height:calc(100vh - 210px); min-height:320px; }
+  .aq-corps { display:grid; grid-template-columns:minmax(0,1fr) 410px; gap:10px; height:calc(100vh - 210px); min-height:320px; }
   .aq-boite { position:relative; height:100%; min-height:0; border-radius:var(--r3); overflow:hidden; border:1px solid var(--ligne); background:#0D2433; }
   #aq-carte { width:100%; height:100%; display:block; touch-action:none; cursor:grab; }
   .aq-outils { position:absolute; left:8px; top:8px; display:flex; flex-direction:column; gap:6px; z-index:2; }
@@ -40,6 +40,9 @@ object AprsCarteJs {
   .aq-legende { position:absolute; left:8px; bottom:8px; z-index:2; display:flex; gap:10px; flex-wrap:wrap; background:rgba(15,22,29,.86); border:1px solid var(--ligne);
     border-radius:var(--r2); padding:4px 8px; font-size:var(--fs-xs); color:var(--texte-2); max-width:calc(100% - 16px); }
   .aq-legende i { display:inline-block; width:10px; height:10px; border-radius:50%; border:2px solid; margin-right:4px; vertical-align:-1px; }
+  .aq-sat { position:absolute; right:8px; bottom:26px; z-index:2; border-radius:var(--r3); pointer-events:none; }
+  .aq-boite.plein { position:fixed; inset:0; z-index:60; height:auto; border-radius:0; border:0; }
+  .aq-bulle { position:absolute; z-index:4; pointer-events:none; background:rgba(15,22,29,.94); border:1px solid var(--ligne-forte); border-radius:var(--r2); padding:2px 8px; font-size:var(--fs-s); color:var(--texte); white-space:nowrap; }
   .aq-attrib { position:absolute; right:6px; bottom:4px; z-index:2; font-size:10px; background:rgba(255,255,255,.8); color:var(--sur-vif); padding:0 4px; border-radius:3px; }
   .aq-attrib a { color:var(--sur-vif); }
   .aq-fiche { position:absolute; right:8px; top:48px; width:340px; max-height:calc(100% - 96px); overflow:auto; z-index:3; background:var(--s2); border:1px solid var(--ligne-forte);
@@ -52,12 +55,20 @@ object AprsCarteJs {
   .aq-fiche pre { margin:2px 0 0; white-space:pre-wrap; word-break:break-all; font-family:var(--mono); font-size:11px; color:var(--texte-2); background:var(--creux); padding:6px; border-radius:var(--r1); }
   .aq-fiche a { color:var(--rx); }
   .aq-cote { display:flex; flex-direction:column; min-width:0; height:100%; min-height:0; }
-  .aq-onglets { display:flex; gap:4px; margin-bottom:6px; flex:none; flex-wrap:wrap; }
-  .aq-onglets button { flex:1; padding:4px 6px; font-size:var(--fs-s); background:var(--s1); border:1px solid var(--ligne); color:var(--texte-2); border-radius:var(--r2); white-space:nowrap; }
-  .aq-onglets button[aria-selected=true] { border-color:var(--rx); color:var(--rx); background:color-mix(in srgb, var(--rx) 8%, transparent); }
+  /* One row of pills, each pane its own colour when chosen. */
+  .aq-onglets { display:flex; gap:2px; margin-bottom:8px; flex:none; padding:3px; background:var(--s1); border:1px solid var(--ligne); border-radius:999px; }
+  .aq-onglets button { flex:1 1 auto; min-width:0; padding:5px 5px; font-size:12px; font-weight:600; background:transparent; border:0; color:var(--texte-2); border-radius:999px; white-space:nowrap; --o1:#3FE0C8; --o2:#6F8CFF; }
+  .aq-onglets button:hover { color:var(--texte); }
+  .aq-onglets button[aria-selected=true] { color:#0d1218; font-weight:800; background:linear-gradient(120deg, var(--o1), var(--o2)); box-shadow:0 2px 10px color-mix(in srgb, var(--o2) 45%, transparent); }
+  .aq-onglets button[data-p="aq-p-emet"] { --o1:#FFD166; --o2:#FF9E5E; }
+  .aq-onglets button[data-p="aq-p-msg"] { --o1:#FF9BC8; --o2:#C79BFF; }
+  .aq-onglets button[data-p="aq-p-passe"] { --o1:#7FD6E0; --o2:#8FA6FF; }
+  .aq-onglets button[data-p="aq-p-tr"] { --o1:#FFE08A; --o2:#FFB454; }
   .aq-pan { flex:1; min-height:0; display:flex; flex-direction:column; }
   .aq-pan[hidden] { display:none; }
   .aq-pan.defile { overflow:auto; }
+  #aq-p-emet > .carte { flex:none; margin:0; padding:8px 10px; }
+  #aq-p-emet .ligne { flex-wrap:wrap; }
   .aq-pan > details.carte { margin:0; }
   .aq-pan > details.carte > summary { display:none; }
   .aq-cote .carte { flex:1; display:flex; flex-direction:column; min-height:0; margin:0; }
@@ -85,6 +96,7 @@ object AprsCarteJs {
     .aq-corps { grid-template-columns:1fr; height:auto !important; }
     .aq-boite { height:56vh; min-height:300px; }
     .aq-cote { height:auto; min-height:0; }
+    .aq-onglets { flex-wrap:wrap; border-radius:14px; }
     .aq-pan { max-height:70vh; }
     .aq-cote .carte { max-height:none; }
     .aq-liste { max-height:70vh; }
@@ -94,6 +106,7 @@ object AprsCarteJs {
     .aq-stats { grid-template-columns:1fr 1fr; gap:6px; }
     .aq-tuile .val { font-size:18px; }
     .aq-legende { display:none; }
+    .aq-sat { display:none; }
     .aq-reglages { top:auto; bottom:8px; right:8px; }
   }
 """
@@ -115,32 +128,40 @@ object AprsCarteJs {
         <button type="button" onclick="aqZoom(1)" title="Zoomer" aria-label="Zoomer">+</button>
         <button type="button" onclick="aqZoom(-1)" title="Dézoomer" aria-label="Dézoomer">−</button>
         <button type="button" id="aq-suivre" class="on" onclick="aqSuit()" title="Recadrer sur les stations (ou suivre la station choisie) à chaque nouvelle trame" aria-label="Recadrer et suivre">⤢</button>
+        <button type="button" id="aq-plein" onclick="aqPlein()" title="Agrandir la carte à tout l’écran (Échap pour revenir)" aria-label="Agrandir la carte" aria-pressed="false">⛶</button>
       </div>
       <div class="aq-reglages">
         <label>Traces <select id="aq-trace"><option value="0">aucune</option><option value="1">1 h</option><option value="3">3 h</option><option value="6">6 h</option><option value="12">12 h</option><option value="24">24 h</option><option value="48">48 h</option></select></label>
+        <label title="Le chemin des trames : station → digipeaters → ma station (ou l’iGate)">Chemins <select id="aq-chemins"><option value="sel">station choisie</option><option value="tous">toutes (discret)</option><option value="non">aucun</option></select></label>
         <label><input type="checkbox" id="aq-osm"> OpenStreetMap</label>
+        <label title="Le satellite suivi (onglet Suivi) : sa position, sa trace et son empreinte sur la carte, son passage sur un cadran polaire"><input type="checkbox" id="aq-sat-on" checked onchange="aqSatOption(this.checked)"> Satellite</label>
       </div>
       <div class="aq-legende" aria-label="Légende">
         <span><i style="border-color:#5BD68A"></i>direct</span><span><i style="border-color:#6F8CFF"></i>digipeater</span>
         <span><i style="border-color:#FFD166;box-shadow:0 0 0 2px #FFD16655"></i>satellite</span><span><i style="border-color:#9AA7B4;border-style:dashed"></i>Internet</span>
         <span><i style="border-color:#3FE0C8;background:#3FE0C8"></i>ma station</span>
       </div>
+      <canvas class="aq-sat" id="aq-sat-c" hidden aria-label="Le satellite suivi : son passage sur un cadran polaire"></canvas>
       <div class="aq-attrib" id="aq-attrib" hidden>© les contributeurs d’<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a></div>
       <div class="aq-fiche" id="aq-fiche" hidden></div>
+      <div class="aq-bulle" id="aq-bulle" hidden></div>
+${AprsTelemesureJs.HTML}
     </div>
     <div class="aq-cote">
       <div class="aq-onglets" role="tablist" aria-label="À côté de la carte">
-        <button type="button" role="tab" data-p="aq-p-st" aria-selected="true">Stations</button>
-        <button type="button" role="tab" data-p="aq-p-trames" aria-selected="false">Trames</button>
-        <button type="button" role="tab" data-p="aq-p-kiss" aria-selected="false">Radio KISS</button>
-        <button type="button" role="tab" data-p="aq-p-partage" aria-selected="false" title="Partager ce qui est entendu : l’iGate vers APRS-IS, et les trames pour d’autres logiciels (KISS TCP, AGWPE). Réception seule">Partage</button>
-        <button type="button" role="tab" data-p="aq-p-tr" aria-selected="false">Trophées</button>
+        <button type="button" role="tab" data-p="aq-p-st" aria-selected="true" title="Les stations entendues, sur la carte et en liste">Stations</button>
+        <button type="button" id="aq-b-emet" role="tab" data-p="aq-p-emet" aria-selected="false" title="Le contact par satellite : qui est sur le passage, la réponse toute prête, puis l’envoi (message, position, statut, check-in du jeudi). Un clic, une trame">Contact</button>
         <button type="button" role="tab" data-p="aq-p-msg" aria-selected="false" title="Les messages APRS adressés à ton indicatif (tous SSID) et les bulletins : lecture seule, aucun accusé envoyé">Messages <span class="aq-badge" id="aq-msg-n" hidden></span></button>
+        <button type="button" role="tab" data-p="aq-p-passe" aria-selected="false" title="La fiche du passage (stations, carrés, plus longue distance) avec son image à partager, et la relecture des enregistrements">Passage</button>
+        <button type="button" role="tab" data-p="aq-p-trames" aria-selected="false" title="Toutes les trames reçues, sept jours">Trames</button>
+        <button type="button" role="tab" data-p="aq-p-kiss" aria-selected="false" title="La radio KISS (TNC), l’iGate vers APRS-IS et le partage des trames avec d’autres logiciels">Radio</button>
+        <button type="button" role="tab" data-p="aq-p-tr" aria-selected="false">Trophées</button>
       </div>
+      <div class="aq-pan defile" id="aq-p-emet" hidden></div>
       <div class="aq-pan" id="aq-p-trames" hidden></div>
-      <div class="aq-pan defile" id="aq-p-kiss" hidden></div>
-      <div class="aq-pan defile" id="aq-p-partage" hidden></div>
-      <div class="aq-pan defile" id="aq-p-tr" hidden></div>
+      <div class="aq-pan defile" id="aq-p-kiss" hidden>${AprsCheminsJs.HTML}</div>
+      <div class="aq-pan defile" id="aq-p-tr" hidden>${AprsAlbumJs.HTML}</div>
+      <div class="aq-pan defile" id="aq-p-passe" hidden>${AprsDefisJs.HTML}${AprsPassageJs.HTML}${AprsSecondeChanceJs.HTML}</div>
       <div class="aq-pan" id="aq-p-msg" hidden>${MessagesAprsJs.HTML}</div>
       <div class="carte aq-pan" id="aq-p-st">
         <div class="aq-filtres">
@@ -150,6 +171,7 @@ object AprsCarteJs {
         <div class="aq-filtres">
           <button type="button" class="aq-puce" id="aq-rf" aria-pressed="false" title="Seulement les stations entendues par la radio (direct, digipeater ou satellite)">RF seulement</button>
           <button type="button" class="aq-puce" id="aq-viasat" aria-pressed="false" title="Seulement les stations reçues par un satellite, rangées par passage">Via satellite</button>
+          ${AprsTelemesureJs.BOUTON}
           <span class="aq-seg" id="aq-periode" role="group" aria-label="Période"><button type="button" data-h="1">1 h</button><button type="button" data-h="6">6 h</button><button type="button" data-h="24">24 h</button><button type="button" data-h="48">48 h</button></span>
           <select id="aq-genre" aria-label="Type de station"><option value="">Tous types</option><option value="mobile">Mobiles</option><option value="fixe">Fixes</option><option value="meteo">Météo</option><option value="digi">Digipeaters</option><option value="igate">iGates</option><option value="objet">Objets</option><option value="satellite">Satellites</option></select>
         </div>
@@ -197,6 +219,47 @@ function aqPicto(sym) {
 function aqSurcharge(sym) { if (!sym || sym.length < 2 || sym[0] === '/' || sym[0] === '\\') return ''; const t = sym[0]; return t >= 'a' && t <= 'j' ? String(t.charCodeAt(0) - 97) : t; }
 const AQ_ROSE = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSO', 'SO', 'OSO', 'O', 'ONO', 'NO', 'NNO'];
 const aqRose = d => AQ_ROSE[Math.round(((d % 360) + 360) % 360 / 22.5) % 16];
+/** Aliases a digipeater answers (no position of their own): they stand for the real digipeater only when none is named. */
+const aqGenerique = n => ['WIDE', 'WIDE1', 'WIDE2', 'WIDE3', 'TRACE', 'TRACE1', 'TRACE2', 'TRACE3', 'RELAY', 'ECHO', 'GATE', 'ARISS', 'APRSAT', 'SATGTE'].includes(n);
+/** A path as sent ("QF6DIG-2*,WIDE2-1,qAR,QF7IGT") → { sauts: the digipeaters that repeated it ({nom, generique}), igate: the one after qAx, or null }. */
+function aqSauts(chemin) {
+  const el = String(chemin || '').split(',').map(x => x.trim()).filter(Boolean), sauts = []; let igate = null;
+  for (let i = 0; i < el.length; i++) {
+    const e = el[i], nom = (e.endsWith('*') ? e.slice(0, -1) : e).toUpperCase();
+    if (nom.length === 3 && nom.startsWith('QA')) { igate = el[i + 1] ? el[i + 1].replace('*', '').toUpperCase() : null; break; }
+    if (nom === 'TCPIP' || nom === 'TCPXX' || nom === 'NOGATE' || nom === 'RFONLY') continue;
+    if (e.endsWith('*')) sauts.push({ nom, generique: aqGenerique(nom.split('-')[0]) });
+  }
+  return { sauts, igate };
+}
+/** The paths heard for a station (newest first), the older servers' single path when the list is absent. */
+const aqChemins = s => s.chemins && s.chemins.length ? s.chemins : [{ t: s.dernier, voie: s.voie, chemin: s.chemin || '' }];
+/**
+ * One path of station [s] as segments on the map: station → each digipeater that repeated it → my station [moi] ({call, lat, lon}),
+ * or → the iGate when it went through the Internet. [parId]: stations by callsign (the digipeaters' own beacons give their place).
+ * A hop whose place is unknown is not drawn: the segment skips it, dotted, with its name in `inconnus`. A satellite path has no ground hop to draw.
+ * → { voie, t, noeuds: [{nom, lat, lon, rang}], segs: [{de, a, inconnus: [nom…], pointille}] }
+ */
+function aqChemin(s, ch, parId, moi) {
+  const out = { voie: ch.voie, t: ch.t, noeuds: [], segs: [] };
+  if (ch.voie === 'satellite' || s.lat == null) return out;
+  const { sauts, igate } = aqSauts(ch.chemin);
+  let noms = sauts.filter(x => !x.generique);
+  if (!noms.length && sauts.length) noms = [sauts[sauts.length - 1]];
+  const place = (nom, rang, plus) => { const f = parId[nom]; return Object.assign({ nom, lat: f && f.lat != null ? f.lat : null, lon: f && f.lat != null ? f.lon : null, rang }, plus || {}); };
+  const n = [{ nom: s.id, lat: s.lat, lon: s.lon, rang: 0 }];
+  noms.forEach((x, i) => n.push(place(x.nom, i + 1)));
+  if (igate) n.push(place(igate, noms.length + 1, { igate: true }));
+  else if (moi && moi.lat != null) n.push({ nom: moi.call || 'ma station', lat: moi.lat, lon: moi.lon, rang: noms.length + 1, moi: true });
+  let prec = null, inc = [];
+  for (const k of n) {
+    if (k.lat == null) { if (prec) inc.push(k.nom); continue; }
+    if (prec) out.segs.push({ de: prec, a: k, inconnus: inc, pointille: inc.length > 0 });
+    prec = k; inc = [];
+  }
+  out.noeuds = n;
+  return out;
+}
 /** Shown with filters [f] ({periode h, rf, sat, genre, q}) at [maintenant]. */
 function aqVisible(s, f, maintenant) {
   if (s.dernier < maintenant - f.periode * 3600000) return false;
@@ -222,7 +285,7 @@ function aqTrie(l, tri) {
 // ------------------------------------------------------------------ APRS: the map, the list, the station card
 let AQ = null, aqSel = null, aqPts = [], aqVu = 0, aqOuvert = false, aqAppel = false;
 const AQV = { cx: 0.5, cy: 0.35, z: 2, libre: false };
-const AQF = { tri: 'dernier', rf: 0, sat: 0, periode: 24, genre: '', q: '', trace: 6 };
+const AQF = { tri: 'dernier', rf: 0, sat: 0, periode: 24, genre: '', q: '', trace: 6, chemins: 'sel' };
 try { Object.assign(AQF, JSON.parse(localStorage.getItem('aq-filtres') || '{}')); } catch (x) {}
 AQF.q = '';
 const AQ_VOIE = { direct: '#5BD68A', digi: '#6F8CFF', satellite: '#FFD166', internet: '#9AA7B4' };
@@ -276,7 +339,9 @@ function aqFond(c, vw) {
   if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
   const x = c.getContext('2d'); x.setTransform(dpr, 0, 0, dpr, 0, 0);
   const s = 256 * Math.pow(2, vw.z), ox = w / 2 - vw.cx * s, oy = h / 2 - vw.cy * s, osm = g('aq-osm').checked;
-  x.fillStyle = osm ? '#AAD3DF' : '#0D2433'; x.fillRect(0, 0, w, h);
+  // The FT8 tab's map passes « clair » (its light theme): a pale sea and land; the APRS tab's stays as it was.
+  const cl = !!vw.clair;
+  x.fillStyle = osm ? '#AAD3DF' : cl ? '#D3E4EE' : '#0D2433'; x.fillRect(0, 0, w, h);
   if (osm) {
     const z = Math.max(0, Math.min(18, Math.floor(vw.z))), ts = 256 * Math.pow(2, vw.z - z), n = 1 << z;
     for (let ty = Math.max(0, Math.floor(-oy / ts)); ty <= Math.min(n - 1, Math.floor((h - oy) / ts)); ty++)
@@ -284,11 +349,11 @@ function aqFond(c, vw) {
   } else {
     for (let k = Math.floor(-ox / s); k <= Math.floor((w - ox) / s); k++) {
       x.setTransform(dpr * s, 0, 0, dpr * s, dpr * (ox + k * s), dpr * oy);
-      if (cgTraits) { x.fillStyle = '#1E3B30'; x.strokeStyle = '#4F8068'; x.lineWidth = 1 / s; for (const p of cgTraits) { x.fill(p); x.stroke(p); } }
+      if (cgTraits) { x.fillStyle = cl ? '#EBF1E6' : '#1E3B30'; x.strokeStyle = cl ? '#8CA596' : '#4F8068'; x.lineWidth = 1 / s; for (const p of cgTraits) { x.fill(p); x.stroke(p); } }
     }
     x.setTransform(dpr, 0, 0, dpr, 0, 0);
     const pas = vw.z >= 7 ? 1 : vw.z >= 4 ? 10 : 30;
-    x.strokeStyle = 'rgba(160,200,230,.10)'; x.lineWidth = 1; x.beginPath();
+    x.strokeStyle = cl ? 'rgba(60,90,120,.16)' : 'rgba(160,200,230,.10)'; x.lineWidth = 1; x.beginPath();
     for (let lo = -180; lo <= 180; lo += pas) for (let k = Math.floor(-ox / s); k <= Math.floor((w - ox) / s); k++) { const X = ox + (k + wxk(lo)) * s; if (X >= 0 && X <= w) { x.moveTo(X, 0); x.lineTo(X, h); } }
     for (let la = -80; la <= 80; la += pas) { const Y = oy + wyq(la) * s; if (Y >= 0 && Y <= h) { x.moveTo(0, Y); x.lineTo(w, Y); } }
     x.stroke();
@@ -365,10 +430,14 @@ function aqFiche() {
     '<h3>' + aqSvg(s, 34) + '<span>' + esc(s.id) + '</span>' + aqVoiePastille(s.voie) + '</h3>' +
     '<div class="petit" style="margin-bottom:6px">' + esc([s.symNom || 'symbole ' + (s.sym || 'absent'), AQ_GENRE[s.genre]].filter((v, i, a) => v && a.indexOf(v) === i).join(' · ')) +
     (s.objet ? ' · émis par <b>' + esc(s.call) + '</b>' : '') + ' · ' + liens + '</div>' +
+    (s.objet || typeof acqEcrit !== 'function' ? '' : '<div style="margin-bottom:6px"><button type="button" onclick="acqEcrit(\'' + escA(s.call) + '\')" title="Préparer un message pour cette station dans « Émettre » (rien ne part sans ton clic)">✉ Lui écrire</button></div>') +
+    (typeof tlqA === 'function' && tlqA(s.call) ? '<div style="margin-bottom:6px"><button type="button" onclick="tlqOuvre(\'' + escA(s.call) + '\')" title="Ses mesures en graphiques">📈 Voir sa télémesure</button></div>' : '') +
     L('Commentaire', esc(s.com)) + L('Statut', esc(s.statut)) +
+    L('Position', s.posCalculee ? 'calculée d’après l’orbite de l’ISS à l’heure de la réception (la balise annonce un point fixe fictif)' : '') +
     L('Distance', ou) + L('Locator', s.loc ? esc(s.loc) : 'position inconnue') + L('Mouvement', mouv) +
     L('Entendue', voies) +
-    L('Chemin', s.digis && s.digis.length ? esc(s.digis.join(' → ')) : s.voie === 'direct' ? 'direct, aucun digipeater' : esc(s.chemin)) +
+    L('Chemins', aqChemins(s).map(c => '<span style="color:' + (AQ_VOIE[c.voie] || '#9AA7B4') + '">●</span> ' + (c.chemin ? esc(c.chemin) : 'direct, aucun digipeater') +
+      ' <span class="petit">(' + aqIlYa(c.t) + ')</span>').join('<br>')) +
     L('Paquets', s.n + ' en ' + AQ.heures + ' h · premier ' + aqDate(s.premier)) +
     L('Météo', meteo) +
     L('Message', s.msg ? 'à ' + esc(s.msg.a) + ' : « ' + esc(s.msg.txt) + ' » <span class="petit">(' + aqIlYa(s.msg.t) + ')</span>' : '') +
@@ -395,6 +464,7 @@ function aqCadre() {
   }
   const pts = aqListe().filter(s => s.lat != null).map(s => [s.lat, s.lon]);
   if (AQ.moi) pts.push([AQ.moi.lat, AQ.moi.lon]);
+  if (aqSatOn && E && E.suivi && E.position) pts.push([E.position.lat, E.position.lon]);
   if (!pts.length) { AQV.cx = 0.5; AQV.cy = 0.35; AQV.z = 2; return; }
   // Longitudes kept around the station's (one copy of the world).
   const l0 = AQ.moi ? AQ.moi.lon : pts[0][1];
@@ -403,11 +473,29 @@ function aqCadre() {
   AQV.cx = (x0 + x1) / 2; AQV.cy = (y0 + y1) / 2;
   AQV.z = Math.max(1.5, Math.min(12, Math.log2(Math.min(Math.max(80, c.clientWidth - 130) / 256 / Math.max(x1 - x0, 1e-4), Math.max(80, c.clientHeight - 130) / 256 / Math.max(y1 - y0, 1e-4)) * 0.9)));
 }
+// The satellite followed (Suivi): on the map (footprint, track, point) and on a polar sky plot over the map; the choice is kept.
+let aqSatOn = true; try { aqSatOn = localStorage.getItem('aq-sat') !== '0'; } catch (x) {}
+function aqSatOption(v) { aqSatOn = !!v; try { localStorage.setItem('aq-sat', v ? '1' : '0'); } catch (x) {} aqDessine(); }
+function aqSatDessine() {
+  const c = g('aq-sat-c'); if (!c) return;
+  const ok = aqSatOn && E && E.suivi && E.position;
+  c.hidden = !ok; g('aq-sat-on').checked = aqSatOn; if (!ok) return;
+  const d = Math.min(2, window.devicePixelRatio || 1), W = 200, Hh = 250;
+  if (c.width !== W * d) { c.width = W * d; c.height = Hh * d; c.style.width = W + 'px'; c.style.height = Hh + 'px'; }
+  const x = c.getContext('2d'); x.setTransform(d, 0, 0, d, 0, 0); x.clearRect(0, 0, W, Hh);
+  x.fillStyle = 'rgba(15,22,29,.86)'; x.fillRect(0, 0, W, Hh);
+  satPolaire(x, W / 2, 104, 84);
+  x.fillStyle = '#E8F0F7'; x.font = '600 12px system-ui'; x.textAlign = 'center';
+  satTexte().split(' · ').slice(0, 3).forEach((l, i) => x.fillText(l, W / 2, 206 + i * 14));
+}
+setInterval(() => { if (!g('v-aprs').hidden && aqSatOn && E && E.suivi) aqDessine(); }, 3000);
 function aqDessine() {
   const c = g('aq-carte'); if (!c || g('v-aprs').hidden || !c.clientWidth) return;
   if (!AQV.libre) aqCadre();
   const m = aqFond(c, AQV), x = m.x;
   aqPts = [];
+  if (aqSatOn) satSurCarte(m);
+  aqSatDessine();
   if (!AQ) return;
   const l = aqListe(), depuis = AQ.t - AQF.trace * 3600000;
   // Trails first, under the symbols.
@@ -420,6 +508,9 @@ function aqDessine() {
     x.fillStyle = c0; t.slice(0, -1).forEach(p => { x.beginPath(); x.arc(m.px(p[2]), m.py(p[1]), 2, 0, 7); x.fill(); });
     x.globalAlpha = 1;
   });
+  // The paths: station → digipeaters → me (or the iGate), in the colour of the way it came.
+  aqHov = [];
+  if (AQF.chemins !== 'non') aqTraceChemins(x, m, l);
   // My station.
   if (AQ.moi) {
     const X = m.px(AQ.moi.lon), Y = m.py(AQ.moi.lat);
@@ -446,6 +537,58 @@ function aqDessine() {
   if (AQ.moi) etiq(AQ.moi.call || 'ma station', m.px(AQ.moi.lon), m.py(AQ.moi.lat), '#3FE0C8', true);
   x.textBaseline = 'alphabetic';
 }
+// ---- the paths on the map
+let aqHov = [];
+/** An arrowhead at [X, Y] pointing along (dx, dy). */
+function aqFleche(x, X, Y, dx, dy, couleur, t) {
+  const n = Math.hypot(dx, dy) || 1, ux = dx / n, uy = dy / n;
+  x.fillStyle = couleur; x.strokeStyle = '#06131A'; x.lineWidth = 1; x.beginPath();
+  x.moveTo(X + ux * t, Y + uy * t); x.lineTo(X - ux * t - uy * t * 0.7, Y - uy * t + ux * t * 0.7); x.lineTo(X - ux * t + uy * t * 0.7, Y - uy * t - ux * t * 0.7); x.closePath(); x.fill(); x.stroke();
+}
+function aqTraceChemins(x, m, l) {
+  const parId = {}; AQ.stations.forEach(s => { parId[s.id.toUpperCase()] = s; });
+  const tous = AQF.chemins === 'tous', cible = tous ? l : l.filter(s => s.id === aqSel);
+  x.save(); x.lineCap = 'round'; x.font = '600 11px system-ui'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  cible.forEach(s => {
+    const liste = tous && s.id !== aqSel ? aqChemins(s).slice(0, 1) : aqChemins(s);
+    liste.forEach((ch, k) => {
+      const c = aqChemin(s, ch, parId, AQ.moi), col = AQ_VOIE[ch.voie] || '#9AA7B4', fort = s.id === aqSel;
+      x.globalAlpha = fort ? (k === 0 ? 0.95 : 0.45) : 0.22; x.strokeStyle = col; x.lineWidth = fort ? (k === 0 ? 3 : 2) : 1.2;
+      c.segs.forEach((g, i) => {
+        const X0 = m.px(g.de.lon), Y0 = m.py(g.de.lat), X1 = m.px(g.a.lon), Y1 = m.py(g.a.lat);
+        x.setLineDash(g.pointille ? [3, 5] : ch.voie === 'internet' ? [6, 4] : []);
+        x.beginPath(); x.moveTo(X0, Y0); x.lineTo(X1, Y1); x.stroke(); x.setLineDash([]);
+        if (!fort) return;
+        const mx = (X0 + X1) / 2, my = (Y0 + Y1) / 2;
+        aqFleche(x, mx, my, X1 - X0, Y1 - Y0, col, k === 0 ? 6 : 4);
+        const nom = g.de.nom + ' → ' + g.a.nom + (g.inconnus.length ? ' (via ' + g.inconnus.join(', ') + ', position inconnue)' : '');
+        aqHov.push([mx, my, nom + ' · saut ' + g.a.rang + ' · ' + (AQ_VOIE_NOM[ch.voie] || ch.voie) + ' · ' + aqIlYa(ch.t)]);
+        if (k === 0 && g.inconnus.length) {
+          const t = 'via ' + g.inconnus.join(', ') + ' (position inconnue)', w = x.measureText(t).width + 8;
+          x.globalAlpha = 0.9; x.fillStyle = 'rgba(15,22,29,.88)'; x.fillRect(mx - w / 2, my + 8, w, 15); x.fillStyle = col; x.fillText(t, mx, my + 16); x.globalAlpha = 0.95;
+        }
+      });
+      if (fort) c.noeuds.forEach(nd => {
+        if (nd.lat == null || nd.rang === 0 || nd.moi) return;
+        const X = m.px(nd.lon), Y = m.py(nd.lat);
+        x.globalAlpha = k === 0 ? 1 : 0.5; x.fillStyle = '#0F161D'; x.strokeStyle = col; x.lineWidth = 2; x.beginPath(); x.arc(X, Y, 5, 0, 7); x.fill(); x.stroke();
+        aqHov.push([X, Y, nd.nom + (nd.igate ? ' (iGate)' : ' (digipeater)') + ' · saut ' + nd.rang + ' · ' + (AQ_VOIE_NOM[ch.voie] || ch.voie)]);
+        if (k === 0) { x.globalAlpha = 0.95; x.lineWidth = 3; x.strokeStyle = 'rgba(6,19,26,.92)'; x.strokeText(nd.nom, X, Y - 12); x.fillStyle = col; x.fillText(nd.nom, X, Y - 12); }
+      });
+    });
+  });
+  x.restore();
+}
+/** The map in the whole window (and back): kept per browser, with the view when it was moved by hand. */
+function aqPlein(v) {
+  const b = g('aq-boite'), on = v == null ? !b.classList.contains('plein') : !!v;
+  b.classList.toggle('plein', on); g('aq-plein').setAttribute('aria-pressed', on ? 'true' : 'false');
+  try { localStorage.setItem('aq-plein', on ? '1' : '0'); } catch (x) {}
+  setTimeout(aqDessine, 30);
+}
+function aqMemoVue() { try { localStorage.setItem('aq-vue', JSON.stringify(AQV.libre ? { cx: AQV.cx, cy: AQV.cy, z: AQV.z } : null)); } catch (x) {} }
+try { const o = JSON.parse(localStorage.getItem('aq-vue') || 'null'); if (o && isFinite(o.cx) && isFinite(o.cy) && isFinite(o.z)) { AQV.cx = o.cx; AQV.cy = o.cy; AQV.z = o.z; AQV.libre = true; g('aq-suivre').classList.remove('on'); } } catch (x) {}
+document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && g('aq-boite').classList.contains('plein')) aqPlein(false); });
 /** Zoom about the centre (buttons) or a point (wheel, pinch). */
 function aqZoomEn(dz, mx, my) {
   const c = g('aq-carte'), r = c.getBoundingClientRect(), s = 256 * Math.pow(2, AQV.z);
@@ -453,10 +596,10 @@ function aqZoomEn(dz, mx, my) {
   const wx = AQV.cx + (px - r.width / 2) / s, wy = AQV.cy + (py - r.height / 2) / s;
   AQV.z = Math.max(1, Math.min(17, AQV.z + dz)); const s2 = 256 * Math.pow(2, AQV.z);
   AQV.cx = wx - (px - r.width / 2) / s2; AQV.cy = wy - (py - r.height / 2) / s2; AQV.libre = true;
-  g('aq-suivre').classList.remove('on'); aqDessine();
+  g('aq-suivre').classList.remove('on'); aqMemoVue(); aqDessine();
 }
 function aqZoom(k) { aqZoomEn(k * 0.75); }
-function aqSuit() { AQV.libre = false; g('aq-suivre').classList.add('on'); aqDessine(); }
+function aqSuit() { AQV.libre = false; g('aq-suivre').classList.add('on'); aqMemoVue(); aqDessine(); }
 (function () {
   const c = g('aq-carte'), doigts = new Map();
   let geste = null;
@@ -491,10 +634,20 @@ function aqSuit() { AQV.libre = false; g('aq-suivre').classList.add('on'); aqDes
       aqPts.forEach(q => { const d = (q[0] - pt[0]) ** 2 + (q[1] - pt[1]) ** 2; if (d < bd) { bd = d; best = q; } });
       aqChoisit(best ? best[2] : null, false);
     }
+    if (geste && geste.bouge) aqMemoVue();
     if (doigts.size === 0) geste = null;
     else { const p = [...doigts.values()]; geste = { x: p[0][0], y: p[0][1], cx: AQV.cx, cy: AQV.cy, bouge: true }; }
   };
   c.addEventListener('pointerup', fin); c.addEventListener('pointercancel', fin);
+  // Hover (mouse): a digipeater or an arrow of a path → its callsign, the hop's number, the way.
+  c.addEventListener('pointermove', ev => {
+    const b = g('aq-bulle'); if (doigts.size || ev.pointerType === 'touch') { b.hidden = true; return; }
+    const p = local(ev); let best = null, bd = 12 * 12;
+    aqHov.forEach(q => { const d = (q[0] - p[0]) ** 2 + (q[1] - p[1]) ** 2; if (d < bd) { bd = d; best = q; } });
+    if (!best) { b.hidden = true; return; }
+    b.textContent = best[2]; b.hidden = false; b.style.left = Math.max(4, Math.min(c.clientWidth - b.offsetWidth - 4, best[0] + 12)) + 'px'; b.style.top = Math.max(4, best[1] - 26) + 'px';
+  });
+  c.addEventListener('pointerleave', () => { g('aq-bulle').hidden = true; });
   c.addEventListener('wheel', ev => { ev.preventDefault(); const p = local(ev); aqZoomEn(ev.deltaY > 0 ? -0.35 : 0.35, p[0], p[1]); }, { passive: false });
   c.addEventListener('dblclick', () => aqSuit());
   window.addEventListener('resize', () => aqDessine());
@@ -528,7 +681,7 @@ async function aqTic() {
 function aqPuces() {
   g('aq-rf').setAttribute('aria-pressed', AQF.rf ? 'true' : 'false'); g('aq-viasat').setAttribute('aria-pressed', AQF.sat ? 'true' : 'false');
   document.querySelectorAll('#aq-periode button').forEach(b => b.setAttribute('aria-pressed', +b.dataset.h === AQF.periode ? 'true' : 'false'));
-  g('aq-tri').value = AQF.tri; g('aq-genre').value = AQF.genre; g('aq-trace').value = String(AQF.trace);
+  g('aq-tri').value = AQF.tri; g('aq-genre').value = AQF.genre; g('aq-trace').value = String(AQF.trace); g('aq-chemins').value = AQF.chemins || 'sel';
 }
 function aqChange() { aqGarde(); aqPuces(); aqDessineListe(); aqDessine(); }
 g('aq-rf').onclick = () => { AQF.rf = AQF.rf ? 0 : 1; aqChange(); };
@@ -537,13 +690,15 @@ document.querySelectorAll('#aq-periode button').forEach(b => { b.onclick = () =>
 g('aq-tri').onchange = () => { AQF.tri = v('aq-tri'); aqChange(); };
 g('aq-genre').onchange = () => { AQF.genre = v('aq-genre'); aqChange(); };
 g('aq-trace').onchange = () => { AQF.trace = +v('aq-trace'); aqChange(); };
+g('aq-chemins').onchange = () => { AQF.chemins = v('aq-chemins'); aqChange(); };
 g('aq-q').oninput = () => { AQF.q = g('aq-q').value.trim(); aqDessineListe(); aqDessine(); };
 try { g('aq-osm').checked = localStorage.getItem('cg-osm') === '1'; } catch (x) {}
 g('aq-osm').onchange = () => { try { localStorage.setItem('cg-osm', g('aq-osm').checked ? '1' : '0'); } catch (x) {} if (g('cg-osm')) g('cg-osm').checked = g('aq-osm').checked; aqDessine(); };
 aqPuces();
+try { if (localStorage.getItem('aq-plein') === '1') { g('aq-boite').classList.add('plein'); g('aq-plein').setAttribute('aria-pressed', 'true'); } } catch (x) {}
 // The whole tab in the window: the KISS radio, the trophies and the raw frames go in tabs beside the map
 // (same elements, moved), and the map with its column takes the height left above the status bar.
-[['kiss-carte', 'aq-p-kiss'], ['igate-carte', 'aq-p-partage'], ['partage-carte', 'aq-p-partage'], ['tr-carte', 'aq-p-tr'], ['a-trames', 'aq-p-trames']].forEach(([d, p]) => {
+[['ae-carte', 'aq-p-emet'], ['kiss-carte', 'aq-p-kiss'], ['igate-carte', 'aq-p-kiss'], ['partage-carte', 'aq-p-kiss'], ['tr-carte', 'aq-p-tr'], ['a-trames', 'aq-p-trames']].forEach(([d, p]) => {
   const e = g(d); if (!e || !g(p)) return; e.open = true; g(p).appendChild(e);
 });
 (function () { const t = g('a-trames'); const boite = t && t.querySelector('div[style*="max-height"]'); if (boite) { boite.style.maxHeight = 'none'; boite.style.flex = '1'; boite.style.minHeight = '0'; }

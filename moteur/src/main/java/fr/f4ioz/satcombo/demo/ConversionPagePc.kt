@@ -201,17 +201,17 @@ async function cvEnregistre() {
   if (r && r.ok !== false) { cvModif = false; await cvCharge(true); txt('cv-etat', 'Enregistré. ' + g('cv-etat').textContent); }
 }
 async function cvRetablit() {
-  if (!confirm('Remettre les préréglages de SatMe ? Les lignes ajoutées ou modifiées sont remplacées (celles de la chaîne QO-100 restent).')) return;
+  if (!(await msgDemande('Remettre les préréglages de SatMe ? Les lignes ajoutées ou modifiées sont remplacées (celles de la chaîne QO-100 restent).'))) return;
   await post('api/conversion/retablir'); cvModif = false; cvCharge(true);
 }
 document.addEventListener('DOMContentLoaded', () => {
   const tb = g('cv-lignes'); if (!tb) return;
   tb.addEventListener('change', ev => { if (ev.target.dataset.k) cvLit(ev.target); });
   tb.addEventListener('input', ev => { if (ev.target.dataset.k && ev.target.type !== 'checkbox') { cvModif = true; cvBoutons(); } });
-  tb.addEventListener('click', ev => {
+  tb.addEventListener('click', async ev => {
     const b = ev.target.closest('button'); if (!b || !CVT) return;
     const i = +b.dataset.i;
-    if (b.dataset.x) { if (!confirm('Supprimer « ' + CVT.bandes[i].nom + ' » ?')) return; CVT.bandes.splice(i, 1); }
+    if (b.dataset.x) { const bd = CVT.bandes[i]; if (!bd || !(await msgDemande('Supprimer « ' + bd.nom + ' » ?'))) return; const k = CVT ? CVT.bandes.indexOf(bd) : -1; if (k < 0) return; CVT.bandes.splice(k, 1); }
     else if (b.dataset.m) { const j = i + +b.dataset.m; if (j < 0 || j >= CVT.bandes.length) return; const t = CVT.bandes[i]; CVT.bandes[i] = CVT.bandes[j]; CVT.bandes[j] = t; }
     else return;
     cvModif = true; cvDessine(); cvBoutons();
@@ -237,7 +237,7 @@ let CAL = null, calPic = null, calMinuteur = 0, calRefHz = 0, calDernier = null;
 async function calOuvre() {
   if (window.SATME_TELEPHONE) return;
   if (!CAL) { try { CAL = await (await fetch('api/calibration')).json(); } catch (x) { CAL = null; } }
-  if (!CAL || !CAL.references) { alert('Calibration indisponible ici.'); return; }
+  if (!CAL || !CAL.references) { msgAvertit('Calibration indisponible ici.'); return; }
   const s = g('cal-ref');
   if (!s.options.length) s.innerHTML = CAL.references.map(r => '<option value="' + r.cle + '">' + r.nom + ' — ' + cvF3(r.hz) + ' MHz</option>').join('') +
     '<option value="gsm">GSM : ton FCCH d’un relais (canal + 67,708 kHz)</option><option value="perso">Une fréquence connue (balise locale…)</option>';
@@ -330,7 +330,7 @@ async function calOl(i, nom, hz) {
 // ---------------------------------------------------------------- guided alignment of a linear transponder (never transmits)
 let alEtape = 1, alMinuteur = 0;
 function alOuvre() {
-  if (!E || !E.suivi) { alert('Suis d’abord un satellite (à transpondeur linéaire).'); return; }
+  if (!E || !E.suivi) { msgAvertit('Suis d’abord un satellite (à transpondeur linéaire).'); return; }
   alVa(1); alMaj();
   clearInterval(alMinuteur); alMinuteur = setInterval(alMaj, 1000);
   if (!g('al-dlg').open) g('al-dlg').showModal();

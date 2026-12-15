@@ -17,6 +17,8 @@ package fr.f4ioz.satcombo.phonie
  * - spelling runs in letters: « Foxtrot quatre India Oscar Zoulou » → F4IOZ,
  *   « Charlie Québec » → CQ, « Juliet November one eight » → JN18; a lone
  *   word of the alphabet in a sentence stays a word (« un hôtel »);
+ *   a recogniser's usual mistakes inside a spelling are put right first ([IndicatifsPhonie.prepare]: « Golf for Alpha »,
+ *   « Zed », a « euh » in the middle), « barre portable » is one « /P », a report after « portable » stays a report;
  * - reports in figures: « cinq neuf », « five by nine » → 59;
  * - the Q code and the usual words: « Q.R.Z. », « cul est elle » → QRZ, QSL;
  *   « seventy-three » → 73, « pile up » → pile-up, « QO 100 » → QO-100;
@@ -76,7 +78,7 @@ object LangageOm {
      * Language unknown: the codes alone, which every language uses. [moi]:
      * the station's callsign, spelt too.
      */
-    fun prompt(langue: String, moi: String = "", v: Vocabulaire = Vocabulaire.VIDE): String {
+    fun prompt(langue: String, moi: String = "", v: Vocabulaire = Vocabulaire.VIDE, epellation: Boolean = false, locator: String = ""): String {
         val l = langue.lowercase().take(2)
         val ind = moi.trim().uppercase().takeIf { AnalysePhonie.plausible(it) { true } || CORPS_LIBRE.matches(it) }
         val epele = ind?.let { epelle(it, l) }
@@ -90,7 +92,11 @@ object LangageOm {
             else -> "CQ CQ" + (ind?.let { " de $it" } ?: "") + ". QRZ? QSL. QSO. 59. 73."
         }
         val perso = v.mots.take(20).joinToString(", ")
-        return (base + if (perso.isNotEmpty()) " $perso." else "").take(MAX_PROMPT)
+        // The alphabet itself (and the station's locator spelt), after the user's words: the first thing cut when it is too long.
+        val loc = locator.trim().uppercase().takeIf { epellation && AnalysePhonie.CARRE.matches(it) }
+            ?.let { " Locator $it, ${epelle(it, if (l == "fr") "fr" else "en")}." }.orEmpty()
+        val otan = if (epellation) " " + NOMS_OTAN.joinToString(", ") + "." + loc else ""
+        return (base + (if (perso.isNotEmpty()) " $perso." else "") + otan).take(MAX_PROMPT)
     }
 
     /** Whisper's « hotwords »: the codes heard most, the station's callsign, the user's words. */
@@ -127,15 +133,20 @@ object LangageOm {
      * [texte] as the engine wrote it, in ham radio's writing. [langue]: the
      * over's (ISO 639-1; empty: any). The raw text is the caller's to keep.
      */
-    fun corrige(texte: String, langue: String = "", v: Vocabulaire = Vocabulaire.VIDE): String {
+    fun corrige(texte: String, langue: String = "", v: Vocabulaire = Vocabulaire.VIDE, ctx: EpellationRadio.Contexte? = null): String {
         if (texte.isBlank()) return texte
         val l = langue.lowercase().take(2)
         var t = texte
         t = correctionsPerso(t, v.corrections)
         t = phrases(t)
+        // Smart spelling (option): words glued or misheard put right before the runs are read.
+        if (ctx != null) t = EpellationRadio.avant(t)
         t = codesEpeles(t)
+        // What a recogniser usually gets wrong inside a spelling (« for » for four, « Zed », a « euh » in the middle).
+        t = IndicatifsPhonie.prepare(t)
         t = epellations(t, l)
         t = formes(t, v.mots)
+        if (ctx != null) t = EpellationRadio.apres(t, ctx)
         return t.replace(Regex("[ \\t]{2,}"), " ").trim()
     }
 
@@ -232,8 +243,7 @@ object LangageOm {
         val d = m.range.first; val f = m.range.last + 1
         if (n.isEmpty() || n in AnalysePhonie.ARRET) return null
         if (n in AnalysePhonie.BARRE) return Jeton(d, f, "/", Sorte.BARRE, n)
-        if (n == "portable" || n == "portabel") return Jeton(d, f, "/P", Sorte.BARRE, n)
-        if (n == "mobile") return Jeton(d, f, "/M", Sorte.BARRE, n)
+        AnalysePhonie.PORTABLES[n]?.let { return Jeton(d, f, it, Sorte.BARRE, n) }
         if (n in LIENS && b.all { it.isLowerCase() }) return Jeton(d, f, "", Sorte.LIEN, n)
         AnalysePhonie.otan(n)?.let { return Jeton(d, f, it.toString(), Sorte.OTAN, n) }
         AnalysePhonie.chiffre(n, langue)?.let { return Jeton(d, f, it.toString(), Sorte.CHIFFRE, n) }
@@ -298,6 +308,36 @@ object LangageOm {
     }
 
     private fun lisSuite(p: List<Jeton>, t: String): List<Remplace> {
+        // « F4IOZ, F4IOZ, cinq neuf »: a comma or a full stop around a spelt callsign (or a square) that stands alone: it is read
+        // by itself, not as one long run with its neighbours. What is left between two of them is read as a run of its own.
+        val coupes = (0 until p.size - 1).filter { k -> t.substring(p[k].fin, p[k + 1].debut).any { it == ',' || it == '.' } }
+        if (coupes.isEmpty()) return lisMorceau(p, t)
+        val bornes = listOf(0) + coupes.map { it + 1 } + listOf(p.size)
+        val morceaux = bornes.zipWithNext().map { (a, b) -> p.subList(a, b) }
+        val candidats = morceaux.mapIndexed { k, m ->
+            // « IK0XBJ, barra mobile »: what follows goes on with it.
+            m.takeIf { it.size >= 3 && morceaux.getOrNull(k + 1)?.first()?.sorte != Sorte.BARRE }?.let { valeur(it, t) }
+                ?.takeIf { AnalysePhonie.CARRE.matches(it) || AnalysePhonie.plausible(it) { true } }
+        }
+        // « Echo Alfa trois Juliette, Echo »: a breath in the middle of a callsign — the two pieces together are one, not cut.
+        fun ensemble(a: Int, b: Int) = valeur(morceaux[a] + morceaux[b], t)?.let { AnalysePhonie.plausible(it) { true } } == true
+        val seuls = candidats.mapIndexed { k, v ->
+            v?.takeIf { !(k + 1 < morceaux.size && candidats[k + 1] == null && ensemble(k, k + 1)) && !(k > 0 && candidats[k - 1] == null && ensemble(k - 1, k)) }
+        }
+        val sortie = ArrayList<Remplace>()
+        val reste = ArrayList<Jeton>()
+        for (k in morceaux.indices) {
+            val v = seuls[k]
+            if (v == null) { reste += morceaux[k]; continue }
+            if (reste.isNotEmpty()) { sortie += lisMorceau(reste.toList(), t); reste.clear() }
+            sortie += Remplace(morceaux[k].first().debut, morceaux[k].last().fin, v)
+        }
+        if (reste.isNotEmpty()) sortie += lisMorceau(reste.toList(), t)
+        return sortie
+    }
+
+    /** One run read: the longest spellings first. */
+    private fun lisMorceau(p: List<Jeton>, t: String): List<Remplace> {
         val sortie = ArrayList<Remplace>()
         var i = 0
         dehors@ while (i < p.size) {
@@ -318,7 +358,8 @@ object LangageOm {
         if (premier.sorte == Sorte.LIEN || dernier.sorte == Sorte.LIEN || premier.sorte == Sorte.BARRE) return null
         // A link only between two figures.
         for (k in p.indices) if (p[k].sorte == Sorte.LIEN && !(p.getOrNull(k - 1)?.chiffres == true && p.getOrNull(k + 1)?.chiffres == true)) return null
-        val s = p.joinToString("") { it.valeur }
+        // « barre portable »: the bar said and the « /P » that « portable » stands for are one bar.
+        val s = p.joinToString("") { it.valeur }.replace("//", "/")
         val dits = p.count { it.dit && it.sorte != Sorte.LIEN && it.sorte != Sorte.BARRE }
         // Figures only: a report (R 1–5, S 1–9, T 1–9), the usual ones, or any after « report ».
         if (p.all { it.chiffres || it.sorte == Sorte.LIEN }) {

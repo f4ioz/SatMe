@@ -37,7 +37,7 @@ object StationsAprs {
     val SATELLITES: Map<String, String> = mapOf(
         "RS0ISS" to "ISS", "NA1SS" to "ISS", "ARISS" to "ISS", "OR4ISS" to "ISS", "DP0ISS" to "ISS",
         "APRSAT" to "satellite", "PSAT" to "PSAT", "PSAT2" to "PSAT2", "PCSAT" to "PCSAT", "W3ADO" to "PCSAT",
-        "SATGTE" to "satellite",
+        "SATGTE" to "satellite", "DP0SNX" to "SONATE-2", "YB0X" to "IO-86",
     )
 
     /** In a path: the frame went through the internet. */
@@ -105,6 +105,12 @@ object StationsAprs {
     data class Point(val t: Long, val lat: Double, val lon: Double)
     data class Message(val t: Long, val a: String, val texte: String)
 
+    /** A path a station's frames were heard by: its last time, how it came, the path as sent ("F1ABC*,WIDE2-1,qAR,F1IGT"). */
+    data class CheminVu(val t: Long, val voie: Voie, val chemin: String)
+
+    /** The paths kept per station, the most recent first. */
+    const val CHEMINS_MAX = 4
+
     data class Fiche(
         /** The callsign (an object: its name). */
         val id: String,
@@ -142,6 +148,10 @@ object StationsAprs {
         val genre: Genre,
         /** Ourselves, heard back. */
         val moi: Boolean,
+        /** Its position is worked out from the orbit (the ISS beacon's dummy point replaced). */
+        val posCalculee: Boolean = false,
+        /** The different paths its frames came by (the most recent [CHEMINS_MAX]), newest first. */
+        val chemins: List<CheminVu> = emptyList(),
     )
 
     /** A satellite pass as heard: the frames through it within [AprsJeu.PASSAGE_MS] of each other. */
@@ -249,7 +259,20 @@ object StationsAprs {
             meteo = meteo?.p?.meteo, meteoT = meteo?.p?.quand, message = msg, telemetrie = tlm,
             trace = trace.takeLast(TRACE_MAX), genre = genre,
             moi = moi.isNotEmpty() && AprsJeu.base(dernier.p.source) == moi,
+            posCalculee = pos?.posCalculee == true,
+            chemins = chemins(l),
         )
+    }
+
+    /** The distinct paths of [l] (frames oldest first), newest first, at most [CHEMINS_MAX]: each with the last time it was heard. */
+    fun chemins(l: List<Vu>): List<CheminVu> {
+        val vus = LinkedHashMap<String, CheminVu>()
+        for (v in l.asReversed()) {
+            val c = v.p.trame.relais.joinToString(",") { it.toString() }
+            if (c !in vus) vus[c] = CheminVu(v.p.quand, v.voie, c)
+            if (vus.size >= CHEMINS_MAX) break
+        }
+        return vus.values.toList()
     }
 
     /** The satellite passes as heard: frames through a satellite, a pass ending after [AprsJeu.PASSAGE_MS] of silence. */

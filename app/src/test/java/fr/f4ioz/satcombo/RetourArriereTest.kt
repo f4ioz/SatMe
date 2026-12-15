@@ -62,6 +62,7 @@ class RetourArriereTest {
             Screen.APRS to RetourArriere.Geste.FERMER_APRS,
             Screen.DATV to RetourArriere.Geste.FERMER_DATV,
             Screen.ACTIVITES to RetourArriere.Geste.FERMER_ACTIVITES,
+            Screen.PLANNING to RetourArriere.Geste.FERMER_PLANNING,
             Screen.GENESIS to RetourArriere.Geste.FERMER_GENESIS,
         )
         attendus.forEach { (ecran, attendu) ->
@@ -72,7 +73,7 @@ class RetourArriereTest {
         }
         // If the enum grows, this test must be revisited, not bypassed.
         assertEquals("un écran a été ajouté sans passer par ici",
-            22, Screen.entries.size)
+            23, Screen.entries.size)
     }
 
     /**

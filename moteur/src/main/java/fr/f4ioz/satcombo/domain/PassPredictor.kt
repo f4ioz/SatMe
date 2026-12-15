@@ -162,6 +162,7 @@ class PassPredictor {
         var aos = 0L; var aosAz = 0.0
         var maxEl = -90.0
         var sunlitDuringPass = false
+        var eclipsedDuringPass = false
         var track = ArrayList<Pair<Double, Double>>()
 
         while (t <= endMs) {
@@ -172,7 +173,7 @@ class PassPredictor {
                 inPass = true
                 aos = if (t > fromMs) refineCrossing(sat, station, t - stepMs, t) else t
                 aosAz = Math.toDegrees(sat.getPosition(station, Date(aos)).azimuth)
-                maxEl = elDeg; sunlitDuringPass = false
+                maxEl = elDeg; sunlitDuringPass = false; eclipsedDuringPass = false
                 track = ArrayList()
             }
             if (inPass) {
@@ -180,6 +181,8 @@ class PassPredictor {
                 if (elDeg >= 0) track.add(Math.toDegrees(p.azimuth) to elDeg)
                 if (isSunlit(Math.toDegrees(p.latitude), normLon(Math.toDegrees(p.longitude)), p.altitude, d))
                     sunlitDuringPass = true
+                // The shadow only counts while it is up: the sample that ends the pass is already under the horizon.
+                else if (elDeg >= 0) eclipsedDuringPass = true
                 if (elDeg < 0.0) {
                     val los = refineCrossing(sat, station, t - stepMs, t)
                     val losAzRefined = Math.toDegrees(sat.getPosition(station, Date(los)).azimuth)
@@ -191,7 +194,8 @@ class PassPredictor {
                             aosAzimuthDeg = aosAz, losAzimuthDeg = losAzRefined,
                             sunlit = sunlitDuringPass,
                             nightAtObserver = SunCalc.elevationDeg(o.latDeg, o.lonDeg, Date((aos + los) / 2)) < -6.0,
-                            track = track
+                            track = track,
+                            eclipsed = eclipsedDuringPass
                         )
                     }
                     inPass = false; maxEl = -90.0

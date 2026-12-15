@@ -61,6 +61,33 @@ class CalendrierPassagesTest {
         assertTrue(m.all { x -> a.any { CalendrierPassages.uid(it) == CalendrierPassages.uid(x) } })
     }
 
+    @Test fun `la duree de la liste borne l'export`() {
+        val h = 3_600_000L
+        val l = listOf(passe(t0 - h, t0 - h / 2), passe(t0 - 60_000L, t0 + 300_000L, "SO-50", 27607), passe(t0 + 5 * h, t0 + 5 * h + 600_000L),
+            passe(t0 + 7 * h, t0 + 7 * h + 600_000L), passe(t0 + 13 * h, t0 + 13 * h + 600_000L))
+        // Over: gone. In progress: kept. Then those that begin within the hours asked.
+        assertEquals(2, CalendrierPassages.choisis(l, t0, heures = 6).size)
+        assertEquals(3, CalendrierPassages.choisis(l, t0, heures = 12).size)
+        assertEquals(4, CalendrierPassages.choisis(l, t0, heures = 24).size)
+        assertEquals(4, CalendrierPassages.choisis(l, t0).size)
+        assertEquals(1, CalendrierPassages.choisis(l, t0, texte = "so50", heures = 6).size)
+    }
+
+    @Test fun `soleil, eclipse ou les deux pendant le passage`() {
+        val iss = TleEntry("ISS (ZARYA)",
+            "1 25544U 98067A   24001.50000000  .00016717  00000-0  30777-3 0  9990",
+            "2 25544  51.6416 247.4627 0006703 130.5360 325.0288 15.49512407430303")
+        // Five weeks: the passes drift through every hour of the day, so some are in the Earth's shadow and others in the sun.
+        val l = PassPredictor().upcomingPasses(iss, Observer(48.80, 2.48, 50.0), 1704110400000L, 35 * 24, 0.0)
+        assertTrue(l.size > 100)
+        assertTrue(l.any { it.eclairage == SatPass.Eclairage.ECLIPSE })
+        assertTrue(l.any { it.eclairage == SatPass.Eclairage.SOLEIL })
+        l.forEach { p ->
+            assertEquals(p.eclairage == SatPass.Eclairage.ECLIPSE, !p.sunlit)
+            assertEquals(p.eclairage == SatPass.Eclairage.SOLEIL, p.sunlit && !p.eclipsed)
+        }
+    }
+
     @Test fun `echappement et pliage`() {
         assertEquals("a\\,b\\;c\\\\d\\ne", CalendrierPassages.texte("a,b;c\\d\ne"))
         val long = "DESCRIPTION:" + "é".repeat(80)

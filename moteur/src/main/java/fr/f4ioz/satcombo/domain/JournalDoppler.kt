@@ -43,6 +43,13 @@ class JournalDoppler(private val dossier: File, private val periodeMs: Long = PE
         val descenteLueHz: Long?,
     )
 
+    /**
+     * One downlink write of the CAT loop, when it was made: the value written (sky Hz), the ideal at that instant and its slope
+     * (null when the loop had no range rate of the instant, i.e. outside FT8/FT4), how far ahead it aimed, and the uplink sent
+     * with it (null: the downlink alone).
+     */
+    data class Ecriture(val tMs: Long, val descenteHz: Long, val idealeHz: Double?, val penteHzS: Double?, val avanceMs: Long?, val monteeHz: Long?)
+
     private class Ligne(val e: Echantillon, var phase: String)
 
     private var fichier: File? = null
@@ -91,7 +98,7 @@ class JournalDoppler(private val dossier: File, private val periodeMs: Long = PE
         val f = File(dossier, nom)
         f.writeText(ENTETE + "\n")
         // The oldest go beyond a few hundred passes.
-        liste(dossier).drop(GARDES).forEach { runCatching { it.delete() } }
+        liste(dossier).drop(GARDES).forEach { runCatching { File(dossier, nomEcritures(it.name)).delete(); it.delete() } }
         fichier = f; catnum = numero
         monte = true
         attente = Ligne(e, AOS)
@@ -112,6 +119,20 @@ class JournalDoppler(private val dossier: File, private val periodeMs: Long = PE
         dernierMs = e.tMs
     }
 
+    /**
+     * The loop's downlink writes, each on its own row, in `ecritures-….csv` beside the pass's file: the steps the rig really
+     * made, to be measured after the pass. Dropped while no pass is open.
+     */
+    fun ecritures(l: List<Ecriture>) {
+        val f = fichier ?: return
+        if (l.isEmpty()) return
+        runCatching {
+            val e = File(dossier, nomEcritures(f.name))
+            if (!e.exists()) e.writeText(ENTETE_ECRITURES + "\n")
+            e.appendText(l.joinToString("") { ligneEcriture(it) + "\n" })
+        }
+    }
+
     private fun ecris(l: Ligne) { runCatching { fichier?.appendText(ligne(l.e, l.phase) + "\n") } }
 
     companion object {
@@ -126,6 +147,19 @@ class JournalDoppler(private val dossier: File, private val periodeMs: Long = PE
         const val ENTETE = "heure_utc,epoch_ms,phase,azimut_deg,elevation_deg,distance_km,vitesse_radiale_km_s," +
             "descente_repos_hz,doppler_descente_hz,descente_prevue_hz,montee_repos_hz,doppler_montee_hz,montee_prevue_hz," +
             "descente_ecrite_hz,montee_ecrite_hz,descente_lue_hz"
+
+        const val ENTETE_ECRITURES = "heure_utc,epoch_ms,descente_ecrite_hz,descente_ideale_hz,ecart_hz,pente_hz_s,avance_ms,montee_ecrite_hz"
+
+        /** The writes' file beside a pass's log. */
+        fun nomEcritures(journal: String) = "ecritures-" + journal.removePrefix("doppler-")
+
+        fun ligneEcriture(e: Ecriture): String = listOf(
+            horo("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'").format(Date(e.tMs)), e.tMs.toString(), e.descenteHz.toString(),
+            e.idealeHz?.let { String.format(Locale.US, "%.1f", it) } ?: "",
+            e.idealeHz?.let { String.format(Locale.US, "%.1f", e.descenteHz - it) } ?: "",
+            e.penteHzS?.let { String.format(Locale.US, "%.2f", it) } ?: "",
+            e.avanceMs?.toString() ?: "", e.monteeHz?.toString() ?: "",
+        ).joinToString(",")
 
         /** The file names this log writes. */
         fun estUnJournal(nom: String) = nom.startsWith("doppler-") && nom.endsWith(".csv")

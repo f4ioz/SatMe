@@ -41,7 +41,7 @@ object PageJournal {
         "pj_paquet", "pj_paquet_qsos", "pj_vue", "pj_vue_ciel", "pj_vue_carte", "pj_en_cours", "pj_pret", "pj_telecharger", "pj_echec",
         "pj_sons", "pj_qso", "pj_aprs", "pj_via_iss", "pj_sstv", "pj_signet", "pj_activite", "pj_smetre", "pj_reconstitue",
         "pj_planche", "pj_rapport", "pj_onglet_rejeu", "pj_onglet_fabriquer", "pj_accelere", "pj_avant", "pj_apres", "pj_activite_opt",
-        "pj_afficher", "pj_aff_sstv", "pj_aff_fiche", "pj_aff_smetre", "pj_aff_freq", "pj_aff_locator", "pj_resolution",
+        "pj_afficher", "pj_aff_sstv", "pj_aff_fiche", "pj_aff_encart", "pj_aff_encart_cumul", "pj_aff_casc", "pj_aff_ftcarte", "pj_aff_lia", "pj_aff_tabft", "pj_lia_titre", "pj_lia_ouvrir", "pj_lia_contacts", "pj_lia_cq", "pj_lia_debut", "pj_lia_fin", "pj_lia_duree", "pj_lia_a", "pj_lia_b", "pj_lia_km", "pj_lia_mode", "pj_lia_etapes", "pj_lia_complet", "pj_lia_station", "pj_lia_appels", "pj_lia_repondus", "pj_lia_csv", "pj_lia_copier", "pj_lia_vide", "pj_lia_montee", "pj_lia_descente", "pj_lia_fermer", "pj_lia_cotes", "pj_lia_aide", "pj_lia_orig_passage", "pj_lia_orig_jour", "pj_lia_orig_carnet", "pj_lia_images", "pj_tabimg", "pj_tabimg_une", "pj_tabimg_clair", "pj_ftc_mode", "pj_ftc_ind", "pj_ftc_loc", "pj_ftc_deux", "pj_casc_titre", "pj_casc_attente", "pj_casc_aucune", "pj_encart_titre", "pj_encart_vide", "pj_encart_remet", "pj_aff_smetre", "pj_aff_freq", "pj_aff_locator", "pj_resolution",
         "pj_res_xs", "pj_res_m", "pj_res_hd", "pj_ouverture", "pj_recap", "pj_avec_son", "pj_accelere_video",
         "pj_options_aide", "pj_accelere_actif", "pj_format", "pj_format_portrait", "pj_format_paysage", "pw_code", "pw_entrer", "pw_code_faux", "pw_hors_ligne", "pw_pupitre",
         "pj_doppler", "pj_n_bouton", "pj_n_rs", "pj_n_rr", "pj_n_note", "pj_n_carnet", "pj_n_sat_inconnu", "pj_n_mode_auto", "pj_n_dernier", "pj_n_titre", "pj_n_aide", "pj_n_sat", "pj_n_passage", "pj_n_autre", "pj_n_aucun", "pj_n_aos", "pj_n_los", "pj_n_creer", "pj_n_refus", "pj_n_trop_gros", "pj_n_indicatif", "pj_n_onglet", "pj_n_contact", "pj_n_son", "pj_n_images", "pj_n_mode", "pj_n_envoyer", "pj_n_envoi", "pj_n_fait", "pj_n_call", "pj_n_loc",
@@ -54,6 +54,18 @@ object PageJournal {
         "pj_session", "pj_session_aide", "pj_s_titre", "pj_s_sat", "pj_s_de", "pj_s_a", "pj_s_images", "pj_s_animer", "pj_s_chargement", "pj_s_aucun", "pj_s_resume", "pj_s_mode_passages", "pj_s_mode_continu", "pj_s_passage", "pj_s_recues", "pj_s_evenement", "pj_s_frise", "pj_villes", "pj_v_toutes", "pj_v_capitales", "pj_v_aucune", "pj_e_nom", "pj_e_drapeau", "pj_e_nomdrapeau", "pj_detail", "pj_d_0", "pj_d_1", "pj_d_2", "pj_globe_deplacer", "pj_s_vignettes", "pj_s_video_titre", "pj_s_video", "pj_s_sans_ffmpeg", "pj_s_entre_pause", "pj_s_entre_vite", "pj_police", "pj_s_aos_dans", "pj_s_apres_los", "pj_s_v_hors", "pj_s_v_passage", "pj_s_v_image",
         "pj_s_zoom_hors", "pj_s_zoom_passage", "pj_s_zoom_aide", "pj_s_autres", "pj_s_autres_aide", "pj_s_taches", "pj_s_son_aide", "pj_son_accelere", "pj_son_accelere_aide", "pj_son_titre", "pj_s_sans_son",
         "pj_onglet_options", "pj_marges", "pj_marge_avant", "pj_marge_apres", "pj_vitesses", "pj_vitesses_aide", "pj_accel_titre",
+        "pj_mq_titre", "pj_mq_debut", "pj_mq_fin", "pj_mq_aide", "pj_mq_defaut", "pj_mq_avant", "pj_mq_pendant", "pj_mq_apres", "pj_mq_decale",
+        "pj_sil_ici", "pj_sil_curseur", "pj_sil_n", "pj_sil_v", "pj_sil_auto_prends", "pj_sil_auto_rends", "pj_sil_auto_aide", "pj_sil_aide_bouton",
+        "pj_sil_titre", "pj_sil_dessiner", "pj_sil_arret", "pj_sil_aide", "pj_sil_coupe", "pj_sil_garde", "pj_sil_debut", "pj_sil_fin", "pj_sil_aucune", "pj_sil_supprimer",
+        "pj_att_case", "pj_att_niveau", "pj_att_aide",
+        "pj_in_trio", "pj_in_style_trio", "pj_in_bulle", "pj_in_bulle_dialogue", "pj_in_bulle_titre", "pj_in_bulle_libre", "pj_in_texte",
+        "pj_in_titre", "pj_in_aucune", "pj_in_gamma", "pj_in_kepler", "pj_in_doppler", "pj_in_entree", "pj_in_satellite", "pj_in_radio", "pj_in_court", "pj_in_moyen", "pj_in_long", "pj_in_outro", "pj_in_apercu", "pj_in_arret", "pj_in_aide",
+        "pj_mf_titre", "pj_mf_promo", "pj_mf_simple", "pj_mf_complet", "pj_mf_aide", "pj_mf_fondu", "pj_musia_absent", "pj_musia_titre", "pj_musia_style", "pj_musia_duree", "pj_musia_generer", "pj_musia_annuler", "pj_musia_nom", "pj_musia_cours", "pj_musia_fini", "pj_musia_echec", "pj_musia_annule", "pj_musia_occupe", "pj_musia_biblio", "pj_musia_vide", "pj_musia_utiliser", "pj_musia_supprimer", "pj_musia_supprimer_q", "pj_musia_credit_case", "pj_musia_credit", "pj_musia_aide", "pj_musia_film", "pj_musia_film_main", "pj_musia_st_spatial", "pj_musia_st_cinematique", "pj_musia_st_documentaire", "pj_musia_st_generique", "pj_musia_st_fin", "pj_musia_st_retro",
+        "pj_mus_titre", "pj_mus_case", "pj_mus_choisir", "pj_mus_retirer", "pj_mus_niveau", "pj_mus_duck", "pj_mus_parole", "pj_mus_aide", "pj_mus_aucune", "pj_mus_pas_son",
+        "pj_st_sens", "pj_st_sens_aide", "pj_st_net", "pj_st_net_aide", "pj_st_langue", "pj_st_langue_auto", "pj_st_langue_tout",
+        "pj_st_titre", "pj_st_case", "pj_st_orig", "pj_st_trad", "pj_st_police", "pj_st_police_defaut", "pj_st_taille", "pj_st_gras", "pj_st_italique", "pj_st_couleur", "pj_st_contour", "pj_st_ombre", "pj_st_fond", "pj_st_align", "pj_st_gauche", "pj_st_centre", "pj_st_droite", "pj_st_largeur", "pj_st_fondu", "pj_st_modeles", "pj_st_classique", "pj_st_discret", "pj_st_promo", "pj_st_enregistrer", "pj_st_supprimer", "pj_st_nom", "pj_st_decalage", "pj_st_caler", "pj_st_passe", "pj_st_passe_nb", "pj_st_passe_n", "pj_st_exemple_passe", "pj_st_caler_aide", "pj_st_exemple_orig", "pj_st_exemple_trad", "pj_st_deplace", "pj_st_afficher", "pj_st_traduire", "pj_st_epel", "pj_st_ecrire", "pj_st_prets", "pj_st_rien", "pj_st_aide", "pj_st_pas_moteur", "pj_st_occupe", "pj_st_pas_son", "pj_st_echec", "pj_st_cours",
+        "pj_logo_titre", "pj_logo_case", "pj_logo_choisir", "pj_logo_retirer", "pj_logo_taille", "pj_logo_opacite", "pj_logo_aide", "pj_logo_pas_image", "pj_logo_aucun", "pj_logo_sans_contour", "pj_logo_rogner", "pj_logo_fond", "pj_logo_tol", "pj_logo_pipette", "pj_logo_pipette_aide", "pj_logo_original", "pj_logo_apercu",
+        "pj_st_lignes", "pj_txt_titre", "pj_txt_ajouter", "pj_txt_defaut", "pj_txt_taille", "pj_txt_couleur", "pj_txt_bande", "pj_txt_retirer", "pj_txt_aide", "pj_txt_blanc", "pj_txt_jaune", "pj_txt_cyan", "pj_txt_champ",
         "pj_accel_aide", "pj_accel_vitesse", "pj_duree_video", "pj_duree_cartes", "pj_duree_bilan", "pj_frise_legende", "pj_vitesse_aide",
         "pj_s_passages", "pj_s_ouvrir", "pj_s_autour", "pj_s_mode", "pj_exp_unique", "pj_exp_plusieurs", "pj_s_mode_seul",
         "pj_ft_titre", "pj_ft_aide", "pj_ft_visibilite", "pj_ft_ordre", "pj_ft_bas", "pj_ft_haut", "pj_ft_aucun", "pj_ft_redecoder",
@@ -62,7 +74,7 @@ object PageJournal {
         "pj_num_salves", "pj_num_rien", "pj_num_trouves", "pj_num_publier", "pj_num_publier_aide",
         "pj_cu_tout", "pj_cu_tout_aide", "pj_cu_aide", "pj_cu_n", "pj_cu_aucun", "pj_cu_num", "pj_cu_num_long", "pj_cu_tlm_long", "pj_cu_phonie", "pj_cu_u_images", "pj_cu_u_messages", "pj_cu_u_zones", "pj_cu_u_trames", "pj_cu_u_phonie", "pj_cu_u_cw", "pj_cu_u_datv",
         "pj_cu_voix", "pj_cu_voix_long", "pj_cu_u_voix", "pj_voix_titre", "pj_voix_aide", "pj_voix_paquets", "pj_voix_manquants",
-        "pj_voix_transcrire", "pj_voix_transcrire_aide", "pj_voix_en_cours", "pj_voix_rien", "pj_voix_c2",
+        "pj_voix_transcrire", "pj_voix_transcrire_aide", "pj_voix_trad", "pj_voix_trad_tout", "pj_voix_trad_aide", "pj_voix_trad_en_cours", "pj_voix_trad_moteur", "pj_voix_trad_occupe", "pj_voix_trad_langue", "pj_voix_trad_deja", "pj_voix_trad_echec", "pj_voix_en_cours", "pj_voix_rien", "pj_voix_c2",
         "pj_g_titre", "pj_g_aide", "pj_g_ssdv", "pj_g_ssdv_aide", "pj_g_paquets", "pj_g_estime", "pj_g_passages", "pj_g_ici", "pj_g_complete",
         "pj_g_relire", "pj_g_relire_aide", "pj_g_relecture", "pj_g_relu", "pj_g_voix", "pj_g_bbs", "pj_g_bbs_vide", "pj_g_horloge",
         "pj_g_trames", "pj_g_serie", "pj_g_jours",
@@ -98,6 +110,8 @@ object PageJournal {
   body { margin:0; background:var(--fond); color:var(--clair); font-size:13px; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
   header { display:flex; gap:12px; align-items:center; flex-wrap:wrap; padding:7px 14px; border-bottom:1px solid var(--bord); }
   h1 { font-size:16px; margin:0; }
+  /* Long titles go on several lines: nothing cut, nothing overflowing. */
+  h1, .entete .s, .p .s, .titre-bloc, .panneau h3, .panneau summary { white-space:normal; overflow-wrap:anywhere; min-width:0; }
   a { color:var(--cyan); }
   input, select, button { font-size:13px; font-family:inherit; border-radius:7px; border:1px solid var(--bord);
          background:#0E1720; color:var(--clair); padding:5px 8px; }
@@ -113,6 +127,7 @@ object PageJournal {
   .p:hover { background:#18232D; }
   .p.actif { border-color:var(--cyan); background:#13262A; }
   .p .s { font-weight:700; } .p .d { color:var(--gris); font-size:11px; }
+  .p .bilan-rx.mieux { color:#3FD37A; } .p .bilan-rx.moins { color:#FFB454; }
   .p .m { font-size:11px; margin-top:1px; display:flex; gap:7px; flex-wrap:wrap; }
   .p .m .note { font-size:18px; line-height:12px; color:var(--cyan); font-weight:700; }
   .pastille { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:3px; vertical-align:middle; }
@@ -210,6 +225,47 @@ object PageJournal {
   .ecran:hover #cadreSstv .poignee, #cadreSstv.prise .poignee { display:block; }
   #cadreSstv .auto { position:absolute; left:4px; top:4px; font-size:11px; padding:1px 7px; background:rgba(5,10,16,.85); display:none; }
   #cadreSstv.manuel:hover .auto { display:block; }
+  /* The contacts box over the replay (option): dragged where one wants, the contacts listed as the time reaches them, a star twinkling on the newest. */
+  #encartContacts { position:absolute; z-index:4; display:none; min-width:170px; max-width:270px; max-height:72%; overflow:hidden; cursor:move; touch-action:none; user-select:none;
+    background:rgba(5,10,16,.84); border:1px solid rgba(255,255,255,.2); border-radius:10px; padding:6px 10px 7px; font-size:12px; box-shadow:0 4px 16px rgba(0,0,0,.5); }
+  #encartContacts.on { display:block; }
+  #encartContacts .ec-t { display:flex; align-items:center; gap:6px; font-weight:700; color:var(--qso); margin-bottom:3px; }
+  #encartContacts .ec-t button { margin-left:auto; padding:0 6px; font-size:11px; line-height:16px; }
+  #encartContacts .ec-l { display:flex; flex-direction:column; max-height:260px; overflow:hidden; }
+  #encartContacts .ec-v { color:var(--gris); padding:2px 0; }
+  .ec-ligne { display:flex; gap:7px; align-items:baseline; padding:3px 0; border-top:1px solid rgba(255,255,255,.09); font-variant-numeric:tabular-nums; }
+  .ec-ligne b { color:#fff; } .ec-ligne .m { color:var(--gris); font-size:11px; flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .ec-ligne .h { color:var(--gris); font-size:10px; }
+  .ec-ligne.neuf { background:linear-gradient(90deg, rgba(255,79,163,.28), transparent); animation:ec-arrive .55s ease-out; }
+  @keyframes ec-arrive { from { transform:translateX(-14px); opacity:0; } to { transform:none; opacity:1; } }
+  .ec-etoile { position:relative; display:inline-block; width:22px; height:16px; flex:none; }
+  .ec-etoile i { position:absolute; font-style:normal; color:#FFD166; text-shadow:0 0 7px #FFD166; animation:ec-scintille 1.2s ease-in-out infinite; }
+  .ec-etoile i:nth-child(1) { left:0; top:-1px; font-size:15px; } .ec-etoile i:nth-child(2) { left:13px; top:-3px; font-size:8px; animation-delay:.4s; } .ec-etoile i:nth-child(3) { left:11px; top:7px; font-size:7px; animation-delay:.8s; }
+  @keyframes ec-scintille { 0%, 100% { opacity:.2; transform:scale(.55) rotate(0deg); } 50% { opacity:1; transform:scale(1.2) rotate(40deg); } }
+  /* The FT4/FT8 waterfall of the recording over the replay (SatMe-PC, option): dragged, sized by its corner, the callsigns written on it. */
+  #cadreCasc { position:absolute; z-index:3; display:none; cursor:move; touch-action:none; user-select:none; background:#05070D; border:1px solid rgba(63,224,200,.5); border-radius:8px; overflow:hidden; }
+  #cadreCasc.on { display:block; }
+  #logoApercu { position:absolute; z-index:3; display:none; cursor:move; touch-action:none; user-select:none; -webkit-user-drag:none; outline:1px dashed rgba(63,224,200,.55); }
+  #logoApercu.on { display:block; }
+  #logoApercu.sc { outline:none; }
+  #txtCouche { position:absolute; inset:0; z-index:3; pointer-events:none; overflow:hidden; }
+  .txtFilm { position:absolute; display:none; max-width:90%; text-align:center; font-weight:700; line-height:1.2; padding:.35em; border-radius:.5em; cursor:move; touch-action:none; user-select:none; pointer-events:auto; white-space:pre-wrap; overflow-wrap:anywhere; outline:1px dashed rgba(63,224,200,.55); }
+  .txtFilm.on { display:block; }
+  .txtFilm.band { background:rgba(0,0,0,.59); }
+  .txtFilm:not(.band) { text-shadow:0 0 2px #000,0 0 2px #000,0 0 3px #000; }
+  .txt-ligne { border:1px solid rgba(255,255,255,.15); border-radius:8px; padding:6px; margin:6px 0; }
+  .txt-ligne textarea { width:100%; box-sizing:border-box; min-height:3.2em; }
+  .logo-damier { display:inline-block; max-width:100%; line-height:0; border:1px solid rgba(255,255,255,.2); background-color:#888; background-image:linear-gradient(45deg,#bbb 25%,transparent 25%,transparent 75%,#bbb 75%),linear-gradient(45deg,#bbb 25%,transparent 25%,transparent 75%,#bbb 75%); background-size:16px 16px; background-position:0 0,8px 8px; }
+  .logo-damier img { max-width:100%; max-height:140px; }
+  .stz { position:absolute; z-index:4; display:none; cursor:move; touch-action:none; user-select:none; box-sizing:border-box; white-space:pre-wrap; overflow-wrap:break-word; line-height:1.2; }
+  .stz.on { display:block; }
+  .stzp { cursor:default; pointer-events:none; background:none !important; padding:0 !important; }
+  .stzp > div { box-sizing:border-box; white-space:pre-wrap; overflow-wrap:break-word; line-height:1.2; margin-top:2px; }
+  .stz-zone { border:1px solid var(--bord); border-radius:8px; padding:4px 8px; margin:4px 0; }
+  .stz-zone summary { cursor:pointer; font-weight:600; }
+  #cadreCasc .cc-t { position:absolute; left:6px; top:3px; z-index:1; font-size:11px; font-weight:700; color:#3FE0C8; text-shadow:0 0 4px #000; pointer-events:none; }
+  #cadreCasc canvas { position:absolute; inset:0; width:100%; height:100%; display:block; pointer-events:none; }
+  #cadreCasc .poignee { position:absolute; right:0; bottom:0; width:14px; height:14px; background:var(--cyan); border:2px solid #0B1016; border-radius:3px; cursor:nwse-resize; display:none; z-index:2; }
+  #cadreCasc:hover .poignee { display:block; }
   /* The report's panels laid over the video (Make tab): dragged, resized by their corner or the wheel, as the SSTV picture. */
   .cadreEl { position:absolute; z-index:2; cursor:move; touch-action:none; user-select:none; }
   .cadreEl img { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
@@ -301,6 +357,7 @@ object PageJournal {
   #porte input { font-size:28px; letter-spacing:6px; width:100%; text-align:center; }
   .cache { display:none !important; }
 ${PageJournalFt.CSS}
+${MoteursIaJs.CSS}${MessagesJs.STYLE}
 </style>
 <body>
 <div id="porte" class="cache">
@@ -323,12 +380,13 @@ ${PageJournalFt.CSS}
 </div>
 </div>
 <audio id="son" preload="auto"></audio>
-<script>
+<script>${MessagesJs.SCRIPT}
 const T = {/*T*/};
 // The globe's routes are the station's: under the journal's base.
 window.SATME_RACINE = location.pathname.replace(/\/journal\/?.*/, '') + '/';
 const GLOBE_MONDE = ${GlobeDonnees.json()};
 ${OrbitesJs.JS}
+${MoteursIaJs.JS}
 ${ChronologieJs.CODE}
 function tf(k) { let s = T[k] || k; for (let i = 1; i < arguments.length; i++) s = s.split('{' + (i - 1) + '}').join(arguments[i]); return s; }
 function g(id) { return document.getElementById(id); }
@@ -363,7 +421,10 @@ function chargeOptions(defauts) {
   OD = Object.assign({ vue: 'ciel', accelere: false, rapide: 10, avant: 10, apres: 30, surActivite: true, sstv: true, fiches: true,
     smetre: true, freq: true, locator: true, res: 'M', ouverture: true, recap: true, avecSon: true, paquetQsos: false, format: 'paysage', vignettes: true,
     entre: 10, transition: 1.6, police: 1, vHors: 1000, vPassage: 20, vImage: 3, zHors: .9, zPassage: 1.8, autres: [], tachesAutres: false,
-    mAvant: .5, mApres: .5, mode: 'passages', dureeBilan: 7, sonAccelere: true });
+    mAvant: .5, mApres: .5, mode: 'passages', dureeBilan: 7, sonAccelere: true,
+    encart: false, encartCumul: true, encartX: .02, encartY: .06,
+    st: false, stSens: 50, stPasseOn: true, stPasse: 2, stTrad: true, stEpel: true, stNet: true, stLangue: 'auto', stz: ST_DEF, fondu: false, intro: '', introStyle: 'entree', introS: 3, introBulle: 'dialogue', introTexte: '', outro: false, att: false, attN: 70, mus: false, musN: 25, musDuck: true, musParole: true, musCredit: true, musStyle: 'spatial', musDuree: 30, logo: false, logoX: .97, logoY: .04, logoL: .14, logoO: .85, logoSC: false, logoRogner: false, logoFond: false, logoTol: 20, logoPip: '', textes: [],
+    cascFt: false, cascX: .02, cascY: .38, cascL: .46, cascH: .58, ftCarte: false, ftCarteMode: 'indicatif', ftLiens: false, tabFt: false, tabUne: false, tabClair: false });
   for (const k in defauts) if (defauts[k] !== undefined) OD[k] = defauts[k];
   OM = {};
   try {
@@ -405,6 +466,7 @@ async function demarre() {
   cadreSstv = lisCadre(r.cadreSstv); tailleSstv = r.tailleSstv || 0;
   chargeOptions({ accelere: r.accelere, rapide: r.rapide, avant: r.avant, apres: r.apres, surActivite: r.surActivite, sstv: r.sstv,
     fiches: r.fiches, smetre: r.smetre, freq: r.freq, locator: r.locator, res: r.res, ouverture: r.ouverture, recap: r.recap, paquetQsos: r.paquetQsos });
+  if (window.SATME_PC) { logoRecharge(); musCharge(); musIaCharge(); }
   const sats = [...new Set(passages.map(p => p.sat))].sort();
   const f = g('filtre'); f.innerHTML = '';
   f.appendChild(el('option', { value: '', text: T.tous })); sats.forEach(s => f.appendChild(el('option', { value: s, text: s })));
@@ -463,7 +525,9 @@ function dessineListe() {
     if (p.rec) m.appendChild(el('span', { style: 'color:var(--gris)', text: T.reconstitue }));
     d.appendChild(el('div', { class: 'p' + (P && P.id === p.id ? ' actif' : ''), onclick: () => ouvre(p.id) }, [
       el('div', { class: 's', text: p.sat }),
-      el('div', { class: 'd', text: jour(p.de) + ' · ' + tf('duree', duree(p.a - p.de), p.el) }), m]));
+      el('div', { class: 'd', text: jour(p.de) + ' · ' + tf('duree', duree(p.a - p.de), p.el) }), m,
+      // SatMe-PC: the pass's reception in a line (signal, time heard, against this satellite's usual passes); the whole in the tooltip.
+      p.b ? el('div', { class: 'd bilan-rx ' + (p.bv || ''), text: ({ mieux: '▲ ', moins: '▼ ' }[p.bv] || '') + p.b, title: p.bt || '' }) : null].filter(Boolean)));
   });
 }
 
@@ -546,7 +610,7 @@ function passeA(i, force) {
 /** The pass whose window holds [tt] (the one before, between two). */
 function indexA(tt) { let k = 0; S.segs.forEach((w, i) => { if (tt >= w[0]) k = i; }); return k; }
 async function supprimePassage() {
-  if (!P || !confirm(tf('supprimer_q', P.sat + ' · ' + jour(P.de)))) return;
+  if (!P || !(await msgDemande(tf('supprimer_q', P.sat + ' · ' + jour(P.de))))) return;
   let j = null; try { j = await envoie('/supprime', { id: P.id }); } catch (e) { return; }
   if (!j || !j.ok) { g('message').textContent = T.hors_ligne; return; }
   arrete();
@@ -616,6 +680,15 @@ function construitVue(z) {
     // « Données du passage »: over the view, its own frames scrolling.
     el('div', { id: 'vueDonnees' }),
     window.SATME_PC ? choixGlobe('globeChoix', 'globeCam') : el('span'),
+    el('div', { id: 'encartContacts' }, [
+      el('div', { class: 'ec-t' }, [el('span', { class: 'ec-etoile', id: 'ecEtoile' }, [el('i', { text: '✦' }), el('i', { text: '✦' }), el('i', { text: '✧' })]), el('span', { text: T.encart_titre }),
+        el('button', { class: 'discret', text: '↺', title: T.encart_remet, onclick: ev => { ev.stopPropagation(); O.encartX = OD.encartX; O.encartY = OD.encartY; garde(); majEncart(); } })]),
+      el('div', { class: 'ec-l', id: 'ecListe' })]),
+    el('img', { id: 'logoApercu', alt: '', draggable: false }),
+    el('div', { id: 'txtCouche' }),
+    el('div', { id: 'marqInfo', class: 'stz', style: 'left:8px;top:40px;cursor:default;font-size:12px;padding:2px 8px;border-radius:6px;background:rgba(0,0,0,.6);color:#E8F0F7;pointer-events:none' }),
+    el('div', { id: 'stOrig', class: 'stz' }), el('div', { id: 'stTrad', class: 'stz' }), el('div', { id: 'stOrigP', class: 'stz stzp' }), el('div', { id: 'stTradP', class: 'stz stzp' }),
+    el('div', { id: 'cadreCasc' }, [el('div', { class: 'cc-t', id: 'ccTitre' }), el('canvas', { id: 'ccToile' }), el('div', { class: 'poignee' })]),
     el('div', { id: 'cadreSstv', title: T.sstv_cadre_aide }, [el('img', { alt: '' }),
       el('div', { class: 'vide' }, [el('b', { text: T.sstv_cadre }), el('span', { text: T.sstv_cadre_aide })]),
       el('button', { class: 'auto discret', text: T.sstv_auto, title: T.sstv_auto_aide }), el('div', { class: 'poignee' })]),
@@ -827,7 +900,10 @@ function lanceGlobe() {
   Orbites.rejeu(g('globe'), { id: 'editeur:' + S.version + ':' + S.ids.join(','), sat: S.sat, sol: sol, qth: q0.qth, indicatif: q0.indicatif, locator: q0.loc,
     marques: S.marques, tle: q0.tle, image: m => url('/image', { f: m.f, id: m.pid, n: tourVersion }), horloge: () => t, cartes: () => !!O.vignettes,
     // The page's heights are the files' sizes the other way round (3.5 / size).
-    hauteur: () => S ? 3.5 / zoomSession() : 3.5, molette: moletteSession, nomStation: () => !!O.locator }).then(() => compagnons());
+    hauteur: () => S ? 3.5 / zoomSession() : 3.5, molette: moletteSession, nomStation: () => !!O.locator,
+    // The FT4/FT8 stations where their locators say (the same list for the map), named as asked.
+    stationsFt: () => O.ftCarte && P && P.ftc ? P.ftc : FTC_VIDE, ftMode: () => O.ftCarteMode,
+    liensFt: () => O.ftLiens && P && P.lia ? P.lia.l : FTC_VIDE }).then(() => compagnons());
 }
 
 // ------------------------------------------------------------ the side panels
@@ -915,6 +991,15 @@ function dessineVoix() {
     if (v.texte) {
       kids.push(el('div', { style: 'font-style:italic;margin:2px 0', text: '« ' + v.texte + ' »' + (v.langue ? ' (' + v.langue + ')' : '') }));
       if (v.traduction) kids.push(el('div', { class: 'aide', text: v.traduction }));
+      else if (P.voixTrad) {
+        // « Translate to English » only where the PC offers it (the phone's page has no such route: nothing shown).
+        const r = el('div', { class: 'rangee' });
+        if (tradAttente[v.nom]) r.appendChild(el('span', { class: 'aide', text: T.voix_trad_en_cours }));
+        else r.appendChild(el('button', { class: 'discret', text: T.voix_trad, title: T.voix_trad_aide, onclick: () => traduisVoix(v.nom) }));
+        const m = tradErreur[v.nom] || v.tradErr;
+        if (m) r.appendChild(el('span', { class: 'aide', style: 'color:var(--rose)', text: T['voix_trad_' + m] || m }));
+        kids.push(r);
+      }
     } else if (P.voixTexte) {
       const r = el('div', { class: 'rangee' });
       if (voixAttente[v.nom]) r.appendChild(el('span', { class: 'aide', text: T.voix_en_cours }));
@@ -924,6 +1009,18 @@ function dessineVoix() {
     }
     b.appendChild(el('div', { style: 'margin:4px 0 8px' }, kids));
   });
+  if (P.voixTrad && P.voix.some(v => v.texte && !v.traduction && !tradAttente[v.nom]))
+    b.appendChild(el('button', { class: 'discret', text: T.voix_trad_tout, title: T.voix_trad_aide, onclick: () => traduisVoix('') }));
+}
+let tradAttente = {}, tradErreur = {};
+async function traduisVoix(nom) {
+  const cibles = nom ? [nom] : (P.voix || []).filter(v => v.texte && !v.traduction).map(v => v.nom);
+  cibles.forEach(n => { delete tradErreur[n]; });
+  let j; try { j = await envoie('/journal/traduis', { id: P.id, nom: nom }); } catch (x) { return; }
+  if (j.ok) { const t = Date.now(); cibles.forEach(n => { tradAttente[n] = t; }); }
+  else cibles.forEach(n => { tradErreur[n] = j.raison === 'vide' ? 'echec' : (j.raison || 'echec'); });
+  dessineVoix();
+  if (j.ok && !voixSuivi) voixSuivi = setTimeout(suisVoix, 3000);
 }
 async function transcritVoix(nom) {
   delete voixErreur[nom];
@@ -934,7 +1031,7 @@ async function transcritVoix(nom) {
 }
 async function suisVoix() {
   voixSuivi = 0;
-  const ids = Object.keys(voixAttente); if ((!ids.length && !voixAFaire) || !P) return;
+  const ids = Object.keys(voixAttente), tids = Object.keys(tradAttente); if ((!ids.length && !tids.length && !voixAFaire) || !P) return;
   try {
     const l = await lire('/voix/liste', { id: P.id });
     if (Array.isArray(l) && l.length) P.voix = l;
@@ -945,8 +1042,13 @@ async function suisVoix() {
     if (!v || v.texte) delete voixAttente[n];
     else if (now - voixAttente[n] > 180000) { delete voixAttente[n]; voixErreur[n] = T.voix_rien; }
   });
+  tids.forEach(n => {
+    const v = (P.voix || []).find(x => x.nom === n);
+    if (!v || v.traduction || v.tradErr) delete tradAttente[n];
+    else if (now - tradAttente[n] > 180000) { delete tradAttente[n]; tradErreur[n] = 'echec'; }
+  });
   dessineVoix();
-  if (Object.keys(voixAttente).length || voixAFaire) voixSuivi = setTimeout(suisVoix, 3000);
+  if (Object.keys(voixAttente).length || Object.keys(tradAttente).length || voixAFaire) voixSuivi = setTimeout(suisVoix, 3000);
 }
 // ------------------------------------------------------------ what a GENESIS satellite sent (SatMe-PC)
 // The telemetry frames made readable (each at the time it was heard: a click goes there, ▸ shows its values), the
@@ -1617,8 +1719,17 @@ function cadreCarte(w, h) {
 }
 function installeCarte() {
   const c = g('carte'); let pres = null;
-  c.addEventListener('pointerdown', ev => { c.setPointerCapture(ev.pointerId); pres = { x: ev.clientX, y: ev.clientY, cx: mcx, cy: mcy }; c.style.cursor = 'grabbing'; });
-  c.addEventListener('pointermove', ev => { if (!pres) return; const s = 256 * Math.pow(2, zc);
+  c.addEventListener('pointerdown', ev => {
+    // A marker taken (within 9 px): it moves, no stretch is chosen.
+    const zk = silMode ? silPris(ev.offsetX, c.clientWidth) : null;
+    if (zk && !marqPris(ev.offsetX, c.clientWidth)) { c.setPointerCapture(ev.pointerId); silPrise = zk; ev.preventDefault(); return; }
+    const mk = marqPris(ev.offsetX, c.clientWidth); if (mk) { c.setPointerCapture(ev.pointerId); marqPrise = mk; ev.preventDefault(); return; }
+    c.setPointerCapture(ev.pointerId); pres = { x: ev.clientX, y: ev.clientY, cx: mcx, cy: mcy }; c.style.cursor = 'grabbing'; });
+  c.addEventListener('pointermove', ev => {
+    if (silPrise) { silBouge(silPrise, Math.round(tDeX(ev.offsetX, c.clientWidth))); return; }
+    if (marqPrise) { marqBouge(marqPrise, Math.round(tDeX(ev.offsetX, c.clientWidth))); return; }
+    c.style.cursor = marqPris(ev.offsetX, c.clientWidth) ? 'ew-resize' : '';
+    if (!pres) return; const s = 256 * Math.pow(2, zc);
     mcx = pres.cx - (ev.clientX - pres.x) / s; mcy = Math.max(0, Math.min(1, pres.cy - (ev.clientY - pres.y) / s)); dessineCarte(); });
   c.addEventListener('pointerup', () => { pres = null; c.style.cursor = 'grab'; });
   c.addEventListener('wheel', ev => { ev.preventDefault(); const r = c.getBoundingClientRect(), s = 256 * Math.pow(2, zc);
@@ -1635,6 +1746,8 @@ function empreinte(lat, lon, rho) {
     out.push([la2 * 180 / Math.PI, ((lo2 * 180 / Math.PI + 540) % 360) - 180]); }
   return out;
 }
+const LIA_MONTEE = '#F07A1F', LIA_DESCENTE = '#14A89A';
+const FTC_VIDE = [], FTC_COUL = { moi: '#E24B4B', qso: '#E0358F', cq: '#2FA862', x: '#6F7885' };
 function dessineCarte() {
   const c = g('carte'); if (!c || c.style.display === 'none' || !P) return;
   const w = c.clientWidth, h = c.clientHeight, dpr = window.devicePixelRatio || 1;
@@ -1692,6 +1805,43 @@ function dessineCarte() {
       etiquette(x, m.t, q[0] + 8, q[1] - (m.k === 'SIGNET' ? -22 : 10));
     }
   });
+  // The FT4/FT8 stations heard: a dot where their locator is, named, fading when they are heard no more; a thin line to the satellite for the first seconds.
+  if (O.ftCarte && P.ftc && P.ftc.length) {
+    const places = []; x.font = 'bold 11px system-ui';
+    P.ftc.forEach(q => {
+      if (t < q[0] || t > q[1]) return;
+      const al = Math.min(1, (q[1] - t) / 10000), p = ecran(q[2], q[3]), cl = FTC_COUL[q[6]] || FTC_COUL.x;
+      const tx = O.ftCarteMode === 'locator' ? q[5] : O.ftCarteMode === 'les-deux' ? q[4] + ' · ' + q[5] : q[4];
+      x.globalAlpha = al;
+      if (t - q[0] < 8000) { const sat = solA(q[0]); if (sat) { const s2 = ecran(sat[1], sat[2]); x.globalAlpha = al * .6; x.strokeStyle = cl; x.lineWidth = 1; x.beginPath(); x.moveTo(p[0], p[1]); x.lineTo(s2[0], s2[1]); x.stroke(); x.globalAlpha = al; } }
+      x.fillStyle = '#fff'; x.beginPath(); x.arc(p[0], p[1], 4.5, 0, 7); x.fill(); x.fillStyle = cl; x.beginPath(); x.arc(p[0], p[1], 3.2, 0, 7); x.fill();
+      const w = x.measureText(tx).width + 8; let py = p[1] + 4;
+      for (let i = 0; i < 5 && places.some(b => Math.abs(b[1] - py) < 14 && p[0] + 6 < b[0] + b[2] && b[0] < p[0] + 6 + w); i++) py += 14;
+      places.push([p[0] + 6, py, w]);
+      x.fillStyle = 'rgba(255,255,255,.85)'; x.fillRect(p[0] + 5, py - 10, w, 14); x.fillStyle = '#111'; x.fillText(tx, p[0] + 9, py);
+      x.globalAlpha = 1;
+    });
+  }
+  // The links between the FT4/FT8 stations through the satellite: the sender up (orange), the one called down (cyan); a ring where a CQ was just called.
+  if (O.ftLiens && P.lia) {
+    const sat = ici ? ecran(ici[1], ici[2]) : null;
+    const fleche = (p1, p2, cl) => {
+      x.strokeStyle = cl; x.fillStyle = cl; x.lineWidth = 2; x.beginPath(); x.moveTo(p1[0], p1[1]); x.lineTo(p2[0], p2[1]); x.stroke();
+      const a = Math.atan2(p2[1] - p1[1], p2[0] - p1[0]); x.beginPath(); x.moveTo(p2[0], p2[1]);
+      x.lineTo(p2[0] - 9 * Math.cos(a - .45), p2[1] - 9 * Math.sin(a - .45)); x.lineTo(p2[0] - 9 * Math.cos(a + .45), p2[1] - 9 * Math.sin(a + .45)); x.closePath(); x.fill();
+    };
+    if (sat) P.lia.l.forEach(k => {
+      if (t < k[0] || t > k[1]) return;
+      x.globalAlpha = Math.min(1, (k[1] - t) / 4000);
+      if (k[4] != null) fleche(ecran(k[4], k[5]), sat, LIA_MONTEE);
+      if (k[6] != null) fleche(sat, ecran(k[6], k[7]), LIA_DESCENTE);
+      x.globalAlpha = 1;
+    });
+    x.font = 'bold 11px system-ui'; const lx = 10, ly = h - 14, w1 = x.measureText(T.lia_montee).width, w2 = x.measureText(T.lia_descente).width;
+    x.fillStyle = 'rgba(255,255,255,.9)'; x.fillRect(lx - 4, ly - 12, w1 + w2 + 74, 18);
+    x.strokeStyle = LIA_MONTEE; x.lineWidth = 3; x.beginPath(); x.moveTo(lx, ly - 3); x.lineTo(lx + 18, ly - 3); x.stroke(); x.fillStyle = '#111'; x.fillText(T.lia_montee, lx + 23, ly);
+    const lx2 = lx + 38 + w1; x.strokeStyle = LIA_DESCENTE; x.beginPath(); x.moveTo(lx2, ly - 3); x.lineTo(lx2 + 18, ly - 3); x.stroke(); x.fillText(T.lia_descente, lx2 + 23, ly);
+  }
   if (P.qth) { const p = ecran(P.qth[0], P.qth[1]); x.fillStyle = '#111'; x.beginPath(); x.arc(p[0], p[1], 7, 0, 7); x.fill(); x.strokeStyle = '#fff'; x.lineWidth = 2; x.stroke();
     if (O.locator) etiquette(x, [P.indicatif, P.loc].filter(v => v).join(' · '), p[0] - 12, p[1] + 4, true); }
   satEcranX = ici ? ecran(ici[1], ici[2])[0] : null;
@@ -1740,6 +1890,727 @@ function majMoment() {
     if (fi) cm.appendChild(el('div', { class: 'nom', text: [fi.nom, fi.qth, fi.pays, fi.loc].filter(v => v).join(' · ') }));
     if (st.d) cm.appendChild(el('div', { class: 'nom', text: st.d })); }
   majGenesis();
+  majEncart();
+  majCasc();
+  majLogo();
+  majTextes();
+  majSt();
+  majMarq();
+}
+
+// ------------------------------------------------------------ the contacts box
+let encartCle = '';
+/** The box where the replay has it: a fraction of the free room of the screen. */
+function placeEncart(b) {
+  const e = g('ecran'); if (!e) return;
+  const lx = Math.max(0, e.clientWidth - b.offsetWidth), ly = Math.max(0, e.clientHeight - b.offsetHeight);
+  b.style.left = Math.round(Math.max(0, Math.min(1, O.encartX)) * lx) + 'px'; b.style.top = Math.round(Math.max(0, Math.min(1, O.encartY)) * ly) + 'px';
+}
+/**
+ * The contacts of the pass the time has reached (the whole list, or only the last one), the newest lit up with a twinkling star for six
+ * seconds of the replay. Only the box's contents change when a contact comes or the star goes out.
+ */
+function majEncart() {
+  const b = g('encartContacts'); if (!b) return;
+  if (!O.encart || !P) { b.classList.remove('on'); return; }
+  b.classList.add('on');
+  const tous = P.marques.filter(m => m.k === 'QSO').sort((x, y) => x.de - y.de), atteints = tous.filter(m => m.de <= t);
+  const dernier = atteints[atteints.length - 1], brille = !!dernier && t - dernier.de < 6000;
+  const liste = O.encartCumul ? atteints : atteints.slice(-1);
+  const cle = (O.encartCumul ? '1' : '0') + '|' + P.id + '|' + liste.map(m => m.de + m.t).join(',') + '|' + (brille ? 'b' : '');
+  if (cle !== encartCle) {
+    encartCle = cle;
+    const l = g('ecListe'); l.innerHTML = '';
+    if (!liste.length) l.appendChild(el('div', { class: 'ec-v', text: T.encart_vide }));
+    liste.slice(-14).forEach(m => l.appendChild(el('div', { class: 'ec-ligne' + (brille && m === dernier ? ' neuf' : '') }, [el('span', { class: 'h', text: hms(m.de).slice(0, 8) }), el('b', { text: m.t }), el('span', { class: 'm', text: m.d || '' })])));
+    g('ecEtoile').style.visibility = brille ? 'visible' : 'hidden';
+  }
+  placeEncart(b);
+}
+(function () {
+  let prise = null;
+  document.addEventListener('pointerdown', ev => {
+    const b = ev.target.closest && ev.target.closest('#encartContacts'); if (!b || ev.target.closest('button')) return;
+    const e = g('ecran').getBoundingClientRect(), r = b.getBoundingClientRect();
+    prise = { dx: ev.clientX - r.left, dy: ev.clientY - r.top, e: e, b: b }; b.setPointerCapture(ev.pointerId); ev.preventDefault();
+  });
+  document.addEventListener('pointermove', ev => {
+    if (!prise) return;
+    const e = g('ecran').getBoundingClientRect(), b = prise.b, lx = Math.max(1, e.width - b.offsetWidth), ly = Math.max(1, e.height - b.offsetHeight);
+    O.encartX = Math.max(0, Math.min(1, (ev.clientX - e.left - prise.dx) / lx)); O.encartY = Math.max(0, Math.min(1, (ev.clientY - e.top - prise.dy) / ly)); placeEncart(b);
+  });
+  const fin = () => { if (prise) { prise = null; garde(); } };
+  document.addEventListener('pointerup', fin); document.addEventListener('pointercancel', fin);
+})();
+
+// ------------------------------------------------------------ the waterfall over the replay
+// The recording's FT4/FT8 waterfall (the live tab's analysis, read from the WAV by SatMe-PC), its 46 last seconds at the replay's time, the
+// newest at the top as on the reception tab, the callsigns of the pass's decodes written at their frequency in their slot.
+const CASC = {}, CASC_PAL = (() => {
+  const arr = [[5, 7, 13], [20, 40, 110], [30, 160, 170], [240, 200, 60], [255, 255, 230]], out = [];
+  for (let i = 0; i < 256; i++) { const v = i / 255 * 4, k = Math.min(3, Math.floor(v)), f = v - k; out.push(arr[k].map((c, n) => Math.round(c + (arr[k + 1][n] - c) * f))); }
+  return out;
+})();
+let cascT = -1, cascTaille = '';
+function cascIndicatif(x) {
+  const m = String(x || '').replace(/[<>]/g, '').trim().split(/\s+/).filter(Boolean);
+  const appel = w => /^[A-Z0-9]{1,3}[0-9][A-Z0-9]{0,3}[A-Z](\/[A-Z0-9]+)?$/i.test(w) && w.length >= 3;
+  if (!m.length) return '';
+  if (m[0] === 'CQ' || m[0] === 'QRZ') return m.slice(1).find(appel) || '';
+  return appel(m[1] || '') ? m[1] : '';
+}
+function cascPlace(b) {
+  const e = g('ecran'); if (!e) return;
+  const l = Math.max(.18, Math.min(1, O.cascL)) * e.clientWidth, h = Math.max(.12, Math.min(1, O.cascH)) * e.clientHeight;
+  b.style.width = Math.round(l) + 'px'; b.style.height = Math.round(h) + 'px';
+  b.style.left = Math.round(Math.max(0, Math.min(1, O.cascX)) * Math.max(0, e.clientWidth - l)) + 'px'; b.style.top = Math.round(Math.max(0, Math.min(1, O.cascY)) * Math.max(0, e.clientHeight - h)) + 'px';
+}
+function cascCharge(s) {
+  const cle = P.id + '#' + s.n;
+  if (CASC[cle]) return CASC[cle];
+  const c = CASC[cle] = { etat: 'charge' };
+  lire('/cascade', { id: P.id, n: s.n }).then(j => {
+    if (!j || !j.ok) { c.etat = 'non'; return; }
+    const bin = atob(j.donnees), d = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) d[i] = bin.charCodeAt(i);
+    Object.assign(c, { etat: 'ok', d: d, cols: j.colonnes, lignes: j.lignes, pas: j.pasMs, basse: j.basse, haute: j.haute }); cascT = -1; majCasc();
+  }).catch(() => { c.etat = 'non'; });
+  return c;
+}
+function majCasc() {
+  const b = g('cadreCasc'); if (!b) return;
+  const i = P && O.cascFt && window.SATME_PC ? morceauA(t) : -1;
+  if (i < 0 || !P.sons[i]) { b.classList.remove('on'); return; }
+  b.classList.add('on'); cascPlace(b);
+  const s = P.sons[i], c = cascCharge(s), cv = g('ccToile'), tit = g('ccTitre');
+  const taille = cv.clientWidth + 'x' + cv.clientHeight;
+  if (c.etat !== 'ok') { tit.textContent = T.casc_titre + ' · ' + (c.etat === 'non' ? T.casc_aucune : T.casc_attente); return; }
+  if (Math.abs(t - cascT) < 100 && taille === cascTaille) return;
+  cascT = t; cascTaille = taille;
+  const dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
+  if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+  const x = cv.getContext('2d'); x.setTransform(dpr, 0, 0, dpr, 0, 0); x.fillStyle = '#05070D'; x.fillRect(0, 0, w, h);
+  const vue = 46000, k1 = Math.floor((t - s.o) / c.pas), k0 = Math.max(0, Math.ceil((t - vue - s.o) / c.pas)), n = Math.min(c.lignes - 1, k1) - k0 + 1;
+  if (n > 0) {
+    const img = x.createImageData(c.cols, n);
+    for (let r = 0; r < n; r++) { const k = Math.min(c.lignes - 1, k1) - r;
+      for (let q = 0; q < c.cols; q++) { const p = CASC_PAL[c.d[k * c.cols + q]], o = 4 * (r * c.cols + q); img.data[o] = p[0]; img.data[o + 1] = p[1]; img.data[o + 2] = p[2]; img.data[o + 3] = 255; } }
+    const tmp = document.createElement('canvas'); tmp.width = c.cols; tmp.height = n; tmp.getContext('2d').putImageData(img, 0, 0);
+    x.imageSmoothingEnabled = false; x.drawImage(tmp, 0, 0, w, n * c.pas / vue * h);
+  }
+  const Y = tt => (t - tt) / vue * h, X = hz => (hz - c.basse) / (c.haute - c.basse) * w, ft = P.ft || [];
+  // The slots' edges and their times.
+  const fts = ft.length ? ftDuree(ft[0].m) : 7500;
+  x.font = '10px system-ui'; x.textAlign = 'left';
+  for (let tt = Math.floor(t / fts) * fts; tt > t - vue; tt -= fts) { const y = Y(tt); x.strokeStyle = 'rgba(232,240,247,.3)'; x.setLineDash([4, 4]); x.beginPath(); x.moveTo(0, y); x.lineTo(w, y); x.stroke(); x.setLineDash([]);
+    x.fillStyle = Math.floor(tt / fts) % 2 === 0 ? '#3FE0C8' : '#FFB454'; x.fillText(ftHeure(tt), w - 52, y - 2); }
+  // The callsigns, in the slot they sent in, at their audio frequency.
+  x.font = 'bold 11px system-ui'; const places = [];
+  ft.forEach(d => {
+    const tl = d.t + ftDuree(d.m) * 0.85; if (tl > t || tl < t - vue) return;
+    // The sender the station's decoder gave (compound calls such as SM/R1CR included), else read from the text.
+    const ind = d.de || cascIndicatif(d.x); if (!ind) return;
+    const px = X(d.hz), lw = x.measureText(ind).width + 6; let y = Y(tl);
+    while (places.some(q => Math.abs(q[1] - y) < 14 && px < q[0] + q[2] && q[0] < px + lw)) y += 14;
+    places.push([px, y, lw]); if (y < 10 || y > h) return;
+    x.fillStyle = 'rgba(5,7,13,.75)'; x.fillRect(px - 2, y - 11, lw, 14);
+    x.fillStyle = d.mi ? '#FF6B6B' : d.q ? '#FF5FA2' : d.c ? '#5BD68A' : '#E8F0F7'; x.fillText(ind, px + 1, y);
+  });
+  tit.textContent = T.casc_titre + ' · ' + ftHeure(t);
+}
+(function () {
+  let prise = null;
+  document.addEventListener('pointerdown', ev => {
+    const b = ev.target.closest && ev.target.closest('#cadreCasc'); if (!b) return;
+    const e = g('ecran').getBoundingClientRect(), r = b.getBoundingClientRect();
+    prise = { x: ev.clientX, y: ev.clientY, dx: ev.clientX - r.left, dy: ev.clientY - r.top, e: e, b: b, taille: ev.target.classList.contains('poignee'), l: r.width, h: r.height };
+    b.setPointerCapture(ev.pointerId); ev.preventDefault();
+  });
+  document.addEventListener('pointermove', ev => {
+    if (!prise) return;
+    const e = prise.e, b = prise.b;
+    if (prise.taille) { O.cascL = Math.max(.18, Math.min(1, (prise.l + ev.clientX - prise.x) / e.width)); O.cascH = Math.max(.12, Math.min(1, (prise.h + ev.clientY - prise.y) / e.height)); }
+    else { const lx = Math.max(1, e.width - b.offsetWidth), ly = Math.max(1, e.height - b.offsetHeight);
+      O.cascX = Math.max(0, Math.min(1, (ev.clientX - e.left - prise.dx) / lx)); O.cascY = Math.max(0, Math.min(1, (ev.clientY - e.top - prise.dy) / ly)); }
+    cascPlace(b); cascT = -1; majCasc();
+  });
+  const fin = () => { if (prise && prise.b.id === 'cadreCasc') { prise = null; garde(); } };
+  document.addEventListener('pointerup', fin); document.addEventListener('pointercancel', fin);
+})();
+
+// ------------------------------------------------------------ film templates, the fade, the music (SatMe-PC)
+let musNom = null;
+async function musCharge() { try { const j = await lire('/musique/etat'); musNom = j.ok ? (j.nom || '♪') : null; } catch (e) {} }
+/** The film's looks in one gesture: what it opens and ends on, the fade, the silences skipped, the sound, the subtitles' look. */
+// Where speech is in the pass(es) (the subtitles' lines, the voice messages, else the voice zones): the music plays in full outside.
+let paroleL = [], paroleCle = '';
+function paroleCharge(force) {
+  if (!window.SATME_PC || !S || !O.mus || !O.musParole) return; const k = S.ids.join(',');
+  if (!force && paroleCle === k) return; paroleCle = k;
+  lire('/parole', { ids: k }).then(j => { if (paroleCle === k) { paroleL = j.parole || []; dessineFrise(); } }).catch(() => {});
+}
+function paroleDessine(x, w, h) {
+  if (!window.SATME_PC || !O.mus || !O.musParole || !S) return; paroleCharge(false);
+  let d = P.de; x.fillStyle = 'rgba(176,140,255,.85)';
+  const barre = (a, b) => { if (b > a) x.fillRect(tx(a, w), h - 22, Math.max(2, tx(b, w) - tx(a, w)), 3); };
+  paroleL.forEach(r => { barre(d, r[0]); d = Math.max(d, r[1]); }); barre(d, P.a);
+}
+let gardesL = [], gardesCle = '';
+function gardesCharge() {
+  if (!window.SATME_PC || !S || !O.att) return; const k = S.ids.join(','); gardesCle = k;
+  lire('/gardes', { ids: k }).then(j => { if (gardesCle === k) gardesL = j.gardes || []; }).catch(() => {});
+}
+/** The preview's sound volume: the radio's noise lowered (a little each time, no click) where there is no voice nor data. */
+function volumeBruit(a, tt) {
+  let cible = 1;
+  const zs = window.SATME_PC && S ? silLit().filter(z => z[2] === 's' || z[2] === 'g') : [], dz = zs.find(z => tt >= z[0] && tt <= z[1]);
+  if (dz) cible = dz[2] === 'g' ? 1 : 1 - Math.max(0, Math.min(1, O.attN / 100));
+  else if (window.SATME_PC && O.att && S) { if (gardesCle !== S.ids.join(',')) gardesCharge(); if (!gardesL.some(r => tt >= r[0] && tt <= r[1])) cible = 1 - Math.max(0, Math.min(1, O.attN / 100)); }
+  a.volume = Math.max(0, Math.min(1, a.volume + (cible - a.volume) * 0.25));
+}
+function blocFilm(p) {
+  p.appendChild(titreBloc(T.mf_titre));
+  const mod = {
+    promo: { intro: 'kepler', introStyle: 'entree', introS: 3, musStyle: 'cinematique', ouverture: true, recap: true, vignettes: true, sstv: true, fiches: true, locator: true, avecSon: true, accelere: true, fondu: true, res: 'HD', sonAccelere: true, surActivite: true },
+    simple: { ouverture: false, recap: false, vignettes: false, accelere: true, fondu: false, avecSon: true },
+    complet: { musStyle: 'documentaire', ouverture: true, recap: true, vignettes: true, sstv: true, fiches: true, locator: true, avecSon: true, accelere: false, fondu: true } };
+  const applique = async k => {
+    Object.assign(O, mod[k]);
+    if (k === 'promo') { O.mus = musNom !== null; O.musDuck = true; try { if (!stModeles) stModeles = await lire('/soustitres/modeles'); O.stz = JSON.parse(JSON.stringify(stModeles.promo)); } catch (e) {} if (stListe.length) O.st = true; }
+    garde(); panneau(); rafraichit();
+  };
+  p.appendChild(el('div', { class: 'commandes' }, [['promo', T.mf_promo], ['simple', T.mf_simple], ['complet', T.mf_complet]]
+    .map(x => el('button', { type: 'button', class: 'bouton', text: x[1], onclick: () => applique(x[0]) }))));
+  p.appendChild(caseOpt('fondu', T.mf_fondu, null));
+  // The animated opening with a mascot: which, which style, how long, a short closing too, and a preview that plays its frames.
+  p.appendChild(titreBloc(T.in_titre));
+  const sel1 = (cle, opts) => { const x = el('select', { onchange: ev => { O[cle] = cle === 'introS' ? +ev.target.value : ev.target.value; garde(); } }, opts.map(o => el('option', { value: o[0], text: o[1] }))); x.value = O[cle]; return x; };
+  p.appendChild(el('label', { class: 'rangee' }, [el('span', { text: T.in_titre }), sel1('intro', [['', T.in_aucune], ['gamma', T.in_gamma], ['kepler', T.in_kepler], ['doppler', T.in_doppler], ['trio', T.in_trio]])]));
+  p.appendChild(el('label', { class: 'rangee' }, [el('span', { text: T.in_entree.split(':')[0] }), sel1('introStyle', [['entree', T.in_entree], ['satellite', T.in_satellite], ['radio', T.in_radio], ['trio', T.in_style_trio]])]));
+  // What the bubble says: the mascot's own words, the film's title, or a text of one's own.
+  const txt = el('input', { type: 'text', maxlength: 200, placeholder: T.in_texte, value: O.introTexte, style: 'width:100%' });
+  txt.oninput = () => { O.introTexte = txt.value; garde(); };
+  p.appendChild(el('label', { class: 'rangee' }, [el('span', { text: T.in_bulle }), sel1('introBulle', [['dialogue', T.in_bulle_dialogue], ['titre', T.in_bulle_titre], ['libre', T.in_bulle_libre]])]));
+  p.appendChild(el('label', { class: 'rangee' }, [txt]));
+  p.appendChild(el('label', { class: 'rangee' }, [el('span', { text: '⏱' }), sel1('introS', [[3, T.in_court], [6, T.in_moyen], [10, T.in_long]])]));
+  p.appendChild(caseOpt('outro', T.in_outro, null));
+  const im = el('img', { alt: '', style: 'width:100%;max-width:420px;border-radius:8px;display:none;margin-top:6px' }); let tim = null;
+  const bap = el('button', { type: 'button', class: 'bouton', text: T.in_apercu, onclick: () => {
+    if (tim) { clearInterval(tim); tim = null; bap.textContent = T.in_apercu; return; }
+    if (!O.intro || !P) return;
+    const n = O.introS * 8, no = O.outro ? 24 : 0; let k = 0; im.style.display = 'block'; bap.textContent = T.in_arret;
+    tim = setInterval(() => { const fin = k >= n; if (k >= n + no) { clearInterval(tim); tim = null; bap.textContent = T.in_apercu; return; }
+      im.src = url('/intro/image', { id: P.id, ids: S.ids.join(','), intro: O.intro, introStyle: O.introStyle, introS: O.introS, introBulle: O.introBulle, introTexte: O.introTexte, titre: S.titre || '', k: fin ? k - n : k, fin: fin ? '1' : '0' }); k++; }, 125); } });
+  p.appendChild(el('div', { class: 'commandes' }, [bap])); p.appendChild(im);
+  p.appendChild(el('div', { class: 'aide', text: T.in_aide }));
+  // The radio's noise lowered where there is neither voice nor data (the preview's volume too).
+  p.appendChild(caseOpt('att', T.att_case, () => { gardesCharge(); }));
+  const va = el('b'), ra = el('input', { type: 'range', min: 0, max: 100, step: 5, value: O.attN });
+  const ma = () => { va.textContent = O.attN + ' %'; }; ra.oninput = () => { O.attN = +ra.value; garde(); ma(); }; ma();
+  p.appendChild(el('label', { class: 's-curseur' }, [el('span', { text: T.att_niveau }), ra, va]));
+  p.appendChild(el('div', { class: 'aide', text: T.att_aide }));
+  p.appendChild(el('div', { class: 'aide', text: T.mf_aide }));
+  // The music: the user's own file, lowered under a voice.
+  p.appendChild(titreBloc(T.mus_titre));
+  p.appendChild(caseOpt('mus', T.mus_case, null));
+  const sel = el('input', { type: 'file', accept: 'audio/*', class: 'cache' }), msg = el('div', { class: 'aide', text: musNom !== null ? '♪ ' + musNom : T.mus_aucune });
+  sel.onchange = async () => {
+    const f = sel.files && sel.files[0]; if (!f) return;
+    msg.textContent = '…';
+    let j; try { j = await envoie('/musique/envoie', { nom: f.name }, f); } catch (x) { return; }
+    if (j.ok) { O.mus = true; garde(); await musCharge(); panneau(); } else msg.textContent = j.erreur || T.n_echec;
+  };
+  p.appendChild(el('div', { class: 'commandes' }, [el('button', { type: 'button', class: 'bouton', text: T.mus_choisir, onclick: () => sel.click() }), sel,
+    musNom !== null ? el('button', { type: 'button', class: 'bouton discret', text: T.mus_retirer, onclick: async () => { await envoie('/musique/efface', {}); O.mus = false; garde(); musNom = null; panneau(); } }) : el('span')]));
+  p.appendChild(msg);
+  const v = el('b'), r = el('input', { type: 'range', min: 5, max: 100, step: 1, value: O.musN });
+  const montre = () => { v.textContent = O.musN + ' %'; }; r.oninput = () => { O.musN = +r.value; garde(); montre(); }; montre();
+  p.appendChild(el('label', { class: 's-curseur' }, [el('span', { text: T.mus_niveau }), r, v]));
+  p.appendChild(caseOpt('musDuck', T.mus_duck, null));
+  p.appendChild(caseOpt('musParole', T.mus_parole, () => { paroleCharge(true); dessineFrise(); }));
+  p.appendChild(el('div', { class: 'aide', text: T.mus_aide }));
+  blocMusiqueIa(p);
+}
+// The music made here by the optional engine: styles, length, a library of pieces to hear, keep, delete and choose for this film.
+let musIa = null, musIaMinuteur = null;
+async function musIaCharge() { try { musIa = await lire('/musique/ia'); } catch (e) {} }
+function musFilmCle() { return S ? S.ids.join(',') : ''; }
+function musFilmId() {
+  if (!window.SATME_PC || !musIa) return '';
+  let id = ''; try { id = JSON.parse(localStorage.getItem('satme-journal-musfilm') || '{}')[musFilmCle()] || ''; } catch (e) {}
+  return musIa.bibliotheque.some(m => m.id === id) ? id : '';
+}
+function musFilmSet(id) { try { const m = JSON.parse(localStorage.getItem('satme-journal-musfilm') || '{}'); if (id) m[musFilmCle()] = id; else delete m[musFilmCle()]; localStorage.setItem('satme-journal-musfilm', JSON.stringify(m)); } catch (e) {} chronoAJour(); }
+function blocMusiqueIa(p) {
+  const d = musIa;
+  if (!d || !d.dispo) {
+    p.appendChild(el('div', { class: 'aide', text: T.musia_absent }));
+    // The engine installed from here in one click (SatMe-PC), its state found by itself.
+    if (d && window.SATME_PC) { const b = el('div'); p.appendChild(b); miaBloc(b, 'musique', base + '/', () => musIaCharge().then(() => { if (onglet === 'options' && S) panneau(); })); }
+    if (!d) musIaCharge().then(() => { if (onglet === 'options' && S) panneau(); });
+    return;
+  }
+  p.appendChild(titreBloc(T.musia_titre));
+  const st = el('select', { onchange: ev => { O.musStyle = ev.target.value; garde(); } }, d.styles.map(x => el('option', { value: x, text: T['musia_st_' + x] })));
+  st.value = d.styles.includes(O.musStyle) ? O.musStyle : d.styles[0];
+  const du = el('select', { onchange: ev => { O.musDuree = +ev.target.value; garde(); } }, d.durees.map(x => el('option', { value: x, text: x + ' s' })));
+  du.value = d.durees.includes(+O.musDuree) ? O.musDuree : d.durees[0];
+  const nom = el('input', { type: 'text', placeholder: T.musia_nom, maxlength: 40 });
+  p.appendChild(el('label', { class: 'rangee' }, [el('span', { text: T.musia_style }), st]));
+  p.appendChild(el('label', { class: 'rangee' }, [el('span', { text: T.musia_duree }), du]));
+  p.appendChild(el('label', { class: 'rangee' }, [nom]));
+  const etat = el('div', { class: 'aide' }), barre = el('progress', { max: 100, value: 0, class: 'cache' });
+  const gen = el('button', { type: 'button', class: 'bouton', text: T.musia_generer }), ann = el('button', { type: 'button', class: 'bouton discret cache', text: T.musia_annuler });
+  const suit = async () => {
+    await musIaCharge(); const w = musIa && musIa.travail;
+    if (w && w.etat === 'cours') { gen.disabled = true; ann.classList.remove('cache'); barre.classList.remove('cache'); barre.value = Math.round(w.progres * 100); etat.textContent = tf('musia_cours', Math.round(w.progres * 100)); musIaMinuteur = setTimeout(suit, 2000); return; }
+    gen.disabled = false; ann.classList.add('cache'); barre.classList.add('cache');
+    if (w && w.etat === 'fini') { etat.textContent = T.musia_fini; if (onglet === 'options' && S) panneau(); }
+    else if (w && w.etat === 'annule') etat.textContent = T.musia_annule;
+    else if (w && w.etat === 'echec') etat.textContent = T.musia_echec + ' : ' + (w.message || '');
+  };
+  gen.onclick = async () => {
+    const j = await lire('/musique/ia/genere', { style: st.value, duree: du.value, nom: nom.value });
+    if (!j.ok) { etat.textContent = j.raison === 'deja' ? T.musia_occupe : (T.musia_echec + ' : ' + (j.message || j.raison)); return; }
+    suit();
+  };
+  ann.onclick = async () => { await lire('/musique/ia/annule'); };
+  p.appendChild(el('div', { class: 'commandes' }, [gen, ann])); p.appendChild(barre); p.appendChild(etat);
+  if (d.travail && d.travail.etat === 'cours') suit();
+  // The library, and this film's choice.
+  p.appendChild(titreBloc(T.musia_biblio));
+  if (!d.bibliotheque.length) p.appendChild(el('div', { class: 'aide', text: T.musia_vide }));
+  const choisi = musFilmId();
+  const sel = el('select', { onchange: ev => { musFilmSet(ev.target.value); majSt(); } }, [el('option', { value: '', text: T.musia_film_main })].concat(d.bibliotheque.map(m => el('option', { value: m.id, text: m.nom + ' · ' + m.duree + ' s' }))));
+  sel.value = choisi;
+  p.appendChild(el('label', { class: 'rangee' }, [el('span', { text: T.musia_film }), sel]));
+  d.bibliotheque.forEach(m => {
+    const au = el('audio', { controls: '', preload: 'none', src: url('/musique/ia/morceau', { id: m.id }), style: 'width:100%' });
+    p.appendChild(el('div', { class: 'stz-zone' }, [el('div', { class: 'aide', text: m.nom + ' · ' + (T['musia_st_' + m.style] || m.style) + ' · ' + m.duree + ' s · ' + new Date(m.date).toLocaleDateString() }), au,
+      el('div', { class: 'commandes' }, [
+        el('button', { type: 'button', class: 'bouton', text: T.musia_utiliser, onclick: () => { O.mus = true; garde(); musFilmSet(m.id); panneau(); } }),
+        el('button', { type: 'button', class: 'bouton discret', text: T.musia_supprimer, onclick: async () => { if (!(await msgDemande(T.musia_supprimer_q))) return; await lire('/musique/ia/supprime', { id: m.id }); await musIaCharge(); panneau(); } })])]));
+  });
+  p.appendChild(caseOpt('musCredit', T.musia_credit_case, null));
+  p.appendChild(el('div', { class: 'aide', text: T.musia_aide }));
+}
+
+// ------------------------------------------------------------ the subtitles of the recordings (SatMe-PC)
+// Written down once by SatMe-PC's local engine (offline), kept per pass; here: read for the preview (the same rules as the film's), asked to be written.
+// Two zones (the words heard, their translation), each with its own place and look; a manual shift per film.
+const ST_DEF = { orig: { on: true, x: .5, y: .9, l: .86, police: '', taille: .04, gras: true, it: false, couleur: '#FFFFFF', contour: 1.5, ombre: true, fond: .45, align: 'center', fondu: true },
+  trad: { on: true, x: .5, y: .99, l: .86, police: '', taille: .036, gras: false, it: true, couleur: '#FFD166', contour: 1.5, ombre: true, fond: .45, align: 'center', fondu: true } };
+const ST_POLICES = [['', 'police_defaut'], ['serif', 'Serif'], ['mono', 'Mono'], ['orbitron', 'Orbitron'], ['audiowide', 'Audiowide'], ['exo2', 'Exo 2'], ['russo', 'Russo One'], ['michroma', 'Michroma'], ['bungee', 'Bungee'], ['monoton', 'Monoton']];
+let stListe = [], stCle = '', stEtat = null, stModeles = null, stPolicesCss = false;
+/** The zones' settings, copied from the defaults before the first change (so that what is kept is only what was changed). */
+function stz() { if (O.stz === OD.stz) O.stz = JSON.parse(JSON.stringify(OD.stz)); return O.stz; }
+function stDecCle() { return S ? S.ids.join(',') : ''; }
+function stDecGet() { try { return +(JSON.parse(localStorage.getItem('satme-journal-stdec') || '{}')[stDecCle()] || 0); } catch (e) { return 0; } }
+function stDecSet(v) { try { const m = JSON.parse(localStorage.getItem('satme-journal-stdec') || '{}'); if (v) m[stDecCle()] = v; else delete m[stDecCle()]; localStorage.setItem('satme-journal-stdec', JSON.stringify(m)); } catch (e) {} chronoAJour(); }
+function stCharge() {
+  if (!window.SATME_PC || !S) return;
+  const k = S.ids.join(','); stCle = k;
+  lire('/soustitres/liste', { ids: k, epel: O.stEpel ? '1' : '0' }).then(j => { if (stCle === k) { stListe = j.repliques || []; majSt(); dessineStLignes(); } }).catch(() => {});
+}
+function stPolices() {
+  if (stPolicesCss) return; stPolicesCss = true;
+  const e = document.createElement('style');
+  e.textContent = ST_POLICES.filter(x => x[0] && x[0] !== 'serif' && x[0] !== 'mono').map(x => "@font-face{font-family:'sp-" + x[0] + "';src:url('" + url('/police', { f: x[0] }) + "') format('truetype');font-display:swap}").join('\n');
+  document.head.appendChild(e);
+}
+function stFamille(id) { return id === 'serif' ? 'serif' : id === 'mono' ? 'monospace' : id ? "'sp-" + id + "',sans-serif" : 'inherit'; }
+/** The line at the preview's time (shifted by the film's setting): the same hold as the film's (300 ms after its end). */
+function stCue(tt) { const d = stDecGet(); let r = null; for (const c of stListe) { if (tt >= c.de + d && tt <= c.a + d + 300) r = c; } return r; }
+function stOpacite(z, tt, c) {
+  const dim = (c.c !== undefined && c.c < 0.5) ? 0.6 : 1;
+  if (!z.fondu) return dim; const d = stDecGet();
+  return dim * Math.max(.02, Math.min(Math.min(1, (tt - c.de - d) / 250), Math.min(1, (c.a + d + 300 - tt) / 300)));
+}
+/** The text in [e]; the callsigns and squares ([marques]: [start, end] pairs) in a warm colour. */
+function stTexte(e, texte, marques) {
+  if (!marques || !marques.length) { e.textContent = texte; return; }
+  e.textContent = ''; let pos = 0;
+  for (const m of marques) { if (m[0] < pos) continue; if (m[0] > pos) e.appendChild(document.createTextNode(texte.slice(pos, m[0]))); const sp = document.createElement('span'); sp.style.color = '#ffd740'; sp.textContent = texte.slice(m[0], m[1]); e.appendChild(sp); pos = m[1]; }
+  if (pos < texte.length) e.appendChild(document.createTextNode(texte.slice(pos)));
+}
+/** One zone's box on the preview: its text, its look, its place (shares of the free room). */
+function stBoite(e, z, texte, W, H, opa, marques) {
+  stTexte(e, texte, O.stEpel ? marques : null); const fs = Math.max(6, z.taille * H), k = H / 720, c = z.contour * k, st = e.style;
+  st.fontSize = fs + 'px'; st.fontFamily = stFamille(z.police); st.fontWeight = z.gras ? '700' : '400'; st.fontStyle = z.it ? 'italic' : 'normal';
+  st.color = z.couleur; st.textAlign = z.align; st.width = Math.round(z.l * W) + 'px'; st.padding = (fs * .35) + 'px'; st.borderRadius = (fs * .35) + 'px';
+  st.background = 'rgba(0,0,0,' + z.fond + ')'; st.opacity = opa;
+  const o = []; if (c > 0) for (let i = 0; i < 12; i++) { const a = 2 * Math.PI * i / 12; o.push((Math.cos(a) * c).toFixed(1) + 'px ' + (Math.sin(a) * c).toFixed(1) + 'px 0 #000'); }
+  if (z.ombre) o.push((2 * k + c / 2).toFixed(1) + 'px ' + (2 * k + c / 2).toFixed(1) + 'px 3px rgba(0,0,0,.6)');
+  st.textShadow = o.join(',');
+  e.classList.add('on');
+  st.left = Math.round(Math.max(0, Math.min(1, z.x)) * Math.max(0, W - e.offsetWidth)) + 'px';
+  st.top = Math.round(Math.max(0, Math.min(1, z.y)) * Math.max(0, H - e.offsetHeight)) + 'px';
+}
+/** How many lines already said show dimmed above the current one (0: none). */
+function stNbPasse() { return O.stPasseOn ? Math.max(0, Math.min(3, +O.stPasse || 0)) : 0; }
+/** The [n] lines said just before [c] (oldest first), those ended more than 15 s before it left out: as the film draws them. */
+function stPassees(c, n) {
+  if (!c || n <= 0) return [];
+  const i = stListe.indexOf(c), out = [];
+  for (let j = i - 1; j >= 0 && out.length < n; j--) { const p = stListe[j]; if (p.de >= c.de) continue; if (c.de - p.a > 15000) break; out.unshift(p); }
+  return out;
+}
+/** The lines already said in [e] above the box [m] (the same size and wrapping as the film's, dimmed); the oldest dropped when they would leave the preview or cover [autre]. */
+function stBoitePassee(e, z, textes, W, H, opa, m, autre) {
+  e.innerHTML = '';
+  textes = textes.map(x => (x || '').trim()).filter(x => x);
+  if (!textes.length || !m.classList.contains('on')) { e.classList.remove('on'); return; }
+  const fs = Math.max(6, z.taille * H), k = H / 720, c = z.contour * k, st = e.style;
+  const o = []; if (c > 0) for (let i = 0; i < 12; i++) { const an = 2 * Math.PI * i / 12; o.push((Math.cos(an) * c).toFixed(1) + 'px ' + (Math.sin(an) * c).toFixed(1) + 'px 0 #000'); }
+  if (z.ombre) o.push((2 * k + c / 2).toFixed(1) + 'px ' + (2 * k + c / 2).toFixed(1) + 'px 3px rgba(0,0,0,.6)');
+  for (const tx of textes) e.appendChild(el('div', { text: tx, style: 'padding:' + (fs * .35) + 'px;border-radius:' + (fs * .35) + 'px;margin-bottom:' + (2 * k) + 'px;background:rgba(0,0,0,' + z.fond + ')' }));
+  st.fontSize = fs + 'px'; st.fontFamily = stFamille(z.police); st.fontWeight = z.gras ? '700' : '400'; st.fontStyle = z.it ? 'italic' : 'normal';
+  st.color = z.couleur; st.textAlign = z.align; st.width = m.style.width; st.opacity = opa * 0.55; st.textShadow = o.join(',');
+  e.classList.add('on'); st.left = m.style.left;
+  const ao = autre && autre.classList.contains('on') ? { l: autre.offsetLeft, t: autre.offsetTop, r: autre.offsetLeft + autre.offsetWidth, b: autre.offsetTop + autre.offsetHeight } : null;
+  while (e.firstChild) {
+    const top = m.offsetTop - e.offsetHeight - 2, bas = m.offsetTop - 2, gx = m.offsetLeft, dx = gx + m.offsetWidth;
+    const couvre = ao && gx < ao.r && ao.l < dx && top < ao.b && ao.t < bas;
+    if (top >= 0 && !couvre) { st.top = top + 'px'; return; }
+    e.removeChild(e.firstChild);
+  }
+  e.classList.remove('on');
+}
+function majSt() {
+  const a = g('stOrig'), b = g('stTrad'), e = g('ecran'), ap = g('stOrigP'), bp = g('stTradP'); if (!a || !b || !e) return;
+  const off = () => { a.classList.remove('on'); b.classList.remove('on'); if (ap) ap.classList.remove('on'); if (bp) bp.classList.remove('on'); };
+  if (!(window.SATME_PC && O.st && S && !S.trans)) { off(); return; }
+  stPolices();
+  if (stCle !== S.ids.join(',')) stCharge();
+  const c = stCue(t), Z = O.stz, W = e.clientWidth, H = e.clientHeight, regle = onglet === 'options';
+  // Setting the look with the options open: an example shows where there is no line, to be moved and tried.
+  const ox = c ? (c.t || '').trim() : regle ? T.st_exemple_orig : '', tx = c ? (c.x || '').trim() : regle ? T.st_exemple_trad : '';
+  if (Z.orig.on && ox) stBoite(a, Z.orig, ox, W, H, c ? stOpacite(Z.orig, t, c) : 1, c && c.t.trim() === ox ? c.mt : null); else a.classList.remove('on');
+  if (Z.trad.on && tx) stBoite(b, Z.trad, tx, W, H, c ? stOpacite(Z.trad, t, c) : 1, c && c.x.trim() === tx ? c.mx : null); else b.classList.remove('on');
+  // The lines just said, dimmed above (the example shows one while the options are open).
+  const av = c ? stPassees(c, stNbPasse()) : [], sortie = c && Z.orig.fondu ? Math.max(.02, Math.min(1, (c.a + stDecGet() + 300 - t) / 300)) : 1;
+  const exP = !c && regle && stNbPasse() > 0;
+  if (ap) stBoitePassee(ap, Z.orig, exP ? [T.st_exemple_passe] : av.map(x => x.t), W, H, sortie, a, b);
+  if (bp) stBoitePassee(bp, Z.trad, exP ? [] : av.map(x => x.x), W, H, c && Z.trad.fondu ? sortie : 1, b, a);
+}
+(function () {
+  let prise = null;
+  document.addEventListener('pointerdown', ev => {
+    const b = ev.target.closest && ev.target.closest('.stz'); if (!b) return;
+    const r = b.getBoundingClientRect();
+    prise = { dx: ev.clientX - r.left, dy: ev.clientY - r.top, e: g('ecran').getBoundingClientRect(), b: b, cle: b.id === 'stOrig' ? 'orig' : 'trad' };
+    b.setPointerCapture(ev.pointerId); ev.preventDefault();
+  });
+  document.addEventListener('pointermove', ev => {
+    if (!prise) return;
+    const e = prise.e, b = prise.b, z = stz()[prise.cle], lx = Math.max(1, e.width - b.offsetWidth), ly = Math.max(1, e.height - b.offsetHeight);
+    z.x = Math.max(0, Math.min(1, (ev.clientX - e.left - prise.dx) / lx)); z.y = Math.max(0, Math.min(1, (ev.clientY - e.top - prise.dy) / ly));
+    majSt();
+  });
+  const fin = () => { if (prise) { prise = null; garde(); } };
+  document.addEventListener('pointerup', fin); document.addEventListener('pointercancel', fin);
+})();
+/** The settings of one zone: its case, its font, size, style, colour, outline, band, alignment, width, fade. */
+function stReglagesZone(cle, titre) {
+  const z = () => stz()[cle], ch = () => { garde(); majSt(); };
+  const d = el('details', { class: 'stz-zone' }, [el('summary', { text: titre })]);
+  const on = el('input', { type: 'checkbox' }); on.checked = O.stz[cle].on; on.onchange = () => { z().on = on.checked; ch(); };
+  d.appendChild(el('label', { class: 'rangee' }, [on, el('span', { text: T.st_afficher })]));
+  const pol = el('select', { onchange: ev => { z().police = ev.target.value; ch(); } }, ST_POLICES.map(x => el('option', { value: x[0], text: x[1] === 'police_defaut' ? T.st_police_defaut : x[1] })));
+  pol.value = O.stz[cle].police; d.appendChild(el('label', { class: 'rangee' }, [el('span', { text: T.st_police }), pol]));
+  const cur = (k, lib, min, max, pas, fmt) => { const v = el('b'), r = el('input', { type: 'range', min: min, max: max, step: pas, value: O.stz[cle][k] });
+    const m = () => { v.textContent = fmt(+O.stz[cle][k]); }; r.oninput = () => { z()[k] = +r.value; m(); ch(); }; m();
+    return el('label', { class: 's-curseur' }, [el('span', { text: lib }), r, v]); };
+  d.appendChild(cur('taille', T.st_taille, .015, .12, .001, x => (x * 100).toFixed(1) + ' %'));
+  d.appendChild(cur('l', T.st_largeur, .2, 1, .01, x => Math.round(x * 100) + ' %'));
+  const cb = (k, lib) => { const c = el('input', { type: 'checkbox' }); c.checked = !!O.stz[cle][k]; c.onchange = () => { z()[k] = c.checked; ch(); }; return el('label', { class: 'rangee' }, [c, el('span', { text: lib })]); };
+  d.appendChild(el('div', { class: 'colonnes' }, [cb('gras', T.st_gras), cb('it', T.st_italique), cb('ombre', T.st_ombre), cb('fondu', T.st_fondu)]));
+  const col = el('input', { type: 'color', value: O.stz[cle].couleur }); col.oninput = () => { z().couleur = col.value; ch(); };
+  d.appendChild(el('label', { class: 'rangee' }, [el('span', { text: T.st_couleur }), col]));
+  d.appendChild(cur('contour', T.st_contour, 0, 6, .5, x => x + ' px'));
+  d.appendChild(cur('fond', T.st_fond, 0, 1, .05, x => Math.round(x * 100) + ' %'));
+  const al = el('select', { onchange: ev => { z().align = ev.target.value; ch(); } }, [['left', T.st_gauche], ['center', T.st_centre], ['right', T.st_droite]].map(x => el('option', { value: x[0], text: x[1] })));
+  al.value = O.stz[cle].align; d.appendChild(el('label', { class: 'rangee' }, [el('span', { text: T.st_align }), al]));
+  return d;
+}
+/** The panel's block: the case, the two zones' looks, the presets, the shift, and « write them down » for the passes of the session. */
+function blocSt(p) {
+  p.appendChild(titreBloc(T.st_titre));
+  p.appendChild(caseOpt('st', T.st_case, () => { stCharge(); majSt(); }));
+  p.appendChild(caseOpt('stTrad', T.st_traduire, null));
+  // How much text: the engine's thresholds (voice detector, no-speech, confidence) from strict to « keep what is faint ».
+  const vs = el('b'), rs = el('input', { type: 'range', min: 0, max: 100, step: 5, value: O.stSens });
+  const ms = () => { vs.textContent = O.stSens + ' %'; }; rs.oninput = () => { O.stSens = +rs.value; garde(); ms(); }; ms();
+  p.appendChild(el('label', { class: 's-curseur' }, [el('span', { text: T.st_sens }), rs, vs]));
+  p.appendChild(el('div', { class: 'aide', text: T.st_sens_aide }));
+  // The lines already said, dimmed above the current one: to read them again (the film the same).
+  p.appendChild(caseOpt('stPasseOn', T.st_passe, () => majSt()));
+  const vp = el('b'), rp = el('input', { type: 'range', min: 1, max: 3, step: 1, value: O.stPasse });
+  const mp = () => { vp.textContent = tf('st_passe_n', O.stPasse); }; rp.oninput = () => { O.stPasse = +rp.value; garde(); mp(); majSt(); }; mp();
+  p.appendChild(el('label', { class: 's-curseur' }, [el('span', { text: T.st_passe_nb }), rp, vp]));
+  p.appendChild(caseOpt('stEpel', T.st_epel, () => { stCharge(); majSt(); }));
+  // The sound cleaned before it is written down, and the language of the pass (auto: French or English; « all »: QO-100's many languages).
+  p.appendChild(caseOpt('stNet', T.st_net, null));
+  p.appendChild(el('div', { class: 'aide', text: T.st_net_aide }));
+  const lg = el('select', { onchange: ev => { O.stLangue = ev.target.value; garde(); } }, [['auto', T.st_langue_auto], ['fr', 'Français'], ['en', 'English'], ['de', 'Deutsch'], ['it', 'Italiano'], ['es', 'Español'], ['nl', 'Nederlands'], ['tout', T.st_langue_tout]].map(x => el('option', { value: x[0], text: x[1] })));
+  lg.value = O.stLangue; p.appendChild(el('label', { class: 'rangee' }, [el('span', { text: T.st_langue }), lg]));
+  const zones = el('div'), refait = () => { zones.innerHTML = ''; zones.appendChild(stReglagesZone('orig', T.st_orig)); zones.appendChild(stReglagesZone('trad', T.st_trad)); garde(); majSt(); };
+  // The looks kept: the three of SatMe-PC, and the ones saved here.
+  const lu = () => { try { return JSON.parse(localStorage.getItem('satme-journal-st-modeles') || '{}'); } catch (e) { return {}; } };
+  const sel = el('select'), remplit = () => {
+    sel.innerHTML = ''; sel.appendChild(el('option', { value: '', text: T.st_modeles }));
+    [['classique', T.st_classique], ['discret', T.st_discret], ['promo', T.st_promo]].forEach(x => sel.appendChild(el('option', { value: 'p:' + x[0], text: x[1] })));
+    Object.keys(lu()).forEach(n => sel.appendChild(el('option', { value: 'u:' + n, text: '★ ' + n })));
+  };
+  remplit();
+  sel.onchange = async () => {
+    const v = sel.value; if (!v) return;
+    let m = null;
+    if (v.startsWith('p:')) { if (!stModeles) stModeles = await lire('/soustitres/modeles'); m = stModeles[v.slice(2)]; } else m = lu()[v.slice(2)];
+    if (m) { O.stz = JSON.parse(JSON.stringify(m)); refait(); }
+    sel.value = '';
+  };
+  const gardeModele = el('button', { type: 'button', class: 'bouton', text: T.st_enregistrer, onclick: async () => {
+    const n = ((await msgSaisie(T.st_nom, '')) || '').trim().slice(0, 30); if (!n) return;
+    const m = lu(); m[n] = JSON.parse(JSON.stringify(O.stz)); try { localStorage.setItem('satme-journal-st-modeles', JSON.stringify(m)); } catch (e) {} remplit(); } });
+  const sup = el('button', { type: 'button', class: 'bouton discret', text: T.st_supprimer, onclick: () => {
+    const v = sel.value; if (!v.startsWith('u:')) return; const m = lu(); delete m[v.slice(2)]; try { localStorage.setItem('satme-journal-st-modeles', JSON.stringify(m)); } catch (e) {} remplit(); } });
+  p.appendChild(el('div', { class: 'commandes' }, [sel, gardeModele, sup]));
+  p.appendChild(zones); zones.appendChild(stReglagesZone('orig', T.st_orig)); zones.appendChild(stReglagesZone('trad', T.st_trad));
+  p.appendChild(el('div', { class: 'aide', text: T.st_deplace }));
+  // The film's shift: seconds, kept for this film; « align on this phrase »: the replay paused where a phrase begins, the nearest line is brought to it.
+  const v = el('b'), r = el('input', { type: 'range', min: -5, max: 5, step: .05, value: stDecGet() / 1000 });
+  const montre = () => { v.textContent = (stDecGet() / 1000 >= 0 ? '+' : '') + (stDecGet() / 1000).toFixed(2) + ' s'; };
+  r.oninput = () => { stDecSet(Math.round(+r.value * 1000)); montre(); majSt(); }; montre();
+  p.appendChild(el('label', { class: 's-curseur' }, [el('span', { text: T.st_decalage }), r, v]));
+  p.appendChild(el('div', { class: 'commandes' }, [
+    el('button', { type: 'button', class: 'bouton', text: T.st_caler, title: T.st_caler_aide, onclick: () => {
+      if (!stListe.length) return;
+      let c = stListe[0]; for (const x of stListe) if (Math.abs(t - x.de) < Math.abs(t - c.de)) c = x;
+      stDecSet(Math.max(-10000, Math.min(10000, Math.round(t - c.de)))); r.value = stDecGet() / 1000; montre(); majSt(); } }),
+    el('button', { type: 'button', class: 'bouton discret', text: '↺', onclick: () => { stDecSet(0); r.value = 0; montre(); majSt(); } })]));
+  p.appendChild(el('div', { class: 'aide', text: T.st_caler_aide }));
+  const etat = el('div', { class: 'aide' }), barre = el('progress', { max: 100, value: 0, class: 'cache' });
+  const bouton = el('button', { type: 'button', class: 'bouton', text: T.st_ecrire });
+  const lit = async () => {
+    let j; try { j = await lire('/soustitres/etat', { ids: S.ids.join(',') }); } catch (x) { return; }
+    stEtat = j;
+    const prets = j.passages.filter(q => q.pret), nb = prets.reduce((a, q) => a + q.nb, 0), sans = j.passages.filter(q => !q.enregistre).length;
+    etat.textContent = (!j.moteur ? T.st_pas_moteur + ' ' : '') + (prets.length ? tf('st_prets', nb, prets.length, j.passages.length) : T.st_rien) + (sans ? ' · ' + T.st_pas_son + ' ×' + sans : '');
+    dessineStLignes();
+  };
+  bouton.onclick = async () => {
+    bouton.disabled = true; barre.classList.remove('cache');
+    try {
+      const j = await lire('/soustitres/prepare', { ids: S.ids.join(','), trad: O.stTrad ? '1' : '0', epel: O.stEpel ? '1' : '0', sens: O.stSens, net: O.stNet ? '1' : '0', langue: O.stLangue });
+      if (!j.ok) { etat.textContent = j.raison === 'moteur' ? T.st_pas_moteur : j.raison === 'occupe' ? T.st_occupe : T.st_echec; return; }
+      while (true) {
+        await new Promise(r => setTimeout(r, 1000));
+        const e = await lire('/travail', { n: j.travail });
+        barre.value = Math.round(e.progres * 100); etat.textContent = tf('st_cours', Math.round(e.progres * 100));
+        if (e.fini) { if (!e.ok) etat.textContent = T.st_echec + (e.resultat && e.resultat.erreur ? ' : ' + e.resultat.erreur : ''); break; }
+      }
+    } catch (x) {} finally { bouton.disabled = false; barre.classList.add('cache'); await lit(); stCharge(); }
+  };
+  p.appendChild(el('div', { class: 'commandes' }, [bouton])); p.appendChild(barre); p.appendChild(etat);
+  p.appendChild(el('div', { class: 'aide', text: T.st_aide }));
+  p.appendChild(el('div', { id: 'stLignes' }));
+  lit(); majSt(); dessineStLignes(); stCharge();
+}
+// The written lines of the pass (what was heard, in its language), each with its English translation under it, or the button to make it.
+let stTradAttente = 0, stTradErr = '';
+function dessineStLignes() {
+  const b = g('stLignes'); if (!b) return;
+  b.innerHTML = '';
+  if (!stListe.length) return;
+  b.appendChild(el('div', { class: 'aide', style: 'margin-top:8px', text: T.st_lignes + ' (' + stListe.length + ')' }));
+  const cadre = el('div', { style: 'max-height:220px;overflow:auto;border:1px solid rgba(255,255,255,.15);border-radius:8px;padding:4px 8px' });
+  stListe.forEach(c => {
+    const k = [el('div', { class: 'rangee' }, [el('span', { class: 'h', text: hms(c.de) }), el('span', { style: 'font-style:italic', text: c.t })])];
+    if (c.x) k.push(el('div', { class: 'aide', style: 'margin-left:4px', text: c.x }));
+    else if (stEtat && stEtat.moteur !== false) k.push(stTradAttente ? el('span', { class: 'aide', text: T.voix_trad_en_cours })
+      : el('button', { class: 'discret', text: T.voix_trad, title: T.voix_trad_aide, onclick: () => traduisSt(c.de) }));
+    cadre.appendChild(el('div', { style: 'margin:3px 0' }, k));
+  });
+  b.appendChild(cadre);
+  if (stListe.some(c => !c.x) && stEtat && stEtat.moteur !== false && !stTradAttente)
+    b.appendChild(el('button', { class: 'discret', style: 'margin-top:4px', text: T.voix_trad_tout, title: T.voix_trad_aide, onclick: () => traduisSt('') }));
+  if (stEtat && stEtat.moteur === false) b.appendChild(el('div', { class: 'aide', style: 'color:var(--rose)', text: T.voix_trad_moteur }));
+  if (stTradErr) b.appendChild(el('div', { class: 'aide', style: 'color:var(--rose)', text: T['voix_trad_' + stTradErr] || stTradErr }));
+}
+async function traduisSt(de) {
+  stTradErr = '';
+  let j; try { j = await envoie('/soustitres/traduis', { ids: S.ids.join(','), de: de === '' ? '' : String(de) }); } catch (x) { return; }
+  if (!j.ok) { stTradErr = j.raison === 'vide' ? 'echec' : (j.raison || 'echec'); dessineStLignes(); return; }
+  stTradAttente = Date.now(); dessineStLignes();
+  while (stTradAttente && Date.now() - stTradAttente < 600000) {
+    await new Promise(r => setTimeout(r, 2500));
+    let e; try { e = await lire('/soustitres/etat', { ids: S.ids.join(',') }); } catch (x) { continue; }
+    if (!e.trad) { stTradErr = e.tradErr || ''; break; }
+  }
+  stTradAttente = 0;
+  try { stEtat = await lire('/soustitres/etat', { ids: S.ids.join(',') }); } catch (x) {}
+  stCharge(); dessineStLignes();
+}
+
+// ------------------------------------------------------------ the picture or logo laid over the films (SatMe-PC)
+// Kept by SatMe-PC (« /logo »); here: shown where the films will have it, moved with the mouse, its width and opacity from the options.
+let logoPret = false, logoV = 0;
+let logoUrl = '';
+function logoRecharge() {
+  const u = url('/logo', { v: ++logoV }), pr = new Image();
+  pr.onload = () => { logoUrl = u; logoPret = true; const im = g('logoApercu'); if (im) im.src = u; majLogo(); if (onglet === 'options' && S) panneau(); };
+  pr.onerror = () => { logoPret = false; majLogo(); if (onglet === 'options' && S) panneau(); };
+  pr.src = u;
+}
+function majLogo() {
+  const im = g('logoApercu'), e = g('ecran'); if (!im || !e) return;
+  if (logoPret && im.getAttribute('src') !== logoUrl) im.src = logoUrl;
+  const on = !!(window.SATME_PC && O.logo && logoPret && P && im.naturalWidth > 0);
+  im.classList.toggle('on', on); if (!on) return;
+  const W = e.clientWidth, H = e.clientHeight;
+  let l = Math.max(.03, Math.min(.6, O.logoL)) * W, h = l * im.naturalHeight / im.naturalWidth;
+  if (h > H) { h = H; l = h * im.naturalWidth / im.naturalHeight; }
+  im.classList.toggle('sc', !!O.logoSC);
+  im.style.width = Math.round(l) + 'px'; im.style.height = Math.round(h) + 'px'; im.style.opacity = Math.max(0, Math.min(1, O.logoO));
+  im.style.left = Math.round(Math.max(0, Math.min(1, O.logoX)) * Math.max(0, W - l)) + 'px'; im.style.top = Math.round(Math.max(0, Math.min(1, O.logoY)) * Math.max(0, H - h)) + 'px';
+}
+(function () {
+  let prise = null;
+  document.addEventListener('pointerdown', ev => {
+    const b = ev.target.closest && ev.target.closest('#logoApercu'); if (!b) return;
+    const e = g('ecran').getBoundingClientRect(), r = b.getBoundingClientRect();
+    prise = { dx: ev.clientX - r.left, dy: ev.clientY - r.top, e: e, b: b };
+    b.setPointerCapture(ev.pointerId); ev.preventDefault();
+  });
+  document.addEventListener('pointermove', ev => {
+    if (!prise) return;
+    const e = prise.e, b = prise.b, lx = Math.max(1, e.width - b.offsetWidth), ly = Math.max(1, e.height - b.offsetHeight);
+    O.logoX = Math.max(0, Math.min(1, (ev.clientX - e.left - prise.dx) / lx)); O.logoY = Math.max(0, Math.min(1, (ev.clientY - e.top - prise.dy) / ly));
+    majLogo();
+  });
+  const fin = () => { if (prise) { prise = null; garde(); } };
+  document.addEventListener('pointerup', fin); document.addEventListener('pointercancel', fin);
+})();
+// ------------------------------------------------------------ free texts over the film (SatMe-PC): placed by dragging, kept with the options
+const TXT_COULEURS = { 'FFFFFF': 'txt_blanc', 'FFD166': 'txt_jaune', '3FE0C8': 'txt_cyan' };
+let txtSel = -1;
+function textesUtiles() { return (O.textes || []).filter(t => t && String(t.t || '').trim() !== ''); }
+function txtMaj(i, ch) { O.textes = O.textes.map((t, k) => k === i ? Object.assign({}, t, ch) : t); garde(); majTextes(); }
+function majTextes() {
+  const c = g('txtCouche'), e = g('ecran'); if (!c || !e) return;
+  const l = window.SATME_PC && P ? (O.textes || []) : [], W = e.clientWidth, H = e.clientHeight;
+  while (c.children.length > l.length) c.removeChild(c.lastChild);
+  while (c.children.length < l.length) c.appendChild(el('div', { class: 'txtFilm' }));
+  l.forEach((t, i) => {
+    const d = c.children[i], vide = String(t.t || '').trim() === '';
+    d.dataset.i = i; d.textContent = vide ? '…' : t.t;
+    d.className = 'txtFilm on' + (t.f ? ' band' : '') + (i === txtSel ? ' sel' : '');
+    d.style.fontSize = Math.max(6, t.s * H) + 'px'; d.style.color = '#' + t.c;
+    const bw = d.offsetWidth, bh = d.offsetHeight;
+    d.style.left = Math.round(Math.max(0, Math.min(W - bw, t.x * W - bw / 2))) + 'px';
+    d.style.top = Math.round(Math.max(0, Math.min(H - bh, t.y * H - bh / 2))) + 'px';
+  });
+}
+(function () {
+  let prise = null;
+  document.addEventListener('pointerdown', ev => {
+    const b = ev.target.closest && ev.target.closest('.txtFilm'); if (!b) return;
+    const e = g('ecran').getBoundingClientRect(), r = b.getBoundingClientRect();
+    prise = { dx: ev.clientX - (r.left + r.width / 2), dy: ev.clientY - (r.top + r.height / 2), e: e, i: +b.dataset.i };
+    b.setPointerCapture(ev.pointerId); ev.preventDefault();
+  });
+  document.addEventListener('pointermove', ev => {
+    if (!prise) return;
+    const e = prise.e, k = (v, a) => Math.max(0, Math.min(1, v / Math.max(1, a)));
+    O.textes = O.textes.map((t, j) => j === prise.i ? Object.assign({}, t, { x: k(ev.clientX - e.left - prise.dx, e.width), y: k(ev.clientY - e.top - prise.dy, e.height) }) : t);
+    majTextes();
+  });
+  const fin = () => { if (prise) { prise = null; garde(); } };
+  document.addEventListener('pointerup', fin); document.addEventListener('pointercancel', fin);
+})();
+function blocTextes(p) {
+  p.appendChild(titreBloc(T.txt_titre));
+  p.appendChild(el('div', { class: 'commandes' }, [el('button', { type: 'button', class: 'bouton', text: T.txt_ajouter, onclick: () => {
+    O.textes = (O.textes || []).concat([{ t: T.txt_defaut, x: .5, y: .85, s: .05, c: 'FFFFFF', f: true }]); txtSel = O.textes.length - 1; garde(); majTextes(); panneau();
+  } })]));
+  (O.textes || []).forEach((t, i) => {
+    const ta = el('textarea', { rows: '2', maxlength: '300', placeholder: T.txt_champ }); ta.value = t.t;
+    ta.addEventListener('input', () => txtMaj(i, { t: ta.value }));
+    const co = el('select', {}, Object.keys(TXT_COULEURS).map(k => el('option', { value: k, text: T[TXT_COULEURS[k]] }))); co.value = TXT_COULEURS[t.c] ? t.c : 'FFFFFF';
+    co.addEventListener('change', () => txtMaj(i, { c: co.value }));
+    const bd = el('input', { type: 'checkbox' }); bd.checked = !!t.f; bd.addEventListener('change', () => txtMaj(i, { f: bd.checked }));
+    const r = el('input', { type: 'range', min: '.02', max: '.2', step: '.005', value: t.s }), v = el('b');
+    const montre = () => { v.textContent = Math.round(t.s * 1000) / 10 + ' %'; };
+    r.addEventListener('input', () => { t.s = +r.value; montre(); txtMaj(i, { s: +r.value }); }); montre();
+    p.appendChild(el('div', { class: 'txt-ligne' }, [ta,
+      el('div', { class: 'commandes' }, [el('span', { text: T.txt_couleur }), co, el('label', { class: 'rangee' }, [bd, el('span', { text: T.txt_bande })]),
+        el('button', { type: 'button', class: 'bouton discret', text: T.txt_retirer, onclick: () => { O.textes = O.textes.filter((_, k) => k !== i); garde(); majTextes(); panneau(); } })]),
+      el('label', { class: 's-curseur' }, [el('span', { text: T.txt_taille }), r, v])]));
+  });
+  p.appendChild(el('div', { class: 'aide', text: T.txt_aide }));
+}
+/** The panel's block: the case, the file chosen (sent to SatMe-PC), its width and opacity. */
+function blocLogo(p) {
+  p.appendChild(titreBloc(T.logo_titre));
+  const sel = el('input', { type: 'file', accept: 'image/*', class: 'cache' }), msg = el('div', { class: 'aide' });
+  sel.onchange = async () => {
+    const f = sel.files && sel.files[0]; if (!f) return;
+    msg.textContent = '…';
+    let j; try { j = await envoie('/logo/envoie', {}, f); } catch (x) { return; }
+    if (j.ok) { O.logo = true; O.logoRogner = false; O.logoFond = false; O.logoPip = ''; garde(); logoRecharge(); } else msg.textContent = j.erreur || T.n_echec;
+  };
+  p.appendChild(caseOpt('logo', T.logo_case, () => { majLogo(); }));
+  p.appendChild(el('div', { class: 'commandes' }, [
+    el('button', { type: 'button', class: 'bouton', text: T.logo_choisir, onclick: () => sel.click() }), sel,
+    logoPret ? el('button', { type: 'button', class: 'bouton discret', text: T.logo_retirer, onclick: async () => { await envoie('/logo/efface', {}); O.logo = false; garde(); logoPret = false; majLogo(); panneau(); } }) : el('span', { class: 'aide', text: T.logo_aucun })]));
+  const curs = (cle, lib, min, max, pas, fmt) => {
+    const v = el('b'), r = el('input', { type: 'range', min: min, max: max, step: pas, value: O[cle] });
+    const montre = () => { v.textContent = fmt(+O[cle]); };
+    r.oninput = () => { O[cle] = +r.value; garde(); montre(); majLogo(); }; montre();
+    return el('label', { class: 's-curseur' }, [el('span', { text: lib }), r, v]);
+  };
+  const traite = async () => {
+    msg.textContent = '…';
+    let j; try { j = await envoie('/logo/traite', { rogner: O.logoRogner ? 1 : 0, fond: O.logoFond ? 1 : 0, tol: O.logoTol, pip: O.logoPip || '' }); } catch (x) { return; }
+    if (j.ok) { msg.textContent = ''; logoRecharge(); } else msg.textContent = j.erreur || T.n_echec;
+  };
+  if (logoPret) {
+    p.appendChild(caseOpt('logoSC', T.logo_sans_contour, () => { majLogo(); }));
+    p.appendChild(caseOpt('logoRogner', T.logo_rogner, traite));
+    p.appendChild(caseOpt('logoFond', T.logo_fond, traite));
+    const vt = el('b'), rt = el('input', { type: 'range', min: 0, max: 100, step: 1, value: O.logoTol });
+    const mt = () => { vt.textContent = O.logoTol + ' %'; }; mt();
+    rt.oninput = () => { O.logoTol = +rt.value; mt(); }; rt.onchange = () => { garde(); if (O.logoFond) traite(); };
+    p.appendChild(el('label', { class: 's-curseur' }, [el('span', { text: T.logo_tol }), rt, vt]));
+    // Preview on a transparency chequerboard; the eyedropper picks the colour to make transparent from the original.
+    const ap = el('img', { id: 'logoDamier', alt: '', src: url('/logo', { v: logoV }), draggable: false, title: T.logo_pipette_aide });
+    const pip = el('button', { type: 'button', class: 'bouton discret', text: T.logo_pipette, title: T.logo_pipette_aide });
+    let enPipette = false;
+    pip.onclick = () => { enPipette = !enPipette; pip.classList.toggle('actif', enPipette); ap.style.cursor = enPipette ? 'crosshair' : ''; };
+    ap.onclick = (ev) => {
+      if (!enPipette) return;
+      const orig = new Image(); orig.crossOrigin = 'anonymous';
+      orig.onload = () => {
+        const c = document.createElement('canvas'); c.width = orig.naturalWidth; c.height = orig.naturalHeight;
+        const x = c.getContext('2d'); x.drawImage(orig, 0, 0);
+        const r = ap.getBoundingClientRect();
+        const px = Math.max(0, Math.min(c.width - 1, Math.floor((ev.clientX - r.left) / r.width * c.width)));
+        const py = Math.max(0, Math.min(c.height - 1, Math.floor((ev.clientY - r.top) / r.height * c.height)));
+        const d = x.getImageData(px, py, 1, 1).data;
+        O.logoPip = [d[0], d[1], d[2]].map(v => (v < 16 ? '0' : '') + v.toString(16)).join(''); O.logoFond = true; garde(); enPipette = false; traite(); panneau();
+      };
+      orig.src = url('/logo/orig', { v: ++logoV });
+    };
+    const rangee = [pip];
+    if (O.logoPip) rangee.push(el('span', { class: 'aide', text: '#' + O.logoPip }));
+    rangee.push(el('button', { type: 'button', class: 'bouton discret', text: T.logo_original, onclick: () => { O.logoRogner = false; O.logoFond = false; O.logoPip = ''; garde(); traite(); panneau(); } }));
+    p.appendChild(el('div', { class: 'logo-damier' }, [ap]));
+    p.appendChild(el('div', { class: 'commandes' }, rangee));
+  }
+  p.appendChild(curs('logoL', T.logo_taille, .03, .6, .01, x => Math.round(x * 100) + ' %'));
+  p.appendChild(curs('logoO', T.logo_opacite, .05, 1, .05, x => Math.round(x * 100) + ' %'));
+  p.appendChild(msg);
+  p.appendChild(el('div', { class: 'aide', text: T.logo_aide }));
 }
 
 // ------------------------------------------------------------ the timeline
@@ -1756,7 +2627,7 @@ function dessineFrise() {
   x.fillStyle = '#18232D'; x.fillRect(tx(P.de, w), 4, tx(P.a, w) - tx(P.de, w), h - 20);
   P.sons.forEach(s => { x.fillStyle = 'rgba(63,224,200,.12)'; x.fillRect(tx(s.o + s.an, w), 4, tx(s.o + s.du, w) - tx(s.o + s.an, w), h - 20); });
   // The silences skipped: hatched (fast, silent); where the video runs in real time with the sound: a green line under it.
-  if (O.accelere) segments.forEach(s => { if (s[2] > 1) hachure(x, tx(s[0], w), 4, tx(s[1], w) - tx(s[0], w), h - 20); });
+  if (O.accelere) segCorriges().forEach(s => { if (s[2] > 1) hachure(x, tx(s[0], w), 4, tx(s[1], w) - tx(s[0], w), h - 20); });
   if (C && O.avecSon) (C.pieces || []).forEach(q => {
     if (chReel(q[2])) { x.fillStyle = '#5BD68A'; x.fillRect(tx(q[0], w), h - 17, Math.max(2, tx(q[1], w) - tx(q[0], w)), 3); }
     // Sped-up sound (« Son accéléré »): lighter, where a recording is.
@@ -1773,6 +2644,9 @@ function dessineFrise() {
   P.marques.forEach(m => { x.fillStyle = COULHEX[couleur(m)]; const a = tx(m.de, w), b = tx(m.a, w); x.fillRect(a, 8, Math.max(4, b - a), 24); });
   if (sel) { x.fillStyle = 'rgba(63,224,200,.18)'; x.fillRect(tx(sel[0], w), 0, tx(sel[1], w) - tx(sel[0], w), h - 16);
     x.fillStyle = '#3FE0C8'; x.fillRect(tx(sel[0], w), 0, 2, h - 16); x.fillRect(tx(sel[1], w) - 2, 0, 2, h - 16); }
+  marqDessine(x, w, h);
+  paroleDessine(x, w, h);
+  silDessine(x, w, h);
   x.fillStyle = '#FFC21A'; x.fillRect(tx(t, w) - 1, 0, 3, h - 14);
 }
 /** A stretch hatched (the silences skipped): amber stripes over a dark veil, seen on the pass and in its margins. */
@@ -1786,19 +2660,218 @@ function hachure(x, x0, y0, l, h) {
 }
 function installeFrise() {
   const c = g('frise'); let pres = null;
-  c.addEventListener('pointerdown', ev => { c.setPointerCapture(ev.pointerId); pres = { x: ev.offsetX, y: ev.offsetY, t: tDeX(ev.offsetX, c.clientWidth), bouge: false, avant: sel }; });
+  // What the mouse takes on the timeline, in this order: a marker (start / end of the pass), a zone drawn by hand (the zones mode on), else the stretch.
+  c.addEventListener('pointerdown', ev => {
+    if (ev.button !== 0) return;
+    frMenuFerme();
+    const w = c.clientWidth, mk = marqPris(ev.offsetX, w);
+    if (mk) { c.setPointerCapture(ev.pointerId); marqPrise = mk; ev.preventDefault(); return; }
+    if (silMode) { const zk = silPris(ev.offsetX, w); c.setPointerCapture(ev.pointerId); silPrise = zk; ev.preventDefault(); return; }
+    c.setPointerCapture(ev.pointerId); pres = { x: ev.offsetX, y: ev.offsetY, t: tDeX(ev.offsetX, c.clientWidth), bouge: false, avant: sel }; });
   // A stretch only from a real drag (12 px); one under 10 s is dropped (the stretch before it kept), the press read as a click.
-  c.addEventListener('pointermove', ev => { if (!pres) return; if (Math.abs(ev.offsetX - pres.x) > 12) pres.bouge = true;
+  c.addEventListener('pointermove', ev => {
+    const w = c.clientWidth;
+    if (silPrise) { silBouge(silPrise, Math.round(tDeX(ev.offsetX, w))); return; }
+    if (marqPrise) { marqBouge(marqPrise, Math.round(tDeX(ev.offsetX, w))); return; }
+    if (!pres) { c.style.cursor = marqPris(ev.offsetX, w) ? 'ew-resize' : silMode ? 'crosshair' : ''; return; }
+    if (Math.abs(ev.offsetX - pres.x) > 12) pres.bouge = true;
     if (pres.bouge) { const b = tDeX(ev.offsetX, c.clientWidth); sel = [Math.min(pres.t, b), Math.max(pres.t, b)]; maj(); } });
   c.addEventListener('pointerup', () => {
+    if (silPrise) { silPrise = null; silFin(); return; }
+    if (marqPrise) { marqPrise = null; marqFin(); return; }
     if (pres && pres.bouge && sel && sel[1] - sel[0] < 10000) { sel = pres.avant; pres.bouge = false; }
     // In a digital zone: chosen (its violet strip opens it in Options instead of going there).
     if (pres && !pres.bouge) { if (!numClic(pres.t, pres.y)) cherche(pres.t); } else if (sel) deQuoi = 'sel';
     pres = null; maj(); if (onglet === 'fabriquer') panneau(); });
+  c.addEventListener('pointercancel', () => { if (silPrise) { silPrise = null; silFin(); } if (marqPrise) { marqPrise = null; marqFin(); } pres = null; });
+  // Right click: a little menu where the mouse is (a zone here, the zone under the mouse taken off, the start / end marker here).
+  c.addEventListener('contextmenu', ev => { ev.preventDefault(); frMenuOuvre(ev, c); });
   c.addEventListener('wheel', ev => { ev.preventDefault(); const w = c.clientWidth, m = tDeX(ev.offsetX, w), k = ev.deltaY > 0 ? 1.25 : 0.8;
     const l = Math.max(20000, Math.min((P.t1 - P.t0) + 1200000, (vue1 - vue0) * k));
     vue0 = m - (m - vue0) / (vue1 - vue0) * l; vue1 = vue0 + l; dessineFrise(); }, { passive: false });
-  c.addEventListener('dblclick', () => { vue0 = P.t0; vue1 = P.t1; dessineFrise(); });
+  c.addEventListener('dblclick', ev => {
+    if (silMode) { const l = silLit(), tt0 = tDeX(ev.offsetX, c.clientWidth), z = l.find(q => tt0 >= q[0] && tt0 <= q[1]); if (z) { z[2] = SIL_SUITE[z[2]] || 's'; silEcrit(l); silFin(); return; } }
+    vue0 = P.t0; vue1 = P.t1; dessineFrise(); });
+}
+// ------------------------------------------------------------ the zones drawn by hand, and the automatic ones made editable
+// Four kinds: cut the sound (whatever the squelch says), keep the sound whole, force normal speed (×1) and force the fast replay — the last two correct the
+// automatic zones (those kept at ×1 around what was heard, the rest sped up), which can also be taken over entirely to be stretched, moved or deleted by hand.
+// Drawn on the timeline (the zones mode on: drag to make one; its edges or its body to change it), by a right click menu, or by seconds in the list; kept
+// for this film, sent with the files (« sil », « act », « sup », « autoOff »), the preview follows.
+let silMode = false, silPrise = null, silType = 's';
+const SIL_TYPES = { s: ['✂', 'sil_coupe', 'rgba(255,90,90,.30)', '#FF5A5A'], g: ['✓', 'sil_garde', 'rgba(91,214,138,.28)', '#5BD68A'], n: ['▶', 'sil_n', 'rgba(79,139,255,.30)', '#4F8BFF'], v: ['⏩', 'sil_v', 'rgba(255,194,26,.30)', '#FFC21A'] };
+const SIL_SUITE = { s: 'g', g: 'n', n: 'v', v: 's' };
+function silCle() { return S ? S.ids.join(',') : ''; }
+function silLit() { try { return (JSON.parse(localStorage.getItem('satme-journal-sil') || '{}')[silCle()]) || []; } catch (e) { return []; } }
+function silEcrit(l) { try { const a = JSON.parse(localStorage.getItem('satme-journal-sil') || '{}'); if (l.length) a[silCle()] = l; else delete a[silCle()]; localStorage.setItem('satme-journal-sil', JSON.stringify(a)); } catch (e) {} }
+function autoOff() { try { return !!(JSON.parse(localStorage.getItem('satme-journal-autooff') || '{}')[silCle()]); } catch (e) { return false; } }
+function autoOffEcrit(v) { try { const a = JSON.parse(localStorage.getItem('satme-journal-autooff') || '{}'); if (v) a[silCle()] = 1; else delete a[silCle()]; localStorage.setItem('satme-journal-autooff', JSON.stringify(a)); } catch (e) {} }
+function silRequete() { return silLit().filter(z => z[2] === 's' || z[2] === 'g').map(z => (z[2] === 'g' ? 'g:' : '') + Math.round(z[0]) + '-' + Math.round(z[1])).join(','); }
+function zonesRequete(t) { return silLit().filter(z => z[2] === t).map(z => Math.round(z[0]) + '-' + Math.round(z[1])).join(','); }
+/** The automatic zones (kept at normal speed around what was heard, the rest fast) as the replay has them: corrected by the zones forced by hand. */
+function segCorriges() {
+  let base = autoOff() ? [] : (S ? S.ps : []).flatMap(q => (q.segments || []).map(x => x.slice()));
+  const l = silLit(), retire = (liste, d, f) => liste.flatMap(x => x[1] <= d || x[0] >= f ? [x] : [x[0] < d ? [x[0], d, x[2]] : null, x[1] > f ? [f, x[1], x[2]] : null].filter(Boolean));
+  l.filter(z => z[2] === 'v' || z[2] === 'n').forEach(z => { base = retire(base, z[0], z[1]); base.push([z[0], z[1], z[2] === 'n' ? 1 : Math.max(2, +O.rapide || 10)]); });
+  return base.sort((a, b) => a[0] - b[0]);
+}
+function silDessine(x, w, h) {
+  // The automatic zones kept at ×1 (shown while the zones mode is on): a green outline, to be taken over and changed.
+  if (silMode && !autoOff()) (S ? S.ps : []).forEach(q => (q.segments || []).forEach(sg => { if (sg[2] <= 1) { const a = tx(sg[0], w), b = tx(sg[1], w); x.strokeStyle = 'rgba(91,214,138,.95)'; x.setLineDash([4, 3]); x.lineWidth = 1.5; x.strokeRect(a, 3, Math.max(2, b - a), h - 20); x.setLineDash([]); } }));
+  silLit().forEach(z => { const a = tx(z[0], w), b = tx(z[1], w), t = SIL_TYPES[z[2]] || SIL_TYPES.s;
+    x.fillStyle = t[2]; x.fillRect(a, 2, Math.max(2, b - a), h - 18);
+    x.fillStyle = t[3]; x.fillRect(a, 2, 3, h - 18); x.fillRect(b - 3, 2, 3, h - 18);
+    if (silMode) { x.fillRect(a - 3, h / 2 - 8, 9, 16); x.fillRect(b - 6, h / 2 - 8, 9, 16); x.fillStyle = '#0B1016'; x.font = '10px system-ui'; x.textAlign = 'center'; x.fillText(t[0], (a + b) / 2, 14); } });
+}
+/** What the mouse is on: an edge (resize), the inside (move), or nothing (a new zone, of the chosen kind, begins there). */
+function silPris(px, w) {
+  const l = silLit(), tt = tDeX(px, w);
+  for (let i = 0; i < l.length; i++) { const a = tx(l[i][0], w), b = tx(l[i][1], w);
+    if (Math.abs(px - a) <= 9) return { i: i, mode: 'g' }; if (Math.abs(px - b) <= 9) return { i: i, mode: 'd' };
+    if (px > a && px < b) return { i: i, mode: 'm', dx: tt - l[i][0] }; }
+  l.push([Math.round(tt), Math.round(tt), silType]); silEcrit(l);
+  return { i: l.length - 1, mode: 'd', neuf: true };
+}
+function silBouge(p, tt) {
+  const l = silLit(), z = l[p.i]; if (!z) return;
+  if (p.mode === 'g') z[0] = Math.min(tt, z[1] - 200); else if (p.mode === 'd') z[1] = Math.max(tt, z[0] + (p.neuf ? 0 : 200));
+  else { const d = z[1] - z[0]; z[0] = tt - p.dx; z[1] = z[0] + d; }
+  silEcrit(l); dessineFrise();
+}
+/** The gesture done: a zone under half a second is dropped; the list taken again. */
+function silFin() { silEcrit(silLit().filter(z => z[1] - z[0] >= 500)); dessineFrise(); silListe(); }
+/** A zone of [d] ms from [tt] (the chosen kind), by a menu or a button, without dragging. */
+function silAjoute(tt, d) { const l = silLit(); l.push([Math.round(tt), Math.round(tt + (d || 5000)), silType]); silEcrit(l); silFin(); }
+function silAutoPrends() {
+  // The automatic zones at ×1 taken over as zones of one's own (merged), the automatic ones set aside: they can now be stretched, moved or deleted.
+  const l = silLit().filter(z => z[2] !== 'n'), n = [];
+  (S ? S.ps : []).flatMap(q => (q.segments || []).filter(x => x[2] <= 1)).sort((a, b) => a[0] - b[0]).forEach(x => { const d = n[n.length - 1]; if (d && x[0] <= d[1]) d[1] = Math.max(d[1], x[1]); else n.push([x[0], x[1], 'n']); });
+  silEcrit(l.concat(n)); autoOffEcrit(true); silFin(); chronoAJour();
+}
+function silAutoRends() { silEcrit(silLit().filter(z => z[2] !== 'n' && z[2] !== 'v')); autoOffEcrit(false); silFin(); chronoAJour(); }
+// The right click menu of the timeline.
+function frMenuFerme() { const m = g('menuFrise'); if (m) m.remove(); }
+function frMenuOuvre(ev, c) {
+  frMenuFerme(); if (!P || !S) return;
+  const w = c.clientWidth, tt = Math.round(tDeX(ev.offsetX, w)), l = silLit(), i = l.findIndex(z => tt >= z[0] && tt <= z[1]);
+  const q = S.ps.find(z => z.id === P.id), m = q ? marqGet(q) : null;
+  const items = [[SIL_TYPES[silType][0] + ' ' + T.sil_ici, () => silAjoute(tt, 5000)]];
+  if (i >= 0) items.push(['✕ ' + T.sil_supprimer, () => { const a = silLit(); a.splice(i, 1); silEcrit(a); silFin(); }]);
+  if (m) { items.push(['⏵ ' + T.mq_debut + ' ' + hms(tt), () => { marqChange(q, Math.min(tt, m[1] - 1000), m[1]); marqFin(); }]); items.push(['⏹ ' + T.mq_fin + ' ' + hms(tt), () => { marqChange(q, m[0], Math.max(tt, m[0] + 1000)); marqFin(); }]); }
+  const d = el('div', { id: 'menuFrise', style: 'position:fixed;z-index:50;left:' + ev.clientX + 'px;top:' + ev.clientY + 'px;background:#131C24;border:1px solid #22303B;border-radius:8px;padding:4px;box-shadow:0 6px 24px rgba(0,0,0,.5)' },
+    items.map(it => el('button', { type: 'button', class: 'bouton discret', text: it[0], style: 'display:block;width:100%;text-align:left;margin:2px 0', onclick: () => { frMenuFerme(); it[1](); } })));
+  document.body.appendChild(d);
+  const fermer = e2 => { if (!d.contains(e2.target)) { frMenuFerme(); document.removeEventListener('pointerdown', fermer, true); } }; setTimeout(() => document.addEventListener('pointerdown', fermer, true), 0);
+}
+function silListe() {
+  const c = g('silListe'); if (!c || !S) return; c.innerHTML = '';
+  const l = silLit(), ref = S.ps[0].de;
+  if (!l.length) c.appendChild(el('div', { class: 'aide', text: T.sil_aucune }));
+  l.forEach((z, i) => {
+    const num = (k, lib) => { const n = el('input', { type: 'number', step: 1, value: Math.round((z[k] - ref) / 1000), title: lib, style: 'width:5.5em;flex:none;text-align:right;font-variant-numeric:tabular-nums' });
+      n.oninput = () => { const a = silLit(); if (a[i]) { a[i][k] = ref + (+n.value || 0) * 1000; silEcrit(a); dessineFrise(); } };
+      n.onchange = () => { chronoAJour(); }; return n; };
+    const t = SIL_TYPES[z[2]] || SIL_TYPES.s;
+    const type = el('button', { type: 'button', class: 'bouton', text: t[0] + ' ' + T[t[1]], style: 'width:9.5em;flex:none;text-align:left;border-left:4px solid ' + t[3], onclick: () => { const a = silLit(); a[i][2] = SIL_SUITE[a[i][2]] || 's'; silEcrit(a); dessineFrise(); silListe(); chronoAJour(); } });
+    c.appendChild(el('div', { style: 'display:flex;align-items:center;gap:6px;height:30px' }, [type, el('span', { class: 'aide', text: T.sil_debut, style: 'flex:none' }), num(0, T.sil_debut), el('span', { class: 'aide', text: T.sil_fin, style: 'flex:none' }), num(1, T.sil_fin),
+      el('button', { type: 'button', class: 'bouton discret', text: '✕', title: T.sil_supprimer, style: 'flex:none', onclick: () => { const a = silLit(); a.splice(i, 1); silEcrit(a); dessineFrise(); silListe(); chronoAJour(); } })]));
+  });
+}
+function blocSil(p) {
+  p.appendChild(titreBloc(T.sil_titre));
+  const type = el('select', { onchange: ev => { silType = ev.target.value; } }, ['s', 'g', 'n', 'v'].map(k => el('option', { value: k, text: SIL_TYPES[k][0] + ' ' + T[SIL_TYPES[k][1]] })));
+  type.value = silType;
+  const b = el('button', { type: 'button', class: 'bouton', title: T.sil_aide_bouton, onclick: () => {
+    silMode = !silMode; b.textContent = silMode ? T.sil_arret : T.sil_dessiner; b.classList.toggle('primaire', silMode);
+    const fr = g('frise'); if (fr) fr.style.cursor = silMode ? 'crosshair' : ''; dessineFrise(); } });
+  b.textContent = silMode ? T.sil_arret : T.sil_dessiner; b.classList.toggle('primaire', silMode);
+  p.appendChild(el('div', { class: 'commandes' }, [b, type]));
+  p.appendChild(el('div', { class: 'commandes' }, [el('button', { type: 'button', class: 'bouton', text: '+ ' + T.sil_curseur, onclick: () => silAjoute(t, 5000) }),
+    el('button', { type: 'button', class: 'bouton', text: T.sil_auto_prends, title: T.sil_auto_aide, onclick: () => silAutoPrends() }),
+    el('button', { type: 'button', class: 'bouton discret', text: '↺ ' + T.sil_auto_rends, onclick: () => silAutoRends() })]));
+  p.appendChild(el('div', { id: 'silListe' })); p.appendChild(el('div', { class: 'aide', text: T.sil_aide }));
+  silListe();
+}
+
+// ------------------------------------------------------------ the two markers: where the pass begins and ends (in place of its AOS and LOS)
+// Before the first the replay runs fast, between them at the pass's pace, after the second fast again, to the end of the film's range.
+// Kept per film (this session's passes); by default each pass's AOS and LOS, so the films already set are unchanged.
+let marqPrise = null;
+function marqRequete() { const m = marqLit(), o = {}; (S ? S.ps : []).forEach(q => { if (m[q.id]) { const v = marqGet(q); o[q.id] = v; } }); return Object.keys(o).length ? JSON.stringify(o) : ''; }
+function marqCle() { return S ? S.ids.join(',') : ''; }
+function marqLit() { try { return (JSON.parse(localStorage.getItem('satme-journal-marq') || '{}')[marqCle()]) || {}; } catch (e) { return {}; } }
+function marqEcrit(m) { try { const a = JSON.parse(localStorage.getItem('satme-journal-marq') || '{}'); if (Object.keys(m).length) a[marqCle()] = m; else delete a[marqCle()]; localStorage.setItem('satme-journal-marq', JSON.stringify(a)); } catch (e) {} }
+/** The window of a pass (the film's range around it). */
+function marqFenetre(q) { return (S.segs || []).find(w => q.de >= w[0] && q.de <= w[1]) || [q.de, q.a]; }
+function marqGet(q) { const m = marqLit()[q.id]; if (!m) return [q.de, q.a]; const f = marqFenetre(q); const d = Math.max(f[0], Math.min(m[0], f[1] - 1000)); return [d, Math.max(d + 1000, Math.min(m[1], f[1]))]; }
+function marqChange(q, d, f) {
+  const w = marqFenetre(q); d = Math.max(w[0], Math.min(d, w[1] - 1000)); f = Math.max(d + 1000, Math.min(f, w[1]));
+  const m = marqLit(); if (d === q.de && f === q.a) delete m[q.id]; else m[q.id] = [Math.round(d), Math.round(f)]; marqEcrit(m);
+}
+function marqPris(px, w) {
+  if (!P || !S) return null; const q = S.ps.find(z => z.id === P.id); if (!q) return null; const m = marqGet(q);
+  const a = Math.abs(px - tx(m[0], w)), b = Math.abs(px - tx(m[1], w));
+  if (Math.min(a, b) > 12) return null; return { q: q, cote: a <= b ? 0 : 1 };
+}
+function marqBouge(p, tt) { const m = marqGet(p.q); if (p.cote === 0) marqChange(p.q, Math.min(tt, m[1] - 1000), m[1]); else marqChange(p.q, m[0], Math.max(tt, m[0] + 1000)); piecesAllure(); dessineFrise(); majMarq(); marqRafraichit(); }
+/**
+ * The change done: the paces taken again and the fields refreshed IN PLACE (the panel is never rebuilt: nothing moves under the
+ * mouse); the film's length asked again a moment after the last change.
+ */
+let marqChamps = [], marqMinuteur = null;
+function marqFin() {
+  piecesAllure(); dessineFrise(); majMarq(); marqRafraichit();
+  clearTimeout(marqMinuteur); marqMinuteur = setTimeout(chronoAJour, 300);
+}
+function marqRafraichit() {
+  marqChamps.forEach(c => { const m = marqGet(c.q); c.inD.value = Math.round((m[0] - c.q.de) / 1000); c.inF.value = Math.round((m[1] - c.q.a) / 1000); c.txD.textContent = hms(m[0]); c.txF.textContent = hms(m[1]); });
+}
+/** A button that repeats while it is held (after 350 ms, every 80 ms); the mouse stays where it is, the layout does not change. */
+function boutonRepete(texte, titre, action) {
+  const b = el('button', { type: 'button', class: 'bouton', text: texte, title: titre, style: 'width:2.4em;padding:2px 0;flex:none' });
+  let a = null, r = null;
+  const stop = () => { clearTimeout(a); clearInterval(r); a = r = null; };
+  b.addEventListener('pointerdown', ev => { ev.preventDefault(); action(); a = setTimeout(() => { r = setInterval(action, 80); }, 350); });
+  ['pointerup', 'pointerleave', 'pointercancel', 'blur'].forEach(n => b.addEventListener(n, stop));
+  b.addEventListener('keydown', ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); action(); } });
+  return b;
+}
+function marqDessine(x, w, h) {
+  if (!P || !S) return; const q = S.ps.find(z => z.id === P.id); if (!q) return; const m = marqGet(q);
+  [[m[0], '#5BD68A', 0], [m[1], '#FF6B6B', 1]].forEach(a => {
+    const px = tx(a[0], w); x.fillStyle = a[1]; x.fillRect(px - 1, 0, 2, h - 14);
+    x.beginPath(); x.moveTo(px - 6, 0); x.lineTo(px + 6, 0); x.lineTo(px, 9); x.closePath(); x.fill();
+    x.font = '10px system-ui'; x.textAlign = a[2] ? 'right' : 'left'; x.fillText(hms(a[0]), px + (a[2] ? -4 : 4), 20);
+  });
+}
+/** The badge on the preview: the markers' times and where the replay is. */
+function majMarq() {
+  const e = g('marqInfo'); if (!e) return;
+  if (!(window.SATME_PC && S && P)) { e.classList.remove('on'); return; }
+  const q = S.ps.find(z => z.id === P.id); if (!q) { e.classList.remove('on'); return; }
+  const m = marqGet(q), ph = t < m[0] ? T.mq_avant : t <= m[1] ? T.mq_pendant : T.mq_apres;
+  e.textContent = '⏵ ' + hms(m[0]) + '  ⏹ ' + hms(m[1]) + ' · ' + ph; e.classList.add('on');
+}
+/** The panel's block: each pass's two markers by value (± seconds from its AOS and its LOS); fixed widths, nothing shifts when a value changes. */
+function blocMarq(p) {
+  p.appendChild(titreBloc(T.mq_titre));
+  marqChamps = [];
+  S.ps.forEach(q => {
+    const m = marqGet(q), c = { q: q };
+    const pas = (cote, d) => { const cur = marqGet(q), v = (cote === 0 ? cur[0] : cur[1]) + d * 1000; if (cote === 0) marqChange(q, Math.min(v, cur[1] - 1000), cur[1]); else marqChange(q, cur[0], Math.max(v, cur[0] + 1000)); marqFin(); };
+    const ligne = (cote, lib) => {
+      const i = el('input', { type: 'number', min: -3600, max: 3600, step: 1, value: 0, title: lib, style: 'width:5.2em;flex:none;text-align:right;font-variant-numeric:tabular-nums' });
+      i.oninput = () => { const ref = cote === 0 ? q.de : q.a, cur = marqGet(q), v = ref + (+i.value || 0) * 1000; if (cote === 0) marqChange(q, Math.min(v, cur[1] - 1000), cur[1]); else marqChange(q, cur[0], Math.max(v, cur[0] + 1000)); piecesAllure(); dessineFrise(); majMarq(); clearTimeout(marqMinuteur); marqMinuteur = setTimeout(() => { chronoAJour(); marqRafraichit(); }, 500); };
+      const tx = el('span', { class: 'aide', style: 'width:5.5em;flex:none;font-variant-numeric:tabular-nums;text-align:right' });
+      if (cote === 0) { c.inD = i; c.txD = tx; } else { c.inF = i; c.txF = tx; }
+      return el('div', { style: 'display:flex;align-items:center;gap:6px;height:30px' }, [el('span', { text: lib, style: 'width:9em;flex:none;overflow:hidden;white-space:nowrap;text-overflow:ellipsis' }), tx, boutonRepete('−', '−1 s', () => pas(cote, -1)), i, boutonRepete('+', '+1 s', () => pas(cote, 1)), el('span', { class: 'aide', text: 's', style: 'flex:none' })]);
+    };
+    p.appendChild(el('div', { class: 'stz-zone' }, [el('b', { text: q.sat + ' ' + hms(q.de) }), ligne(0, T.mq_debut), ligne(1, T.mq_fin),
+      el('button', { type: 'button', class: 'bouton discret', text: '↺ ' + T.mq_defaut, onclick: () => { const e = marqLit(); delete e[q.id]; marqEcrit(e); marqFin(); } })]));
+    marqChamps.push(c);
+  });
+  marqRafraichit();
+  p.appendChild(el('div', { class: 'aide', text: T.mq_aide }));
 }
 function zoomSur(r) { const l = r[1] - r[0]; vue0 = r[0] - l * 0.3; vue1 = r[1] + l * 0.3; }
 
@@ -1815,11 +2888,11 @@ function piecesAllure() {
   if (!S) return;
   const f = S.segs, continu = S.mode === 'continu', v = { hors: +O.vHors, passage: Math.max(1, +O.vPassage), image: Math.max(.5, +O.vImage) };
   let imposes = null;
-  if (O.accelere) { imposes = []; S.ps.forEach(q => (q.segments || []).forEach(s => imposes.push(s))); }
+  if (O.accelere) { imposes = segCorriges(); }
   const ecoute = O.avecSon ? S.ecoute : [], dans = m => f.some(w => m >= w[0] && m <= w[1]);
   // The passes themselves, AOS to LOS (merged when they overlap).
   const pp = [];
-  S.ps.map(q => [q.de, q.a + 1]).sort((x, y) => x[0] - y[0]).forEach(q => { const d = pp[pp.length - 1]; if (d && q[0] <= d[1]) d[1] = Math.max(d[1], q[1]); else pp.push(q.slice()); });
+  S.ps.map(q => { const m = marqGet(q); return [m[0], m[1] + 1]; }).sort((x, y) => x[0] - y[0]).forEach(q => { const d = pp[pp.length - 1]; if (d && q[0] <= d[1]) d[1] = Math.max(d[1], q[1]); else pp.push(q.slice()); });
   S.passes = pp;
   const passe = m => pp.some(q => m >= q[0] && m < q[1]);
   const bornes = new Set();
@@ -1859,6 +2932,7 @@ function synchro() {
   const a = g('son'), i = morceauA(t);
   if (!joue || !ecouteIci(t)) { if (!a.paused) a.pause(); return; }
   const s = P.sons[i], pos = (t - s.o) / 1000, cle = P.id + '#' + i;
+  volumeBruit(a, t);
   // On the timeline: at the frames' pace (real time, or sped up to ×4 with its pitch kept), as the video plays it.
   if (C) chAudio(a, allureVue);
   if (morceauJoue !== cle) { morceauJoue = cle; a.src = url('/son', { id: P.id, n: s.n }); if (C) chAudio(a, allureVue); else a.playbackRate = vitesse;
@@ -2220,10 +3294,18 @@ function panneauOptions(p) {
   }
   p.appendChild(titreBloc(T.afficher));
   const c = el('div', { class: 'colonnes' });
-  [['sstv', T.aff_sstv, chargeSegments], ['fiches', T.aff_fiche], ['smetre', T.aff_smetre], ['freq', T.aff_freq], ['locator', T.aff_locator, dessineCarte]]
-    .concat(pc ? [['vignettes', T.s_vignettes]] : []).forEach(q => c.appendChild(caseOpt(q[0], q[1], () => { if (q[2]) q[2](); rafraichit(); })));
+  [['sstv', T.aff_sstv, chargeSegments], ['fiches', T.aff_fiche], ['encart', T.aff_encart], ['encartCumul', T.aff_encart_cumul], ['smetre', T.aff_smetre], ['freq', T.aff_freq], ['locator', T.aff_locator, dessineCarte]]
+    .concat(pc ? [['vignettes', T.s_vignettes], ['cascFt', T.aff_casc], ['ftCarte', T.aff_ftcarte, dessineCarte], ['ftLiens', T.aff_lia, dessineCarte], ['tabFt', T.aff_tabft]] : []).forEach(q => c.appendChild(caseOpt(q[0], q[1], () => { if (q[2]) q[2](); rafraichit(); })));
   p.appendChild(c);
+  // The FT4/FT8 stations on the map and the globe: how they are named.
+  if (pc) {
+    const sm = el('select', { onchange: ev => { O.ftCarteMode = ev.target.value; garde(); dessineCarte(); rafraichit(); } },
+      [['indicatif', T.ftc_ind], ['locator', T.ftc_loc], ['les-deux', T.ftc_deux]].map(c => el('option', { value: c[0], text: c[1] })));
+    sm.value = O.ftCarteMode; p.appendChild(el('label', { class: 'rangee' }, [el('span', { text: T.ftc_mode }), sm]));
+    p.appendChild(el('button', { type: 'button', class: 'bouton', text: T.lia_ouvrir, onclick: () => liaOuvre() }));
+  }
   p.appendChild(curseurPolice(rafraichit));
+  if (pc) { blocMarq(p); blocSil(p); blocFilm(p); blocSt(p); blocLogo(p); blocTextes(p); }
   // The FT8/FT4 messages over the replay, when the pass has some (or a recording to read them from).
   blocFt(p);
   blocNum(p);
@@ -2264,7 +3346,10 @@ function panneauExports(p) {
   p.appendChild(c);
   p.appendChild(el('div', { class: 'rangee' }, [el('button', { class: 'primaire', text: n > 1 ? T.s_video : T.video, onclick: () => fabrique('video') }),
     el('button', { class: 'discret', text: T.gif, onclick: () => fabrique('gif') }), el('button', { class: 'discret', text: T.image, onclick: () => fabrique('image') }),
-    el('button', { class: 'discret', text: T.son, onclick: () => fabrique('son') }), el('button', { class: 'discret', text: T.paquet, onclick: () => fabrique('paquet') })]));
+    el('button', { class: 'discret', text: T.son, onclick: () => fabrique('son') }), el('button', { class: 'discret', text: T.paquet, onclick: () => fabrique('paquet') })]
+    .concat(pc ? [el('button', { class: 'discret', text: T.tabimg, title: T.lia_images, onclick: () => fabrique('tableau') })] : [])));
+  // The FT4/FT8 table alone, as pictures: one tall picture or a page each, light or dark.
+  if (pc) p.appendChild(el('div', { class: 'rangee' }, [caseOpt('tabUne', T.tabimg_une), caseOpt('tabClair', T.tabimg_clair)]));
   // How long the video will be: its own timeline (the preview's), before it is made.
   if (pc) { p.appendChild(el('div', { class: 'duree-video', style: 'margin:4px 0;font-weight:600' })); majDuree(); }
   if (pc) p.appendChild(el('div', { class: 'aide', text: T.exp_unique }));
@@ -2292,7 +3377,7 @@ function parametresRendu(quoi) {
     res: O.res, format: O.format === 'telephone' ? 'telephone' : 'paysage', vue: O.vue, sstv: b(O.sstv), fiches: b(O.fiches), smetre: b(O.smetre), freq: b(O.freq),
     locator: b(O.locator), ouverture: b(O.ouverture), recap: b(O.recap), cadreSstv: texteCadre(cadreSstv), style: Orbites.styleActif(), villes: Orbites.villesActives(),
     etiquettes: Orbites.etiquettesActives(), detail: Orbites.detailActif(), accelere: b(O.accelere), rapide: O.rapide, accAvant: O.avant, accApres: O.apres,
-    surActivite: b(O.surActivite), contacts: b(O.paquetQsos), lecture: vitesse, cam: Orbites.cameraActive(), dureeBilan: O.dureeBilan, sonAccelere: b(O.sonAccelere) }, optionsSession(S.sat), Orbites.cadrage(), paramsFt());
+    ftc: b(O.ftCarte), ftcMode: O.ftCarteMode, lia: b(O.ftLiens), tabFt: b(O.tabFt), tabUne: b(O.tabUne), tabClair: b(O.tabClair), surActivite: b(O.surActivite), contacts: b(O.paquetQsos), lecture: vitesse, cam: Orbites.cameraActive(), dureeBilan: O.dureeBilan, sonAccelere: b(O.sonAccelere), casc: b(O.cascFt && !!P && P.sons && P.sons.length > 0), cascX: O.cascX, cascY: O.cascY, cascL: O.cascL, cascH: O.cascH }, { intro: O.intro, introStyle: O.introStyle, introS: O.introS, introBulle: O.introBulle, introTexte: O.introTexte, outro: b(O.outro), att: b(O.att), attN: O.attN, sil: silRequete(), act: zonesRequete('n'), sup: zonesRequete('v'), autoOff: autoOff() ? '1' : '0', marq: marqRequete(), fondu: b(O.fondu), mus: b(O.mus && (musNom !== null || musFilmId() !== '')), musId: musFilmId(), musN: O.musN, musDuck: b(O.musDuck), musParole: b(O.musParole), musCredit: b(O.musCredit) }, (O.st ? { st: '1', stz: JSON.stringify(Object.assign({}, O.stz, { passe: stNbPasse() })), stDec: stDecGet(), epel: O.stEpel ? '1' : '0' } : {}), (O.logo && logoPret ? { logo: '1', logoX: O.logoX, logoY: O.logoY, logoL: O.logoL, logoO: O.logoO } : {}), (window.SATME_PC && textesUtiles().length ? { txt: JSON.stringify(textesUtiles()) } : {}), optionsSession(S.sat), Orbites.cadrage(), paramsFt());
   if (deQuoi === 'sel' && sel && quoi !== 'image' && quoi !== 'paquet') { q.de = Math.round(sel[0]); q.a = Math.round(sel[1]); }
   return q;
 }
@@ -2307,7 +3392,7 @@ async function fabrique(quoi) {
   const barre = el('progress', { max: 100, value: 0 }), mot = el('div', { class: 'aide', text: tf('en_cours', 0) });
   zone.appendChild(mot); zone.appendChild(barre);
   const j = await lire('/fabrique-session', q).catch(() => ({ ok: false }));
-  if (!j.ok) { mot.textContent = j.raison === 'ffmpeg' ? T.s_sans_ffmpeg : T.echec; return; }
+  if (!j.ok) { mot.textContent = j.raison === 'ffmpeg' ? T.s_sans_ffmpeg : j.raison === 'tabvide' ? T.lia_vide : T.echec; return; }
   await suitTravail(j, zone, barre, mot);
   if (quoi === 'son' && zone.textContent === T.echec) zone.firstChild.textContent = T.s_sans_son;
 }

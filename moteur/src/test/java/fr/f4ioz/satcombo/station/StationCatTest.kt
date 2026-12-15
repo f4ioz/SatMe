@@ -42,15 +42,20 @@ class StationCatTest {
         var maintien = false
         var repos: Long? = null
         var connecte = true
+        var sansSatellite = false
         var afc = 0L
         var fin = false
+        var monteeCw = false
+        var texteCw = false
+        override fun texteCwEnCours() = texteCw
+        override fun monteeCw() = monteeCw
         override fun afcRxHz() = afc
         override fun dopplerFin() = fin
         override fun connecte() = connecte
         override fun poste() = poste
         override fun emetSeul() = false
         override fun aprsEnEmission() = false
-        override fun satellite() = SatPosition(180.0, el, 1000.0, rr, 800.0, 0.0, 0.0, true)
+        override fun satellite() = if (sansSatellite) null else SatPosition(180.0, el, 1000.0, rr, 800.0, 0.0, 0.0, true)
         override fun catnum() = 27607
         override fun transpondeur() = t
         override fun sousHorizonAussi() = false
@@ -101,6 +106,38 @@ class StationCatTest {
         assertEquals(0, sim.refusals)
         assertEquals(436_795_000L, st.etat.value.descenteHz)
         assertTrue(st.etat.value.rxPilote)
+    }
+
+    /**
+     * « Passer la montée en CW »: the operator's choice holds against the loop. The arming writes CW on SUB only, the mode
+     * watch (which puts MAIN back) never touches SUB, a new arming keeps CW, and the transponder's mode comes back only
+     * when the operator takes his choice back.
+     */
+    @Test
+    fun la_montee_en_cw_choisie_par_l_operateur_tient_face_au_pilotage() = runBlocking {
+        val (st, m) = station(lineaire)
+        st.tour()
+        assertEquals("inverting: LSB up", 0x00, sim.subMode); assertEquals(0x01, sim.mainMode)
+        // His gesture: SUB in CW (what StationPc writes), and the choice known to the loop.
+        m.monteeCw = true
+        assertEquals(true to 0x03, civ.setModeTx(0x03))
+        repeat(60) { t += 100; st.tour() }   // three looks at the mode
+        assertEquals("the loop left the uplink in CW", 0x03, sim.subMode); assertEquals(0x01, sim.mainMode)
+        // The operator turns MAIN to LSB by mistake: MAIN is put back, SUB still CW.
+        civ.setMode(0x00)
+        repeat(45) { t += 100; st.tour() }
+        assertEquals(0x01, sim.mainMode); assertEquals(0x03, sim.subMode)
+        // A new arming (reconnection, transponder chosen again): CW again on the uplink, USB on the downlink.
+        civ.selectMainSub(true); civ.setMode(0x01); civ.selectMainSub(false)
+        st.oublieArmement(); st.tour()
+        assertEquals(0x03, sim.subMode); assertEquals(0x01, sim.mainMode)
+        assertEquals(0x03, st.modeMonteeVoulu()!!.civ)
+        // He takes it back: the transponder's mode at the next arming.
+        m.monteeCw = false
+        assertEquals(0x00, st.modeMonteeVoulu()!!.civ)
+        st.oublieArmement(); st.tour()
+        assertEquals(0x00, sim.subMode); assertEquals(0x01, sim.mainMode)
+        assertFalse(sim.onSub)
     }
 
     @Test
@@ -295,5 +332,184 @@ class StationCatTest {
             assertEquals("FT8/FT4 à l'écoute : $fin", if (fin) dl else 435_640_000L, sim.mainHz)
             assertEquals(if (fin) 4L else 20L, st.pasDopplerHz())
         }
+    }
+
+    /** What the simulated rig was sent: a write to the dial, the mode, the VFO, the split or the functions (the questions are not). */
+    private var marque = 0
+    init { sim.bandExclusive = false }
+    private suspend fun regle(main: Long, sub: Long? = null) {
+        civ.setFrequency(main)
+        if (sub != null) { civ.selectVfo(true); civ.setFrequency(sub); civ.selectVfo(false) }
+    }
+    private fun ecritesAuPoste() = sim.received.drop(marque).count { f ->
+        // [FE FE to from cmd data… FD]: a question has one byte of data less than the same command written.
+        when (f.getOrElse(4) { 0 }.toInt() and 0xFF) {
+            0x05, 0x06, 0x07, 0x26 -> true
+            0x0F -> f.size > 6
+            0x16, 0x1A, 0x25 -> f.size > 7
+            else -> false
+        }
+    }
+
+    @Test
+    fun sans_satellite_la_lecture_libre_donne_le_cadran_du_poste_sans_rien_ecrire() = runBlocking {
+        val (st, m) = station(fm)
+        m.sansSatellite = true
+        sim.satMode = false
+        regle(144_125_000L)
+        marque = sim.received.size
+        st.lisLibre()
+        assertEquals(144_125_000L, st.etat.value.descenteHz)
+        assertEquals(null, st.etat.value.monteeHz)
+        assertFalse(st.etat.value.rxPilote)
+        assertEquals("rien n'est ecrit au poste", 0, ecritesAuPoste())
+    }
+
+    @Test
+    fun en_split_la_lecture_libre_donne_aussi_l_emission() = runBlocking {
+        val (st, m) = station(fm)
+        m.sansSatellite = true
+        sim.satMode = false
+        regle(144_125_000L, 144_127_000L); civ.setSplitOn(true)
+        marque = sim.received.size
+        st.lisLibre()
+        assertEquals(144_125_000L, st.etat.value.descenteHz)
+        assertEquals(144_127_000L, st.etat.value.monteeHz)
+        assertEquals(0, ecritesAuPoste())
+    }
+
+    @Test
+    fun en_mode_satellite_sans_suivi_seul_le_cadran_est_lu() = runBlocking {
+        val (st, m) = station(fm)
+        m.sansSatellite = true
+        sim.satMode = true
+        marque = sim.received.size
+        st.lisLibre()
+        assertEquals(sim.mainHz, st.etat.value.descenteHz)
+        assertEquals(null, st.etat.value.monteeHz)
+        assertEquals(0, ecritesAuPoste())
+    }
+
+    @Test
+    fun une_lecture_qui_echoue_puis_la_peremption_laissent_la_frequence_inconnue() = runBlocking {
+        val (st, m) = station(fm)
+        m.sansSatellite = true
+        sim.satMode = false; regle(144_125_000L)
+        st.lisLibre()
+        assertEquals(144_125_000L, st.etat.value.descenteHz)
+        // The rig stops answering: still shown for a few seconds, then unknown (never an old value kept as if read now).
+        civ.attach(object : fr.f4ioz.satcombo.cat.SerialLink {
+            override fun write(bytes: ByteArray, timeoutMs: Int) = true
+            override fun read(buf: ByteArray, timeoutMs: Int) = 0
+            override fun close() {}
+        })
+        t += 2_000L; st.lisLibre()
+        assertEquals(144_125_000L, st.etat.value.descenteHz)
+        t += 4_000L; st.lisLibre()
+        assertEquals(null, st.etat.value.descenteHz); assertEquals(null, st.etat.value.monteeHz)
+    }
+
+    @Test
+    fun la_boucle_qui_pilote_un_satellite_reprend_la_main() = runBlocking {
+        val (st, m) = station(fm)
+        m.sansSatellite = true
+        sim.satMode = false; regle(144_125_000L)
+        st.lisLibre()
+        assertEquals(144_125_000L, st.etat.value.descenteHz)
+        m.sansSatellite = false
+        st.tour()
+        // Driven again: the satellite's own frequency, not the reading.
+        assertEquals(436_795_000L, st.etat.value.descenteHz)
+        assertTrue(st.etat.value.rxPilote)
+    }
+
+    /** The mode writes (06, 1A 06, 26) and the satellite-mode or split settings (16 5A, 0F 0x) the simulated rig received since [depuis]. */
+    private fun reglagesDepuis(depuis: Int) = sim.received.drop(depuis).count { f ->
+        when (f.getOrElse(4) { 0 }.toInt() and 0xFF) {
+            0x06, 0x26 -> true
+            0x0F -> f.size > 6
+            0x16 -> f.size > 7 && (f[5].toInt() and 0xFF) == 0x5A
+            0x1A -> f.size > 7 && (f[5].toInt() and 0xFF) == 0x06
+            else -> false
+        }
+    }
+
+    /**
+     * The rig's own CW text (a memory sent by CI-V 17): the Doppler goes on — a 30 s CQ on a low orbit is kilohertz of
+     * drift — but no setting that would cut the text is written meanwhile (no arming, no mode put back); those come back
+     * once the text is over.
+     */
+    @Test
+    fun le_doppler_continue_pendant_le_texte_cw_du_poste_sans_reglage_qui_le_couperait() = runBlocking {
+        val (st, m) = station(lineaire)
+        repeat(5) { t += 100; st.tour() }
+        m.texteCw = true
+        // The rig's mode moved under the text (the operator, a band memory): put back only after the text.
+        civ.setMode(0x00)
+        val marqueReglages = sim.received.size
+        val avant = ecritures()
+        for (i in 1..40) { m.rr = i * 0.2; t += 100; st.tour() }
+        assertTrue("the Doppler writes go on while the text goes out", ecritures() - avant >= 20)
+        assertEquals("no mode, satellite-mode or split write during the text", 0, reglagesDepuis(marqueReglages))
+        assertEquals("the moved mode waits", 0x00, sim.mainMode)
+        // A new arming asked meanwhile (another transponder) waits as well.
+        st.oublieArmement()
+        repeat(5) { t += 100; st.tour() }
+        assertEquals(0, reglagesDepuis(marqueReglages))
+        m.texteCw = false
+        repeat(25) { t += 100; st.tour() }
+        assertEquals("the mode comes back once the text is over", 0x01, sim.mainMode)
+        assertTrue("and the arming", reglagesDepuis(marqueReglages) > 0)
+    }
+
+    /** The IC-9700 keying a CW text answers late: a downlink read that fails. */
+    private class PosteMuet(private val p: PosteCat) : PosteCat by p {
+        @Volatile var muet = false
+        override suspend fun lisDescente(memeBande: Boolean): Long? = if (muet) null else p.lisDescente(memeBande)
+    }
+
+    private fun stationMuette(tx: Transmitter): Triple<StationCat, Monde, PosteMuet> {
+        val pm = PosteMuet(PosteCatCiv(civ))
+        val m = Monde(pm, tx)
+        return Triple(StationCat(m, horloge = { t }), m, pm)
+    }
+
+    /**
+     * Hands-off on a linear transponder: a missed downlink read is the busy line's, not the operator's hand. The Doppler
+     * goes on from the rest frequency for [StationCat.LECTURES_MANQUEES_MAX] reads in a row (counted in reads: one round
+     * with its writes lasts longer than a read's timeout), then waits for a read.
+     */
+    @Test
+    fun une_lecture_manquee_en_mains_libres_ne_coupe_pas_le_doppler() = runBlocking {
+        val (st, m, pm) = stationMuette(lineaire)
+        repeat(6) { t += 100; st.tour() }
+        assertTrue(st.etat.value.rxPilote)
+        pm.muet = true
+        val parTour = (1..5).map { i ->
+            val avant = ecritures(); m.rr = i * 0.5; t += 100; st.tour(); ecritures() - avant
+        }
+        assertTrue("three missed reads: still written", parTour.take(StationCat.LECTURES_MANQUEES_MAX).all { it > 0 })
+        assertEquals("beyond: nothing written blind", listOf(0, 0), parTour.drop(StationCat.LECTURES_MANQUEES_MAX))
+        // One good read and the count starts again.
+        pm.muet = false
+        t += 100; st.tour()
+        pm.muet = true
+        val avant = ecritures(); m.rr = 4.0; t += 100; st.tour()
+        assertTrue(ecritures() > avant)
+    }
+
+    /** The operator turned the dial just before: a missed read then is never written over (the gesture may still go on). */
+    @Test
+    fun une_lecture_manquee_pendant_que_l_operateur_tient_la_molette_n_ecrit_rien() = runBlocking {
+        val (st, m, pm) = stationMuette(lineaire)
+        repeat(6) { t += 100; st.tour() }
+        sim.tourneMolette(sim.mainHz + 1_500)
+        t += 100; st.tour()
+        assertFalse(st.etat.value.rxPilote)
+        pm.muet = true
+        val avant = ecritures()
+        for (i in 1..4) { m.rr = i * 0.5; t += 100; st.tour() }
+        // The IC-9700 holds the pair itself: no uplink write either while the dial is held (SuiviMontee).
+        assertEquals(avant, ecritures())
     }
 }

@@ -43,4 +43,20 @@ class SonPcRepriseTest {
         assertTrue(s.etat.value.actif)
         assertEquals(2, ouvertures[0])
     }
+
+    @Test fun une_carte_retenue_est_retrouvee_par_son_nom_quand_son_numero_change() {
+        val s = SonPc()
+        s.nomsDisponibles = { listOf("PCH [plughw:0,0]", "CODEC [plughw:2,0]") }
+        assertEquals("CODEC [plughw:2,0]", s.nomActuel("CODEC [plughw:1,0]"))
+        assertEquals("CODEC [plughw:2,0]", s.nomActuel("CODEC [plughw:2,0]"))
+    }
+
+    @Test fun deux_cartes_du_meme_modele_ou_aucune_ne_sont_pas_devinees() {
+        val s = SonPc()
+        s.nomsDisponibles = { listOf("CODEC [plughw:2,0]", "CODEC [plughw:3,0]") }
+        assertEquals("CODEC [plughw:1,0]", s.nomActuel("CODEC [plughw:1,0]"))
+        s.nomsDisponibles = { listOf("PCH [plughw:0,0]") }
+        assertEquals("CODEC [plughw:1,0]", s.nomActuel("CODEC [plughw:1,0]"))
+        assertEquals("", s.nomActuel(""))
+    }
 }

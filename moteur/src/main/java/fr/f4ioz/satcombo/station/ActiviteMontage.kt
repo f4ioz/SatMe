@@ -36,6 +36,8 @@ object ActiviteMontage {
         val icom: JSONObject? = null,
         /** The USB knob (`api/molette`). */
         val molette: JSONObject? = null,
+        /** The converter table (`api/conversion`): its lines and which are on. */
+        val conversion: JSONObject? = null,
     )
 
     /** A boîte's state: talking with SatMe now, set up but quiet, or off (not set up). */
@@ -57,6 +59,9 @@ object ActiviteMontage {
         val notes: Map<String, String> = emptyMap(),
         /** The way a role reaches the computer when it is known: "reseau" (its LAN or Wi-Fi port), "usb". */
         val liaisons: Map<String, String> = emptyMap(),
+        /** The paths in use (antenna to computer) and the facts they come from: see [CheminMontage]. */
+        val chemins: List<CheminMontage.Chemin> = emptyList(),
+        val faits: CheminMontage.Faits? = null,
     ) {
         val vide get() = rx.isEmpty() && tx.isEmpty()
     }
@@ -84,6 +89,7 @@ object ActiviteMontage {
     /** The activity read from SatMe's routes. */
     fun depuis(l: Lectures): Activite {
         val rx = LinkedHashSet<String>(); val tx = LinkedHashSet<String>(); val relies = LinkedHashSet<String>()
+        val liaisons = LinkedHashMap<String, String>()
         val err = LinkedHashMap<String, String>(); val mhz = LinkedHashMap<String, Double>(); val resume = ArrayList<String>()
         fun f3(m: Double) = String.format(java.util.Locale.FRANCE, "%.3f", m)
         // The QO-100 cockpit's frequencies: the base, what a receiver or a transmitter says comes over them.
@@ -100,12 +106,16 @@ object ActiviteMontage {
         }
         val s = l.sdr
         if (s != null && !s.b("absent")) {
-            val r = s.s("recepteur").ifBlank { "rtl" }
+            val r0 = s.s("recepteur").ifBlank { "rtl" }
+            // A receiver that is a node's SDR: the board it really is (the node says which), on the node, not on this PC.
+            val noeudSdr = l.datv?.optJSONObject("noeudMateriel").s("sdr")
+            val r = if (r0 == "noeud") (CheminMontage.carte(r0, s.s("tuner"), noeudSdr)?.takeIf { it != "autre" } ?: r0) else r0
             if (s.b("actif")) {
                 rx += "sdr:$r"
+                if (r0 == "noeud") { rx += "noeud"; liaisons["sdr:$r"] = "noeud" }
                 val ciel = s.d("ciel")
                 if (ciel > 1e6) mhz["ciel-rx"] = ciel / 1e6
-                resume += "Réception SDR : " + nomRecepteur(r) + (if (ciel > 1e6) ", " + f3(ciel / 1e6) + " MHz" else "") +
+                resume += "Réception SDR : " + nomRecepteur(r) + (if (r0 == "noeud") " (SatMe-Node)" else "") + (if (ciel > 1e6) ", " + f3(ciel / 1e6) + " MHz" else "") +
                     (if (r == "fichier" || r == "generateur") " (aucun matériel)" else "")
             }
             if (s.s("erreur").isNotBlank()) err["sdr:$r"] = s.s("erreur")
@@ -148,7 +158,7 @@ object ActiviteMontage {
             tx += "tx:" + iq.s("appareil")
             resume += "Calibration I/Q : " + nomRecepteur(iq.s("appareil"))
         }
-        val notes = LinkedHashMap<String, String>(); val liaisons = LinkedHashMap<String, String>()
+        val notes = LinkedHashMap<String, String>()
         val cat = l.etat?.optJSONObject("cat")
         // The Icom over the network: its LAN cable lit, not its USB; its state and delay under it.
         val ic = l.icom
@@ -186,7 +196,14 @@ object ActiviteMontage {
         if (li.b("ecoute") && (li?.optInt("clients", 0) ?: 0) > 0) relies += "telephone"
         val bx = boites(l.boites)
         bx.forEach { (k, v) -> if (v.etat == EtatBoite.CONNECTE) relies += "boite:$k" }
-        return Activite(rx, tx, relies, err, mhz, resume, bx, notes, liaisons)
+        val base = Activite(rx, tx, relies, err, mhz, resume, bx, notes, liaisons)
+        // The paths in use say it in clear: the summary line of the receiver is the path.
+        val faits = CheminMontage.faits(l, base)
+        val chemins = CheminMontage.deduit(faits)
+        val dits = chemins.filter { it.fonction == "sdr" || it.fonction == "datv" }
+        val reste = resume.filter { x -> dits.none { (it.fonction == "sdr" && x.startsWith("Réception SDR")) || (it.fonction == "datv" && x.startsWith("Réception DATV")) } }
+        val garde = if (dits.isEmpty()) resume else dits.map { c -> c.texte + (if (c.fonction == "datv") (if (l.datv.b("verrouille")) ", accrochée" else ", recherche") else "") } + reste
+        return base.copy(resume = garde, chemins = chemins, faits = faits)
     }
 
     /**
@@ -376,6 +393,8 @@ object ActiviteMontage {
                     val ga = c.element(autre.element)?.let { Montage.modele(it) }?.genre
                     // Towards the computer only: a radio or an antenna beyond is not part of it.
                     if (ga !in setOf(Genre.ORDINATEUR, Genre.TELEPHONE, Genre.NOEUD, Genre.INTERFACE, Genre.CARTE_SON)) continue
+                    // A board on a node reaches the computer through the node only.
+                    if (id == depart && liaison(depart) == "noeud" && ga != Genre.NOEUD) continue
                     marque(li, l.id, etat); marque(el, autre.element, etat)
                     file.add(autre.element)
                 }
@@ -411,6 +430,8 @@ object ActiviteMontage {
                 marque(li, l.id, Etat.RELIE); marque(el, autre.element, Etat.RELIE)
             }
         }
+        // The paths in use, as the plan draws them: their pieces and cables lit whatever the roles said.
+        if (a.chemins.isNotEmpty()) CheminMontage.allumes(c, a.chemins).let { (es, ls) -> es.forEach { marque(el, it, Etat.RX) }; ls.forEach { marque(li, it, Etat.RX) } }
         // SatMe runs on the computer: always part of what happens (the simplified drawing keeps it).
         if (ordinateur != null && el.values.any { it != Etat.REPOS }) marque(el, ordinateur.id, Etat.RELIE)
         val erreurs = HashMap<String, String>()

@@ -382,10 +382,11 @@ function gdBouton() {
   const b = g('h-guide'); if (!b) return;
   const v = GD.d && gdVisite(gdOngletVu());
   b.hidden = !v;
-  if (!v) return;
+  if (!v) { const a = g('h-aide'); if (a) a.classList.remove('gd-neuf'); return; }
   b.textContent = GT('gd_guide');
   b.title = GT('gd_guide_titre') + ' — ' + v.titre;
   b.classList.toggle('vu', gdVus().has(v.id));
+  { const a = g('h-aide'); if (a) { a.classList.toggle('gd-neuf', !gdVus().has(v.id)); a.style.setProperty('--gd-c', v.couleur || ''); } }
   b.style.setProperty('--gd-c', v.couleur || '');
 }
 function gdOnglet() { const v = gdVisite(gdOngletVu()); if (v) lanceVisite(v.id); else gdCentre(); }

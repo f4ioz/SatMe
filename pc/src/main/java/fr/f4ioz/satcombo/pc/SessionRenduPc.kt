@@ -113,6 +113,43 @@ object SessionRenduPc {
                           /** « Son accéléré » ([SON_MAX]): on unless refused. */
                           val sonAccelere: Boolean = true)
 
+    /** The zones drawn by hand (« sil »: « début-fin » cut, « g:début-fin » kept, in ms, comma between): (cut, kept). */
+    fun zonesSilence(texte: String): Pair<List<LongRange>, List<LongRange>> {
+        val coupe = ArrayList<LongRange>(); val garde = ArrayList<LongRange>()
+        for (z in texte.split(',')) {
+            val g = z.trim().startsWith("g:"); val m = Regex("(\\d+)-(\\d+)").find(z) ?: continue
+            val d = m.groupValues[1].toLongOrNull() ?: continue; val f = m.groupValues[2].toLongOrNull() ?: continue
+            if (f > d) (if (g) garde else coupe) += d..f
+        }
+        return coupe.take(500) to garde.take(500)
+    }
+
+    /**
+     * The automatic replay's stretches corrected by hand: [base] (the stretches of the passes: ×1 around what was heard, faster elsewhere) without
+     * the parts the user forced fast ([sup]: the fast pace [rapide] there) or forced normal ([act]: ×1 there); [autoOff]: the automatic stretches set
+     * aside (the user took them over: only [act] stays at ×1). The corrections win.
+     */
+    fun corrigeSegments(base: List<JournalPassage.Segment>, act: List<LongRange>, sup: List<LongRange>, autoOff: Boolean, rapide: Int): List<JournalPassage.Segment> {
+        var l: List<JournalPassage.Segment> = if (autoOff) emptyList() else base
+        fun retire(x: List<JournalPassage.Segment>, d: Long, f: Long) = x.flatMap { g ->
+            if (g.aMs <= d || g.deMs >= f) listOf(g)
+            else listOfNotNull(if (g.deMs < d) JournalPassage.Segment(g.deMs, d, g.vitesse) else null, if (g.aMs > f) JournalPassage.Segment(f, g.aMs, g.vitesse) else null) }
+        for (z in sup) l = retire(l, z.first, z.last) + JournalPassage.Segment(z.first, z.last, rapide.coerceAtLeast(2))
+        for (z in act) l = retire(l, z.first, z.last) + JournalPassage.Segment(z.first, z.last, 1)
+        return l.sortedBy { it.deMs }
+    }
+
+    /** The markers of the request (« marq »: JSON {passId: [begin, end]} in ms); wrong ones left out. */
+    fun marqueurs(texte: String): Map<String, LongRange> {
+        if (texte.isBlank()) return emptyMap()
+        val o = runCatching { org.json.JSONObject(texte) }.getOrNull() ?: return emptyMap()
+        return o.keys().asSequence().mapNotNull { k ->
+            val a = o.optJSONArray(k) ?: return@mapNotNull null
+            val d = a.optLong(0, -1L); val f = a.optLong(1, -1L)
+            if (d > 0 && f > d) k to (d..f) else null
+        }.toMap()
+    }
+
     /** The page's « Vitesse » at most (and 1/[LECTURE_MAX] at least). */
     const val LECTURE_MAX = 16.0
 
@@ -173,29 +210,79 @@ object SessionRenduPc {
                   /** Where something is heard in the recordings (their measured activity); null: the whole recordings. */
                   val entendus: List<LongRange>? = null,
                   /** The GENESIS voice messages (first packet to the end of their speech): with the sound, heard there in real time. */
-                  val voix: List<LongRange> = emptyList()) {
+                  val voix: List<LongRange> = emptyList(),
+                  /** A picture or a logo laid over every frame and card ([LogoFilmPc]); none by default. */
+                  val logo: LogoFilmPc.Logo? = null,
+                  /** The free texts written over the film ([TexteFilmPc]); none by default. */
+                  val textes: List<TexteFilmPc.Texte> = emptyList(),
+                  /** The subtitles ([SousTitresPc]): the lines at their real time, and how they show (words heard, translation, both); none by default. */
+                  val soustitres: List<SousTitresPc.Replique> = emptyList(), val stStyle: SousTitresPc.Style = SousTitresPc.DEFAUT,
+                  /** Callsigns and grid squares of the lines shown in colour. */
+                  val stSurligne: Boolean = false,
+                  /** Background music from a file the user chose, under the sound ([MusiqueFilmPc]); none by default. */
+                  val musique: MusiqueFilmPc.Reglage? = null,
+                  /** The film fades through black at its ends and where the cards meet the pass. */
+                  val fondu: Boolean = false,
+                  /** The two markers each pass was given on the page (id → begin..end of the « passage », ms): in place of its AOS and LOS (clamped into its window). */
+                  val marqueurs: Map<String, LongRange> = emptyMap(),
+                  /** The radio's noise lowered by this share (0: not, 1: silence) outside [gardes] (voice, data, pictures, contacts: real time, ms). */
+                  val attenuation: Float = 0f, val gardes: List<LongRange> = emptyList(),
+                  /** The zones drawn by hand on the timeline (real time, ms): sound cut there whatever the squelch says (by [silQuantite]), and zones to keep whole. */
+                  val silences: List<LongRange> = emptyList(), val gardesMan: List<LongRange> = emptyList(), val silQuantite: Float = 1f,
+                  /** The animated opening with a mascot (and a short closing): its seconds come before the film's, the sound's and the music's time is the whole. */
+                  val intro: IntroFilmPc.Reglage? = null,
+                  /** Where speech is (real time, ms): the music is lowered there and full elsewhere. Null: judged by the sound's energy. */
+                  val parole: List<LongRange>? = null) {
+        /** The credit shows on the pass's last 3 s when there is no closing card to carry it; from this real time. */
+        val creditDepuis: Long by lazy {
+            if (musique?.credit.isNullOrBlank() || fin(this, 1, 1).isNotEmpty()) Long.MAX_VALUE
+            else plan(this).let { p -> p.getOrNull(p.size - 3 * FPS)?.t ?: Long.MIN_VALUE }
+        }
         val fenetres: List<LongRange> = scenes.map { (it.e.debutMs - avant.coerceIn(0L, MARGE_MAX_MS))..(it.e.finMs + apres.coerceIn(0L, MARGE_MAX_MS)) }
             .map { f -> morceau?.let { m -> maxOf(f.first, m.first)..minOf(f.last, m.last) } ?: f }
+        /** The passes themselves, AOS to LOS: the zoom comes near around them (the satellite seen coming from afar in the margin). */
+        val passages: List<LongRange> = scenes.mapIndexed { i, sc ->
+            marqueurs[sc.e.id]?.let { m -> val f = fenetres[i]; val d = m.first.coerceIn(f.first, maxOf(f.first, f.last - 1_000L)); d..m.last.coerceIn(minOf(d + 1_000L, f.last), f.last) }
+                ?: (sc.e.debutMs..sc.e.finMs) }
+        /**
+         * What lies outside the two markers of a pass (its window before the first, after the second): nothing there is heard nor slows
+         * the film down — no sound, no real-time stretch, no « activity heard » pace — the replay runs fast, at the pace outside the pass.
+         * Only the passes given markers; none: nothing excluded (the films as they were).
+         */
+        val exclus: List<LongRange> = scenes.indices.flatMap { i ->
+            if (marqueurs[scenes[i].e.id] == null) emptyList() else {
+                val f = fenetres[i]; val p = passages[i]
+                listOfNotNull(if (p.first > f.first) f.first..(p.first - 1) else null, if (p.last < f.last) (p.last + 1)..f.last else null)
+            }
+        }
+        /** [l] without what lies outside the markers. */
+        fun retire(l: List<LongRange>): List<LongRange> = if (exclus.isEmpty()) l else l.flatMap { r ->
+            var m = listOf(r)
+            for (x in exclus) m = m.flatMap { q -> if (x.last < q.first || x.first > q.last) listOf(q)
+                else listOfNotNull(if (q.first < x.first) q.first..(x.first - 1) else null, if (q.last > x.last) (x.last + 1)..q.last else null) }
+            m
+        }
+        /** Is [t] outside the markers of a pass that has some? */
+        fun horsRepere(t: Long) = exclus.any { t in it }
         /**
          * The paces imposed in the windows (the stretch's real time, or the accelerated replay's); null: the three paces.
          * Skipping the silences, a normal stretch runs in real time to be heard — with the sound asked and a recording
          * there; else at the pace of a picture or a contact ([Vitesses.image], vitesse 0 here): never slower than needed.
          */
-        val imposes: List<JournalPassage.Segment>? = morceau?.let { listOf(JournalPassage.Segment(it.first, it.last, 1)) } ?: accelere?.map { g ->
+        // A stretch chosen plays in real time — but only between the markers of a pass that has some (outside them: fast and silent, as ever).
+        val imposes: List<JournalPassage.Segment>? = morceau?.let { m -> retire(listOf(m)).map { r -> JournalPassage.Segment(r.first, r.last, 1) } } ?: accelere?.map { g ->
             val entendu = son && scenes.any { sc -> sc.e.enregistrements.isNotEmpty() && g.deMs <= sc.e.finMs + apres && g.aMs >= sc.e.debutMs - avant }
             if (g.vitesse <= 1 && !entendu) JournalPassage.Segment(g.deMs, g.aMs, 0) else g
-        }?.sortedBy { it.deMs }
+        }?.flatMap { g -> retire(listOf(g.deMs..g.aMs)).map { r -> JournalPassage.Segment(r.first, r.last, g.vitesse) } }?.sortedBy { it.deMs }
         /** Where a recording can be heard: the sound asked, the recordings' spans. */
         val enregistres: List<LongRange> = if (!son) emptyList()
-            else enregistres ?: scenes.filter { it.e.enregistrements.isNotEmpty() }.map { it.e.debutMs..it.e.finMs }
+            else retire(enregistres ?: scenes.filter { it.e.enregistrements.isNotEmpty() }.map { it.e.debutMs..it.e.finMs })
         /**
          * Where the pace is held down to [SON_MAX] to be heard (« Son accéléré », no stretch imposed: the silences skipped
          * keep their own paces, a stretch chosen runs in real time): where something is heard in them (a recording's
          * silence keeps the paces chosen, unheard), else, the heard parts unknown, the recordings' spans.
          */
-        val plafonds: List<LongRange> get() = if (sonAccelere && imposes == null) entendus ?: enregistres else emptyList()
-        /** The passes themselves, AOS to LOS: the zoom comes near around them (the satellite seen coming from afar in the margin). */
-        val passages: List<LongRange> = scenes.map { it.e.debutMs..it.e.finMs }
+        val plafonds: List<LongRange> get() = if (sonAccelere && imposes == null) entendus?.let { retire(it) } ?: enregistres else emptyList()
         /** A single pass: its own title, cards and summary, its own caption (as its video has them), the session's pace and zooms. */
         val seul get() = scenes.size == 1
         /** The pictures of the session, each once (a picture tied to two passes close together), by the time it was received. */
@@ -203,10 +290,10 @@ object SessionRenduPc {
             sc.marques.filter { it.type == TypeMarque.SSTV && it.fichier != null }.mapNotNull { m -> sc.images[m.fichier]?.let { m to it } }
         }.distinctBy { it.first.fichier }.sortedBy { it.first.finMs } }
         /** When the pace slows to [Vitesses.image]. */
-        val actifs: List<LongRange> = (actifs(scenes) + (if (son) voix else emptyList())).sortedBy { it.first }
+        val actifs: List<LongRange> = retire(actifs(scenes) + (if (son) voix else emptyList())).sortedBy { it.first }
         /** With the sound: when a contact is heard (or a real-time stretch imposed), played in real time. */
         val ecoute: List<LongRange> = if (!son) emptyList() else imposes?.filter { it.vitesse == 1 }?.map { it.deMs..it.aMs }
-            ?: (ecoute(scenes) + voix).sortedBy { it.first }
+            ?: retire(ecoute(scenes) + voix).sortedBy { it.first }
         /** The first scene's: its format (16:9, 9:16 or 3:4) and resolution for every frame. */
         val format: RenduPc.Scene? get() = scenes.firstOrNull()
         val paysage get() = scenes.firstOrNull()?.paysage ?: true
@@ -537,6 +624,10 @@ object SessionRenduPc {
         val g = RenduPc.g2(b)
         if (s.vignettes && vues.isNotEmpty()) vignettes(g, vues, w.toFloat(), haut - bande - 6 * dp, bande, dp)
         if (tr is Trame.Tourne) carteTourne(g, s, tr, w.toFloat(), haut, dp)
+        if (tr is Trame.Passe && s.soustitres.isNotEmpty()) SousTitresPc.dessine(g, s.soustitres, s.stStyle, tr.t, w, h, s.stSurligne)
+        if (tr is Trame.Passe && tr.t >= s.creditDepuis) creditSur(g, s.musique!!.credit!!, w, h)
+        s.logo?.let { LogoFilmPc.dessine(g, it, w.toFloat(), h.toFloat()) }
+        if (s.textes.isNotEmpty()) TexteFilmPc.dessine(g, s.textes, w, h)
         g.dispose()
         return b
     }
@@ -625,8 +716,20 @@ object SessionRenduPc {
         val sc = s.scenes.firstOrNull() ?: return emptyList()
         val titre: List<Pair<() -> BufferedImage, Int>> = if (!s.ouverture) emptyList()
             else listOf((if (s.seul) { -> RenduPc.titre(w, h, sc) } else { -> titre(s, w, h) }) to 3 * FPS)
-        return titre + if (s.seul) RenduPc.ouvertureVideo(w, h, sc, 4 * FPS) else emptyList()
+        val mascotte: List<Pair<() -> BufferedImage, Int>> = s.intro?.let { r -> val info = infoIntro(s)
+            (0 until IntroFilmPc.nbImages(r)).map { k -> ({ -> IntroFilmPc.image(k, r, info, w, h) }) to 1 } } ?: emptyList()
+        return (mascotte + titre + if (s.seul) RenduPc.ouvertureVideo(w, h, sc, 4 * FPS) else emptyList()).avecLogo(s)
     }
+
+    /** What the opening's texts say, from the first pass. */
+    fun infoIntro(s: Session): IntroFilmPc.Info {
+        val sc = s.scenes.first(); val e = sc.e
+        return IntroFilmPc.Info(e.satName, sc.indicatif, e.locator, java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.format(java.util.Date(e.debutMs)), s.titre.orEmpty())
+    }
+
+    /** The cards with the logo over them, when there is one. */
+    private fun List<Pair<() -> BufferedImage, Int>>.avecLogo(s: Session): List<Pair<() -> BufferedImage, Int>> =
+        if (s.logo == null && s.textes.isEmpty()) this else map { (d, n) -> ({ -> TexteFilmPc.sur(LogoFilmPc.sur(d(), s.logo), s.textes) }) to n }
 
     /**
      * After the passes: the closing card ([bilan], « Durée du bilan », 7 s by default) when asked; a single pass, then
@@ -635,8 +738,57 @@ object SessionRenduPc {
     fun fin(s: Session, w: Int, h: Int): List<Pair<() -> BufferedImage, Int>> {
         val l = ArrayList<Pair<() -> BufferedImage, Int>>()
         if (s.recap) l += { -> bilan(s, w, h) } to Math.round(s.bilan.coerceIn(BilanPc.DUREE_MIN_S, BilanPc.DUREE_MAX_S) * FPS).toInt()
+        // The « Contacts et CQ » table of each pass that has some, when asked (« tabFt »): as long as the closing card.
+        val dureeTableau = Math.round(s.bilan.coerceIn(BilanPc.DUREE_MIN_S, BilanPc.DUREE_MAX_S) * FPS).toInt()
+        for (sc in s.scenes) {
+            val li = sc.liaisons
+            if (sc.tableauFt && li != null && (li.contacts.isNotEmpty() || li.cqs.isNotEmpty())) {
+                val pages = lazy { ContactsFtPc.pages(w, h, sc) }
+                for (k in 0 until ContactsFtPc.nbPages(w, h, sc)) l += { -> pages.value[k] } to dureeTableau
+            }
+        }
         if (s.seul) s.scenes[0].cartesFin.forEach { k -> l += { -> RenduPc.carte(w, h, s.scenes[0], k) } to 4 * FPS }
-        return l
+        // The short closing with the mascot.
+        s.intro?.takeIf { it.outro }?.let { r -> val info = infoIntro(s); for (k in 0 until IntroFilmPc.nbOutro()) l += ({ -> IntroFilmPc.imageOutro(k, r, info, w, h) }) to 1 }
+        // The music made by AI: its credit on the last closing card — its last 3 s when it is a run of frames (with none: on the pass's last 3 s).
+        s.musique?.credit?.takeIf { it.isNotBlank() }?.let { c ->
+            if (l.isEmpty()) return@let
+            var reste = 3 * FPS; var i = l.size - 1
+            while (i >= 0 && reste > 0) { val (d, n) = l[i]; l[i] = ({ -> val b = d(); val g = RenduPc.g2(b); creditSur(g, c, w, h); g.dispose(); b }) to n; reste -= n; i-- }
+        }
+        return l.avecLogo(s)
+    }
+
+    /** The squelch's open windows of a whole recording [sp] (its first sample at [de] ms), the other detectors' ranges ([Session.gardes]) as a hint. */
+    fun masqueDe(s: Session, sp: fr.f4ioz.satcombo.domain.SonPassage, de: Long): BooleanArray {
+        val n = SquelchFilmPc.fenetre(sp.rate)
+        val m: BooleanArray = if (s.attenuation > 0f) {
+            val total = sp.echantillons.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+            val pcm = ShortArray(total); val buf = ShortArray(65_536); var pos = 0
+            while (pos < total) { val k = minOf(buf.size, total - pos); sp.lis(pos.toLong(), buf, k); System.arraycopy(buf, 0, pcm, pos, k); pos += k }
+            SquelchFilmPc.masque(pcm, sp.rate) { w -> val t = de + w.toLong() * n * 1000L / sp.rate; s.gardes.any { t in it } }
+        } else BooleanArray((sp.echantillons / n).toInt() + 1) { true }
+        // The zones drawn by hand: those kept whole open their windows, those cut close theirs (the cut wins where they meet).
+        for (w in m.indices) { val t = de + w.toLong() * n * 1000L / sp.rate
+            if (s.gardesMan.any { t in it }) m[w] = true
+            if (s.silences.any { t in it }) m[w] = false }
+        return m
+    }
+
+    /** For each frame of the sound (the opening cards, then the plan's): is there voice or data (the noise is kept), or not. */
+    fun gardeParTrame(s: Session, plan: List<Trame>, nTitre: Int): BooleanArray =
+        BooleanArray(nTitre + plan.size) { k -> if (k < nTitre) true else plan[k - nTitre].let { tr -> tr !is Trame.Passe || s.gardes.any { tr.t in it } } }
+
+    /** For each frame of the sound (the opening cards, then the plan's): is there speech (the music is lowered), or not. */
+    fun paroleParTrame(s: Session, plan: List<Trame>, nTitre: Int): BooleanArray? = s.parole?.let { z ->
+        BooleanArray(nTitre + plan.size) { k -> k >= nTitre && plan[k - nTitre].let { tr -> tr is Trame.Passe && z.any { tr.t in it } } }
+    }
+
+    /** The credit line at the bottom of a frame [w]×[h]. */
+    fun creditSur(g: java.awt.Graphics2D, c: String, w: Int, h: Int) {
+        val dp = RenduPc.echelle(w, h)
+        g.font = RenduPc.police(13f * dp); g.color = Color(170, 185, 205)
+        g.drawString(c, (w - g.fontMetrics.stringWidth(c)) / 2f, h - 14f * dp)
     }
 
     /** How many frames the video holds: the card, the passes, the closing card. */
@@ -652,10 +804,23 @@ object SessionRenduPc {
         val plan = c.plan
         val avantP = debut(s, w, h); val apresP = fin(s, w, h)
         val total = c.trames
-        val wav = if (son != null && travail != null) File(travail, "session-" + System.nanoTime() + ".wav").also { RenduPc.ecritWav(source(s, plan, son), son.rate, it) } else null
+        // The recordings' sound, with the music chosen under it (lowered under a voice); the music alone when no recording.
+        val taux = son?.rate ?: 44_100
+        val tmp = travail ?: sortie.absoluteFile.parentFile
+        val musique = s.musique?.let { m -> MusiqueFilmPc.decode(ff, m.fichier, taux, total.toDouble() / FPS + 1) }
+        val reglageMus = s.musique?.let { m -> paroleParTrame(s, plan, avantP.sumOf { it.second })?.let { pa -> MusiqueFilmPc.Reglage(m.fichier, m.niveau, m.duck, m.credit, pa, FPS) } ?: m }
+        val wav = if ((son != null || musique != null) && tmp != null) File(tmp, "session-" + System.nanoTime() + ".wav").also { f ->
+            val voix = son?.let { source(s, plan, it) }
+            RenduPc.ecritWav(if (musique != null && s.musique != null) MusiqueFilmPc.mixe(voix, taux, musique, reglageMus!!, total.toLong() * taux / FPS) else voix!!, taux, f)
+        } else null
+        // The fade through black: at the ends, and where the opening cards meet the pass and the pass the closing cards.
+        val nTitre = avantP.sumOf { it.second }
+        val bornes = listOf(nTitre, nTitre + plan.size).filter { it in 1 until total }
+        val nd = if (s.fondu) Math.round(0.6 * FPS).toInt() else 0
         try {
-            return RenduPc.encode(ff, w, h, FPS, total, wav, sortie) { ecris ->
+            return RenduPc.encode(ff, w, h, FPS, total, wav, sortie) { ecris0 ->
                 var fait = 0
+                fun ecris(img: java.awt.image.BufferedImage) { ecris0(if (nd > 0) MusiqueFilmPc.assombri(img, MusiqueFilmPc.facteur(fait, total, bornes, nd)) else img) }
                 for ((dessin, n) in avantP) { val img = dessin(); repeat(n) { ecris(img); progres(++fait / total.toFloat()) } }
                 for (tr in plan) { ecris(image(s, tr, w, h)); progres(++fait / total.toFloat()) }
                 for ((dessin, n) in apresP) { val img = dessin(); repeat(n) { ecris(img); progres(++fait / total.toFloat()) } }
@@ -681,7 +846,7 @@ object SessionRenduPc {
         if (son.voix.isEmpty() || !s.son) return emptyList()
         val nTitre = debut(s, 1, 1).sumOf { it.second }
         val r = son.rate.toLong()
-        return son.voix.mapNotNull { (t, pcm) ->
+        return son.voix.filterNot { s.horsRepere(it.first) }.mapNotNull { (t, pcm) ->
             val k = plan.indexOfFirst { it is Trame.Passe && it.t >= t }.takeIf { it >= 0 } ?: return@mapNotNull null
             if (plan[k].t - t > VOIX_RETARD_MS) return@mapNotNull null
             ((nTitre + k).toLong() * r / FPS) to pcm
@@ -771,12 +936,17 @@ object SessionRenduPc {
         fun debut(n: Int) = n * r / FPS
         val allure = allure(s)
         val out = HashMap<Int, ShortArray>()
+        val masques = HashMap<Int, BooleanArray>()
         for (c in courses(s, plan) { son.sons.containsKey(it) && son.debuts.containsKey(it) }) {
             val sp = son.sons[c.i] ?: continue; val de = son.debuts[c.i] ?: continue
             val t0 = plan[c.de].t; val t1 = plan[c.a].t + duree(plan, c.a, allure)
             val l = (debut(nTitre + c.a + 1) - debut(nTitre + c.de)).toInt()
             val m = ((t1 - t0) * sp.rate / 1000).toInt().coerceAtLeast(1)
-            val src = ShortArray(m); sp.lis(maxOf(0L, (t0 - de) * sp.rate / 1000), src, m)
+            val s0 = maxOf(0L, (t0 - de) * sp.rate / 1000)
+            var src = ShortArray(m); sp.lis(s0, src, m)
+            // The radio's noise lowered where nothing is modulated: decided on the recording as it is (its own noise template, at its own
+            // speed), then carried through the speeding up with the rest of the sound.
+            if (s.attenuation > 0f || s.silences.isNotEmpty()) src = SquelchFilmPc.applique(src, s0, masques.getOrPut(c.i) { masqueDe(s, sp, de) }, sp.rate, if (s.attenuation > 0f) s.attenuation else s.silQuantite)
             // As long as the frames: in real time the nearest sample (no pitch changed); faster, atempo's.
             val tempo = (m.toDouble() / sp.rate) / (l.toDouble() / r)
             val piste = when {

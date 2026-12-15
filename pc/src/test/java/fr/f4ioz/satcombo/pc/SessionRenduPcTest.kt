@@ -16,6 +16,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import fr.f4ioz.satcombo.domain.SourcePcm
 import java.awt.Color
 import java.awt.image.BufferedImage
 import java.io.File
@@ -843,5 +844,440 @@ class SessionRenduPcTest {
         var diff = 0
         for (y in 0 until 180) for (x in 0 until 320) if (a.getRGB(x, y) != b.getRGB(x, y)) diff++
         assertTrue("$diff", diff > 1000)
+    }
+
+    @Test
+    fun le_logo_et_les_sous_titres_dans_les_images_et_les_cartes() {
+        val w = 1280; val h = 720
+        val base = SessionRenduPc.Session(scenes(), "passages", SessionRenduPc.Vitesses(passage = 30.0), titre = "Essai", vignettes = true)
+        val plan = SessionRenduPc.plan(base)
+        val tr = plan.first { it is SessionRenduPc.Trame.Passe && it.i == 1 } as SessionRenduPc.Trame.Passe
+        val lg = LogoFilmPc.Logo(java.awt.image.BufferedImage(40, 40, java.awt.image.BufferedImage.TYPE_INT_ARGB).also { b ->
+            for (y in 0 until 40) for (x in 0 until 40) b.setRGB(x, y, 0xFF00FF00.toInt()) }, 1f, 0f, 0.1f, 1f)
+        val st = listOf(SousTitresPc.Replique(tr.t - 500, tr.t + 5_000, "Bonjour la classe", "Hello class"))
+        val sans = SessionRenduPc.image(base, tr, w, h)
+        val avec = SessionRenduPc.image(SessionRenduPc.Session(scenes(), "passages", SessionRenduPc.Vitesses(passage = 30.0), titre = "Essai", vignettes = true,
+            logo = lg, soustitres = st), tr, w, h)
+        ImageIO.write(avec, "png", File(echantillons, "session-logo-soustitres.png"))
+        // The logo: its green at the top right corner (128 px wide), absent without it.
+        assertTrue(proche(avec.getRGB(w - 60, 60), Color(0, 255, 0), 4))
+        assertTrue(!proche(sans.getRGB(w - 60, 60), Color(0, 255, 0), 40))
+        // The subtitles: white text appears at the bottom, where there was none.
+        var blancs = 0
+        for (y in 350 until h) for (x in 300 until 980) if (((avec.getRGB(x, y) shr 8) and 255) > 235 && (avec.getRGB(x, y) and 255) > 235 && ((avec.getRGB(x, y) shr 16) and 255) > 235) blancs++
+        var blancsSans = 0
+        for (y in 350 until h) for (x in 300 until 980) if (((sans.getRGB(x, y) shr 8) and 255) > 235 && (sans.getRGB(x, y) and 255) > 235 && ((sans.getRGB(x, y) shr 16) and 255) > 235) blancsSans++
+        assertTrue("sous-titres $blancs / $blancsSans", blancs > blancsSans + 100)
+        // The mapping with the silences skipped: the frames run fast, then at real time over the spoken line; the first frame showing it is its start.
+        val sc = scenes(); val dt = sc[1].e.debutMs + 100_000L
+        val ligne = listOf(SousTitresPc.Replique(dt, dt + 4_000L, "Bonjour", "Hello"))
+        val s2 = SessionRenduPc.Session(sc, "passages", SessionRenduPc.Vitesses(passage = 30.0), son = true, soustitres = ligne, voix = SousTitresPc.plages(ligne),
+            enregistres = listOf(sc[1].e.debutMs..sc[1].e.finMs), sonAccelere = false)
+        val p2 = SessionRenduPc.plan(s2).filterIsInstance<SessionRenduPc.Trame.Passe>()
+        val premier = p2.first { SousTitresPc.ligneA(ligne, it.t) != null }
+        assertTrue("premier cadre ${premier.t - dt} ms apres le debut de la ligne", premier.t - dt in 0..130)
+        val dedans = p2.filter { it.t in dt..(dt + 3_000L) }
+        assertTrue(dedans.size >= 20)
+        assertTrue(dedans.zipWithNext().all { (a, b) -> b.t - a.t in 100..150 })
+        // The cards carry the logo too.
+        val carte = SessionRenduPc.debut(SessionRenduPc.Session(scenes(), "passages", SessionRenduPc.Vitesses(passage = 30.0), titre = "Essai", logo = lg), w, h)
+        assertTrue(carte.isNotEmpty())
+        assertTrue(proche(carte[0].first.invoke().getRGB(w - 60, 60), Color(0, 255, 0), 4))
+    }
+
+    @Test
+    fun une_video_avec_musique_fondu_logo_et_sous_titres() {
+        val ff = RenduPc.ffmpeg() ?: return
+        val musique = File(echantillons, "musique-essai.wav")
+        val g = ProcessBuilder(ff, "-y", "-loglevel", "error", "-f", "lavfi", "-i", "sine=frequency=440:duration=4", musique.path).redirectErrorStream(true).start()
+        g.inputStream.readBytes(); g.waitFor()
+        assertTrue(musique.isFile)
+        val sc = scenes().take(1)
+        val dt = sc[0].e.debutMs + 60_000L
+        val lg = LogoFilmPc.Logo(java.awt.image.BufferedImage(20, 20, java.awt.image.BufferedImage.TYPE_INT_ARGB).also { b -> for (y in 0 until 20) for (x in 0 until 20) b.setRGB(x, y, 0xFFFF8800.toInt()) }, 0.95f, 0.05f, 0.1f, 0.8f)
+        val un = SessionRenduPc.Session(sc, "passages", SessionRenduPc.Vitesses(passage = 60.0, image = 20.0), avant = 60_000L, apres = 30_000L, titre = null,
+            logo = lg, soustitres = listOf(SousTitresPc.Replique(dt, dt + 3000, "Bonjour", "Hello")), fondu = true, musique = MusiqueFilmPc.Reglage(musique, 0.3f, true))
+        val mp4 = SessionRenduPc.video(un, File(echantillons, "passage-musique.mp4")) {}!!
+        assertEquals(SessionRenduPc.trames(un).toDouble() / SessionRenduPc.FPS, duree(ff, mp4), 0.5)
+        // An audio stream is there (the music alone: no recording).
+        val p = ProcessBuilder(ff.replace("ffmpeg", "ffprobe"), "-v", "error", "-select_streams", "a", "-show_entries", "stream=codec_name", "-of", "csv=p=0", mp4.path).redirectErrorStream(true).start()
+        assertEquals("aac", p.inputStream.bufferedReader().readText().trim())
+    }
+
+    @Test
+    fun la_voix_sous_la_musique_garde_son_pas() {
+        // The film's sound is written by 8192-sample buffers (RenduPc.ecritWav): 8192 is not a whole number of 20 ms blocks at 24 kHz.
+        // The recording under the music must come out sample for sample — it used to skip 448 samples a buffer (+5.5 %: the
+        // subtitles, at the pictures' time, fell 15 s behind the voice over a 5 min film).
+        val rate = 24_000; val total = 60L * rate
+        val voix = ShortArray(total.toInt()) { i -> ((i % 30_000) - 15_000).toShort() }
+        val muette = ShortArray(rate)
+        val f = File.createTempFile("satme-mix", ".wav")
+        try {
+            RenduPc.ecritWav(MusiqueFilmPc.mixe(SourcePcm.de(voix), rate, muette, MusiqueFilmPc.Reglage(File("x"), 0.5f, true), total), rate, f)
+            val b = f.readBytes()
+            assertEquals(44 + 2 * total.toInt(), b.size)
+            var ecarts = 0
+            for (i in 0 until total.toInt()) { val v = ((b[44 + 2 * i].toInt() and 0xFF) or (b[45 + 2 * i].toInt() shl 8)).toShort(); if (v != voix[i]) ecarts++ }
+            assertEquals(0, ecarts)
+        } finally { f.delete() }
+        // Whatever the buffers' sizes, odd ones included.
+        for (taille in listOf(1, 7, 479, 481, 1000, 8192)) {
+            val src = MusiqueFilmPc.mixe(SourcePcm.de(voix.copyOf(5000)), rate, muette, MusiqueFilmPc.Reglage(File("x"), 0.5f, true), 5000)
+            val out = ShortArray(5000); var n = 0; val buf = ShortArray(taille)
+            while (n < out.size) { val k = src.lis(buf); if (k <= 0) break; System.arraycopy(buf, 0, out, n, k); n += k }
+            assertTrue("tampon $taille", out.contentEquals(voix.copyOf(5000)))
+        }
+    }
+
+    @Test
+    fun la_musique_baisse_sous_une_voix_et_le_fondu_assombrit() {
+        val rate = 8000; val total = 10L * rate
+        // A "voice" (300 Hz) from 5.5 s to 7 s; the music (1000 Hz) all along.
+        val voix = ShortArray(total.toInt()) { i -> val s = i / rate.toDouble(); if (s in 5.5..7.0) (8000 * Math.sin(2 * Math.PI * 300 * s)).toInt().toShort() else 0 }
+        val musique = ShortArray(rate) { i -> (10000 * Math.sin(2 * Math.PI * 1000 * i / rate.toDouble())).toInt().toShort() }
+        val out = ShortArray(total.toInt()); val src = MusiqueFilmPc.mixe(SourcePcm.de(voix), rate, musique, MusiqueFilmPc.Reglage(File("x"), 0.5f, true), total)
+        var n = 0; val b = ShortArray(4000); while (n < out.size) { val k = src.lis(b); if (k <= 0) break; System.arraycopy(b, 0, out, n, k); n += k }
+        assertEquals(out.size, n)
+        fun goertzel(a: Int, z: Int, f: Double): Double { var re = 0.0; var im = 0.0; for (i in a until z) { val w = 2 * Math.PI * f * i / rate; re += out[i] * Math.cos(w); im += out[i] * Math.sin(w) }; return Math.hypot(re, im) / (z - a) }
+        val libre = goertzel((4.0 * rate).toInt(), (4.5 * rate).toInt(), 1000.0)
+        val duck = goertzel((6.2 * rate).toInt(), (6.7 * rate).toInt(), 1000.0)
+        assertTrue("libre $libre duck $duck", duck < libre * 0.4 && duck > libre * 0.1)
+        // Faded in at the very start and out at the end.
+        assertTrue(goertzel(0, 800, 1000.0) < libre * 0.2)
+        // The music runs at its own constant pace for the film's whole length (here looped 10 times): the same tone, neither higher nor lower, late as early.
+        assertTrue(goertzel((8.0 * rate).toInt(), (8.5 * rate).toInt(), 1000.0) > 4 * goertzel((8.0 * rate).toInt(), (8.5 * rate).toInt(), 1100.0)); assertTrue(goertzel(total.toInt() - 800, total.toInt(), 1000.0) < libre * 0.2)
+        // The fade through black: dark at the first frame, whole in the middle, dipping at a boundary.
+        assertEquals(1f, MusiqueFilmPc.facteur(100, 200, listOf(50), 5), 0f)
+        assertTrue(MusiqueFilmPc.facteur(0, 200, listOf(50), 5) < 0.2f); assertTrue(MusiqueFilmPc.facteur(199, 200, listOf(50), 5) < 0.2f)
+        assertTrue(MusiqueFilmPc.facteur(50, 200, listOf(50), 5) < 0.2f)
+        val c = java.awt.image.BufferedImage(4, 4, java.awt.image.BufferedImage.TYPE_INT_RGB).also { it.setRGB(1, 1, 0xFFFFFF) }
+        assertEquals(0xFFFFFF, MusiqueFilmPc.assombri(c, 1f).getRGB(1, 1) and 0xFFFFFF)
+        assertTrue((MusiqueFilmPc.assombri(c, 0.5f).getRGB(1, 1) and 0xFF) in 120..135); assertEquals(0xFFFFFF, c.getRGB(1, 1) and 0xFFFFFF)
+    }
+
+    @Test
+    fun le_credit_de_la_musique_ia_ne_change_pas_la_duree() {
+        val w = 640; val h = 360
+        val rg = MusiqueFilmPc.Reglage(File("x"), 0.3f, true, "Musique générée par IA (ACE-Step 1.5, MIT)")
+        // The film's length is the same with and without the music, the margins before and after and the markers included.
+        for (recap in listOf(false, true)) for (marq in listOf(false, true)) {
+            fun session(m: MusiqueFilmPc.Reglage?): SessionRenduPc.Session {
+                val sc = scenes().take(1); val e = sc[0].e
+                return SessionRenduPc.Session(sc, "passages", SessionRenduPc.Vitesses(passage = 40.0, image = 10.0), recap = recap, avant = 240_000L, apres = 180_000L, musique = m, fondu = true,
+                    marqueurs = if (marq) mapOf(e.id to ((e.debutMs + 60_000L)..(e.finMs - 60_000L))) else emptyMap())
+            }
+            assertEquals("recap $recap marq $marq", SessionRenduPc.trames(session(null)), SessionRenduPc.trames(session(rg)))
+        }
+        val avec = SessionRenduPc.Session(scenes().take(1), "passages", SessionRenduPc.Vitesses(), recap = false, musique = rg)
+        assertTrue(SessionRenduPc.fin(avec, w, h).isEmpty())
+        // No closing card: the credit is on the last frames of the pass, not before.
+        val plan = SessionRenduPc.plan(avec).filterIsInstance<SessionRenduPc.Trame.Passe>()
+        fun bas(tr: SessionRenduPc.Trame.Passe): Int { val img = SessionRenduPc.image(avec, tr, w, h); var n = 0
+            for (y in h - 30 until h - 8) for (x in 150 until w - 150) { val c = img.getRGB(x, y); if ((c and 0xFF) in 150..215 && ((c shr 16) and 0xFF) in 140..185 && ((c shr 8) and 0xFF) in 160..200) n++ }; return n }
+        assertTrue("fin ${bas(plan.last())} milieu ${bas(plan[plan.size / 2])}", bas(plan.last()) > bas(plan[plan.size / 2]) + 12)
+        // With a closing card, the credit is on it.
+        val avec2 = SessionRenduPc.Session(scenes().take(1), "passages", SessionRenduPc.Vitesses(), recap = true, musique = rg)
+        val f = SessionRenduPc.fin(avec2, w, h); assertTrue(f.isNotEmpty())
+        val img = f.last().first(); var clair = 0; for (y in h - 40 until h) for (x in 0 until w) if ((img.getRGB(x, y) and 0xFF) > 150) clair++
+        assertTrue("credit $clair", clair > 60)
+    }
+
+    @Test
+    fun les_deux_marqueurs_remplacent_l_aos_et_le_los() {
+        val sc = scenes().take(1); val e = sc[0].e
+        fun s(m: Map<String, LongRange>) = SessionRenduPc.Session(sc, "passages", SessionRenduPc.Vitesses(hors = 1000.0, passage = 20.0, image = 5.0), avant = 300_000L, apres = 300_000L, marqueurs = m)
+        assertEquals(e.debutMs..e.finMs, s(emptyMap()).passages[0])
+        val deb = e.debutMs + 90_000L; val fin = e.finMs - 90_000L
+        assertEquals(deb..fin, s(mapOf(e.id to (deb..fin))).passages[0])
+        // Outside the window: brought back into it; crossed: kept apart.
+        val f = s(emptyMap()).fenetres[0]
+        val p = s(mapOf(e.id to ((f.first - 9_999_999L)..(f.last + 9_999_999L)))).passages[0]
+        assertEquals(f.first, p.first); assertEquals(f.last, p.last)
+        val croise = s(mapOf(e.id to (fin..deb))).passages[0]
+        assertTrue(croise.last > croise.first)
+        // What the markers mean: fast before the first one, the pass pace between, fast after the second; the film changes with them.
+        val a = SessionRenduPc.Allure(listOf(0L..1_000_000L), emptyList(), false, SessionRenduPc.Vitesses(1000.0, 20.0, 5.0), passages = listOf(300_000L..600_000L))
+        assertEquals(20.0, a.a(450_000L), 0.5); assertTrue(a.a(20_000L) > 500.0); assertTrue(a.a(980_000L) > 500.0)
+        assertTrue(SessionRenduPc.trames(s(emptyMap())) != SessionRenduPc.trames(s(mapOf(e.id to (deb..fin)))))
+        assertEquals(mapOf("a" to (5L..9L)), SessionRenduPc.marqueurs("""{"a":[5,9],"b":[9,5],"c":"x"}"""))
+        assertTrue(SessionRenduPc.marqueurs("pas du json").isEmpty())
+    }
+
+    @Test
+    fun hors_des_reperes_tout_est_accelere_et_muet_comme_a_l_apercu() {
+        val sc = scenes(avecSon = true).drop(1).take(1); val e = sc[0].e
+        val deb = e.debutMs + 120_000L; val fin = e.finMs - 120_000L
+        val v = SessionRenduPc.Vitesses(hors = 1000.0, passage = 20.0, image = 5.0)
+        // Activity heard, a real-time stretch and a voice, before the first marker, between them, and after the second.
+        val avant = (e.debutMs + 20_000L)..(e.debutMs + 80_000L); val dedans = (deb + 30_000L)..(deb + 90_000L); val apres = (fin + 30_000L)..(fin + 80_000L)
+        val ecoutes = listOf(avant, dedans, apres)
+        fun session(marq: Boolean) = SessionRenduPc.Session(sc, "passages", v, avant = 240_000L, apres = 240_000L, son = true,
+            accelere = ecoutes.map { JournalPassage.Segment(it.first, it.last, 1) }, entendus = ecoutes, enregistres = listOf((e.debutMs - 200_000L)..(e.finMs + 200_000L)),
+            voix = listOf((e.debutMs + 90_000L)..(e.debutMs + 100_000L), (deb + 100_000L)..(deb + 110_000L)),
+            marqueurs = if (marq) mapOf(e.id to (deb..fin)) else emptyMap())
+        val sans = session(false); val avec = session(true)
+        // Without markers the stretches play at ×1, as ever (the films already set keep their look).
+        assertEquals(1.0, SessionRenduPc.chronologie(sans).allure.a(avant.first + 20_000L), 0.01)
+        val c = SessionRenduPc.chronologie(avec)
+        // With them: fast before the first, ×1 between, fast after the second, whatever was heard outside.
+        assertTrue("avant ${c.allure.a(avant.first + 20_000L)}", c.allure.a(avant.first + 20_000L) > 100.0)
+        assertEquals(1.0, c.allure.a(dedans.first + 20_000L), 0.01)
+        assertTrue("apres ${c.allure.a(apres.first + 20_000L)}", c.allure.a(apres.first + 20_000L) > 100.0)
+        // No sound outside the markers, nothing imposed there, the paces by the pass only.
+        assertTrue(avec.enregistres.all { it.first >= deb && it.last <= fin })
+        assertTrue(avec.ecoute.all { it.first >= deb && it.last <= fin } && avec.actifs.all { it.first >= deb && it.last <= fin })
+        assertTrue(avec.imposes!!.all { it.deMs >= deb && it.aMs <= fin })
+        assertTrue(avec.horsRepere(avant.first) && avec.horsRepere(apres.first) && !avec.horsRepere(dedans.first))
+        // Shorter than without them (the heard parts outside no longer play in real time); the preview's timeline and the file's are one: the same frames.
+        assertTrue(SessionRenduPc.trames(avec) < SessionRenduPc.trames(sans))
+        val plan = SessionRenduPc.plan(avec).filterIsInstance<SessionRenduPc.Trame.Passe>()
+        assertEquals(SessionRenduPc.trames(avec), SessionRenduPc.chronologie(avec).trames)
+        // In the frames before the first marker the real time jumps (never ×1: 125 ms a frame there would be a step of 125 ms).
+        val av = plan.filter { it.t in avant }.zipWithNext().map { (a, b) -> b.t - a.t }
+        assertTrue("pas avant : $av", av.isEmpty() || av.all { it > 1000L })
+        // The music alongside: its length is the final timeline's, whatever the markers.
+        val rg = MusiqueFilmPc.Reglage(File("x"), 0.3f, true, null)
+        val avecM = SessionRenduPc.Session(sc, "passages", v, avant = 240_000L, apres = 240_000L, son = true, marqueurs = mapOf(e.id to (deb..fin)), musique = rg)
+        val sansM = SessionRenduPc.Session(sc, "passages", v, avant = 240_000L, apres = 240_000L, son = true, marqueurs = mapOf(e.id to (deb..fin)))
+        assertEquals(SessionRenduPc.trames(sansM), SessionRenduPc.trames(avecM))
+    }
+
+    /** The case of Olivier's export: a stretch chosen (« moment ») beginning after the AOS and ending after the LOS, the markers inside it. */
+    private fun momentAvecRepères(son: Boolean = true, musique: MusiqueFilmPc.Reglage? = null, st: Boolean = false, marq: Boolean = true,
+                                  deb: Long = 318_000L, fin: Long = 0L): SessionRenduPc.Session {
+        val sc = scenes(avecSon = son).drop(1).take(1); val e = sc[0].e
+        val morceau = (e.debutMs + 52_000L)..(e.finMs + 138_000L)
+        val ligne = listOf(SousTitresPc.Replique(e.debutMs + 330_000L, e.debutMs + 336_000L, "Bonjour", "Hello"))
+        return SessionRenduPc.Session(sc, "passages", SessionRenduPc.Vitesses(hors = 1000.0, passage = 20.0, image = 3.0), avant = 60_000L, apres = 200_000L, son = son,
+            morceau = morceau, ouverture = false, recap = false, musique = musique, soustitres = if (st) ligne else emptyList(), voix = if (st) SousTitresPc.plages(ligne) else emptyList(),
+            marqueurs = if (marq) mapOf(e.id to ((e.debutMs + deb)..(e.finMs + fin))) else emptyMap())
+    }
+
+    @Test
+    fun un_moment_choisi_respecte_les_reperes() {
+        val e = scenes()[1].e
+        assertTrue("passage trop court pour ce cas : ${e.dureeMs}", e.dureeMs > 330_000L)
+        val sans = SessionRenduPc.chronologie(momentAvecRepères(marq = false))
+        val deb = e.debutMs + 318_000L
+        // Without markers, a stretch chosen is real time throughout (as ever): 8 frames a second over the whole range.
+        val reel = (e.finMs + 138_000L) - (e.debutMs + 52_000L)
+        assertEquals(reel / 1000.0 * SessionRenduPc.FPS, sans.trames.toDouble(), 20.0)
+        for (variante in listOf(Triple(true, null as MusiqueFilmPc.Reglage?, false), Triple(false, null, true), Triple(true, MusiqueFilmPc.Reglage(File("x"), 0.3f, true, "IA"), true))) {
+            val s = momentAvecRepères(son = variante.first, musique = variante.second, st = variante.third)
+            val c = SessionRenduPc.chronologie(s)
+            // Before the first marker and after the second: fast; between: real time.
+            assertTrue("avant ${c.allure.a(e.debutMs + 150_000L)}", c.allure.a(e.debutMs + 150_000L) > 100.0)
+            assertEquals(1.0, c.allure.a(deb + 20_000L), 0.01)
+            assertTrue("apres ${c.allure.a(e.finMs + 100_000L)}", c.allure.a(e.finMs + 100_000L) > 100.0)
+            // The film is far shorter than the range (only the pass between the markers runs in real time).
+            val entre = (e.finMs - deb) / 1000.0 * SessionRenduPc.FPS
+            assertTrue("${c.trames} images pour ${sans.trames}", c.trames < entre + 0.2 * sans.trames && c.trames < sans.trames * 0.8)
+            assertEquals(SessionRenduPc.trames(s), c.trames)
+            assertTrue(s.enregistres.none { it.first < deb && it.last >= e.debutMs + 52_000L })
+        }
+        // The same with and without the music: one length.
+        assertEquals(SessionRenduPc.trames(momentAvecRepères(son = false)), SessionRenduPc.trames(momentAvecRepères(son = false, musique = MusiqueFilmPc.Reglage(File("x"), 0.3f, true, null))))
+    }
+
+    @Test
+    fun un_moment_avec_reperes_rendu_par_ffmpeg_est_plus_court_que_la_plage() {
+        val ff = RenduPc.ffmpeg() ?: return
+        val e = scenes()[1].e
+        // Markers: only the last 40 s of the pass in real time; the rest of the stretch chosen runs fast.
+        val s = momentAvecRepères(son = false, deb = e.dureeMs - 40_000L)
+        val reel = ((e.finMs + 138_000L) - (e.debutMs + 52_000L)) / 1000.0
+        val mp4 = SessionRenduPc.video(s, File(echantillons, "moment-reperes.mp4")) {}!!
+        val d = duree(ff, mp4)
+        assertEquals(SessionRenduPc.trames(s).toDouble() / SessionRenduPc.FPS, d, 0.5)
+        assertTrue("duree $d s pour une plage reelle de $reel s", d < reel * 0.4 && d > 40.0)
+    }
+
+    @Test
+    fun le_bruit_de_la_radio_baisse_hors_parole_et_donnees() {
+        val rate = 8000; val fps = SessionRenduPc.FPS; val total = 8 * rate
+        // Noise all along (a 3 kHz tone), a "voice" (300 Hz) from 3 s to 5 s.
+        val son = ShortArray(total) { i -> val t = i / rate.toDouble(); ((3000 * Math.sin(2 * Math.PI * 3000 * t)) + (if (t in 3.0..5.0) 8000 * Math.sin(2 * Math.PI * 300 * t) else 0.0)).toInt().toShort() }
+        val garde = BooleanArray(8 * fps) { k -> k / fps.toDouble() in 3.0..5.0 }
+        fun passe(q: Float): ShortArray { val s = MusiqueFilmPc.attenue(SourcePcm.de(son), rate, garde, fps, q); val o = ShortArray(total); var n = 0; val b = ShortArray(1000)
+            while (n < total) { val k = s.lis(b); if (k <= 0) break; System.arraycopy(b, 0, o, n, k); n += k }; assertEquals(total, n); return o }
+        fun niveau(a: ShortArray, de: Double, vers: Double, f: Double): Double { var re = 0.0; var im = 0.0
+            for (i in (de * rate).toInt() until (vers * rate).toInt()) { val w = 2 * Math.PI * f * i / rate; re += a[i] * Math.cos(w); im += a[i] * Math.sin(w) }; return Math.hypot(re, im) / ((vers - de) * rate) }
+        val nul = passe(0f); val mi = passe(0.7f); val plein = passe(1f)
+        assertTrue(nul.contentEquals(son))
+        // Outside the voice: the noise at 30 % (70 % removed), at 0 with 100 %; in the voice it is whole.
+        assertEquals(0.3, niveau(mi, 6.0, 7.5, 3000.0) / niveau(son, 6.0, 7.5, 3000.0), 0.03)
+        assertTrue(niveau(plein, 6.0, 7.5, 3000.0) < 0.02 * niveau(son, 6.0, 7.5, 3000.0))
+        assertEquals(1.0, niveau(mi, 3.5, 4.5, 300.0) / niveau(son, 3.5, 4.5, 300.0), 0.03)
+        // No click: the change is smooth (the largest step between samples stays near the signal's own).
+        var pas = 0; for (i in 1 until total) pas = maxOf(pas, Math.abs(plein[i] - plein[i - 1]))
+        var pasSon = 0; for (i in 1 until total) pasSon = maxOf(pasSon, Math.abs(son[i] - son[i - 1]))
+        assertTrue("saut $pas / $pasSon", pas <= pasSon + 200)
+        // The frames kept: the voice, data and pictures marked; the others lowered; the film's length is untouched.
+        val sc = scenes(avecSon = true).drop(1).take(1); val e = sc[0].e
+        val a = SessionRenduPc.Session(sc, "passages", SessionRenduPc.Vitesses(passage = 40.0), attenuation = 0.7f, gardes = listOf((e.debutMs + 100_000L)..(e.debutMs + 140_000L)))
+        val b = SessionRenduPc.Session(sc, "passages", SessionRenduPc.Vitesses(passage = 40.0))
+        assertEquals(SessionRenduPc.trames(b), SessionRenduPc.trames(a))
+        val plan = SessionRenduPc.plan(a); val g = SessionRenduPc.gardeParTrame(a, plan, 0)
+        assertEquals(plan.size, g.size)
+        assertTrue(g.indices.any { g[it] } && g.indices.any { !g[it] })
+        assertTrue(plan.indices.all { k -> val t = (plan[k] as? SessionRenduPc.Trame.Passe)?.t; t == null || g[k] == (t in (e.debutMs + 100_000L)..(e.debutMs + 140_000L)) })
+    }
+
+    /** The real recording of the ISS pass (17:43) through the film's own path: the sound of a stretch chosen, with and without the squelch. */
+    @Test
+    fun le_film_d_un_vrai_enregistrement_baisse_le_souffle() {
+        val ff = RenduPc.ffmpeg() ?: return
+        val wav = File(System.getProperty("user.home"), ".satme/enregistrements/SatMe_ISS_20261116_164351Z.wav")
+        org.junit.Assume.assumeTrue("enregistrement absent", wav.isFile)
+        val sc = scenes(avecSon = true).drop(1).take(1); val e = sc[0].e
+        // The recording laid on this pass's time: its start at the pass's AOS - 60 s; the stretch chosen: 3 minutes from the 5th minute.
+        val origine = e.debutMs - 60_000L
+        val dossier = File(echantillons, "reel").apply { mkdirs() }
+        val sp = fr.f4ioz.satcombo.domain.SonPassage.fabrique(listOf(fr.f4ioz.satcombo.domain.SonPassage.Morceau(wav, origine, 0L, 680_000L)), origine, origine + 680_000L, dossier, JournalPc.decodeur)!!
+        try {
+            val morceau = (origine + 300_000L)..(origine + 360_000L)
+            fun rend(att: Float): DoubleArray {
+                val s = SessionRenduPc.Session(sc, "passages", SessionRenduPc.Vitesses(passage = 40.0), avant = 600_000L, apres = 600_000L, son = true, morceau = morceau, ouverture = false, recap = false,
+                    enregistres = listOf(origine..(origine + 680_000L)), attenuation = att, gardes = emptyList())
+                val mp4 = SessionRenduPc.video(s, File(echantillons, "reel-$att.mp4"), SessionRenduPc.Son(mapOf(0 to sp), mapOf(0 to origine), sp.rate), dossier) {}!!
+                val pcm = File(echantillons, "reel-$att.pcm")
+                ProcessBuilder(ff, "-y", "-v", "error", "-i", mp4.path, "-vn", "-ac", "1", "-ar", "24000", "-f", "s16le", pcm.path).redirectErrorStream(true).start().let { it.inputStream.readBytes(); it.waitFor() }
+                val b = pcm.readBytes(); val a = ShortArray(b.size / 2) { i -> ((b[2 * i].toInt() and 0xFF) or (b[2 * i + 1].toInt() shl 8)).toShort() }
+                return DoubleArray(a.size / 24_000) { sec -> var q = 0.0; for (i in sec * 24_000 until (sec + 1) * 24_000) q += a[i].toDouble() * a[i]; 20 * Math.log10(Math.sqrt(q / 24_000) + 1e-9) }
+            }
+            val sans = rend(0f); val avec = rend(1f)
+            System.err.println("REEL sans : " + sans.map { it.toInt() } + "\nREEL avec : " + avec.map { it.toInt() })
+            val bas = sans.indices.count { sans[it] - avec[it] >= 30.0 }
+            assertTrue("secondes baissees de 30 dB : $bas / ${sans.size}", bas >= sans.size / 3)
+        } finally { sp.close() }
+    }
+
+    @Test
+    fun les_zones_vides_a_la_main() {
+        val (c, g) = SessionRenduPc.zonesSilence("1000-2000, g:5000-6000,3-1,abc,7000-7500")
+        assertEquals(listOf(1000L..2000L, 7000L..7500L), c); assertEquals(listOf(5000L..6000L), g)
+        assertTrue(SessionRenduPc.zonesSilence("").first.isEmpty())
+        // The cut: the zone's windows closed whatever the squelch says (off here: all open before), the kept ones opened again.
+        val rate = 24_000; val n = SquelchFilmPc.fenetre(rate)
+        val sc = scenes(avecSon = true).drop(1).take(1)
+        val s = SessionRenduPc.Session(sc, "passages", SessionRenduPc.Vitesses(), son = true, silences = listOf(1_000L..3_000L), gardesMan = listOf(2_000L..2_500L))
+        val dossier = File(echantillons, "sil").apply { mkdirs() }
+        val son = ShortArray(5 * rate) { 3000 }
+        val tmp = File(dossier, "zone.wav")
+        RenduPc.ecritWav(SourcePcm.de(son), rate, tmp)
+        val sp = fr.f4ioz.satcombo.domain.SonPassage.fabrique(listOf(fr.f4ioz.satcombo.domain.SonPassage.Morceau(tmp, 0L, 0L, 5_000L)), 0L, 5_000L, dossier, JournalPc.decodeur)!!
+        try {
+            val m = SessionRenduPc.masqueDe(s, sp, 0L)
+            fun ouvert(ms: Long) = m[(ms * rate / 1000 / n).toInt()]
+            assertTrue(ouvert(500)); assertTrue(!ouvert(1_200)); assertTrue(!ouvert(1_800)); assertTrue(!ouvert(2_800)); assertTrue(ouvert(4_000))
+            // The cut wins where a kept zone lies inside a cut one.
+            assertTrue(!ouvert(2_200))
+            // Applied: the cut zone silent at 100 %, the rest whole, with an eased edge.
+            val out = SquelchFilmPc.applique(son, 0L, m, rate, 1f)
+            assertEquals(3000.0, out[(0.5 * rate).toInt()].toDouble(), 2.0); assertEquals(0.0, out[(1.5 * rate).toInt()].toDouble(), 2.0); assertEquals(3000.0, out[(4 * rate).toInt()].toDouble(), 2.0)
+            assertTrue(out[(1.0 * rate).toInt() + 100] in 0..3000)
+        } finally { sp.close() }
+    }
+
+    @Test
+    fun les_intros_des_mascottes() {
+        val sc = scenes().take(1)
+        val info = IntroFilmPc.Info("ISS", "F4IOZ", "JN18DU", "2026-11-16")
+        val w = 640; val h = 360
+        for (qui in listOf(MascottesBoitier.Qui.GAMMA, MascottesBoitier.Qui.KEPLER, MascottesBoitier.Qui.DOPPLER)) for (style in IntroFilmPc.STYLES) {
+            val r = IntroFilmPc.Reglage(qui, style, 3, true)
+            val n = IntroFilmPc.nbImages(r); assertEquals(24, n)
+            val a = IntroFilmPc.image(0, r, info, w, h); val m = IntroFilmPc.image(n / 2, r, info, w, h); val z = IntroFilmPc.image(n - 1, r, info, w, h)
+            fun diff(x: BufferedImage, y: BufferedImage): Int { var d = 0; for (j in 0 until h step 2) for (i in 0 until w step 2) if (x.getRGB(i, j) != y.getRGB(i, j)) d++; return d }
+            assertTrue("$qui $style : l'image bouge ${diff(a, m)}", diff(a, m) > 300 && diff(m, z) > 300)
+            // The last frame holds the title: the SatMe mark's cyan and the satellite in gold at the right.
+            var or = 0; for (j in 0 until h) for (i in w / 2 until w) if (proche(z.getRGB(i, j), Color(0xFF, 0xC9, 0x4D), 30)) or++
+            assertTrue("$qui $style titre $or", or > 60)
+            if (qui == MascottesBoitier.Qui.KEPLER && style == "entree") { ImageIO.write(m, "png", File(echantillons, "intro-kepler-entree.png")); ImageIO.write(z, "png", File(echantillons, "intro-kepler-fin.png")) }
+            if (style == "radio") ImageIO.write(m, "png", File(echantillons, "intro-" + qui.name.lowercase() + "-radio.png"))
+            if (style == "satellite" && qui == MascottesBoitier.Qui.GAMMA) ImageIO.write(IntroFilmPc.image(n * 3 / 5, r, info, w, h), "png", File(echantillons, "intro-gamma-satellite.png"))
+            ImageIO.write(IntroFilmPc.imageOutro(IntroFilmPc.nbOutro() / 2, r, info, w, h), "png", File(echantillons, "outro-" + qui.name.lowercase() + ".png"))
+        }
+        // Added before the film: its seconds in the length, nothing else changes (the music and the credit included).
+        fun trames(r: IntroFilmPc.Reglage?, rg: MusiqueFilmPc.Reglage? = null) = SessionRenduPc.trames(SessionRenduPc.Session(sc, "passages", SessionRenduPc.Vitesses(passage = 40.0), intro = r, musique = rg))
+        val base = trames(null)
+        assertEquals(base + 3 * SessionRenduPc.FPS, trames(IntroFilmPc.Reglage(MascottesBoitier.Qui.DOPPLER, "radio", 3)))
+        assertEquals(base + 10 * SessionRenduPc.FPS, trames(IntroFilmPc.Reglage(MascottesBoitier.Qui.KEPLER, "entree", 10)))
+        assertEquals(base + 6 * SessionRenduPc.FPS + 3 * SessionRenduPc.FPS, trames(IntroFilmPc.Reglage(MascottesBoitier.Qui.GAMMA, "satellite", 6, true)))
+        assertEquals(trames(IntroFilmPc.Reglage(MascottesBoitier.Qui.GAMMA, "radio", 3, true)), trames(IntroFilmPc.Reglage(MascottesBoitier.Qui.GAMMA, "radio", 3, true), MusiqueFilmPc.Reglage(File("x"), 0.3f, true, "IA")))
+        // Off: the usual (the opening cards as they were).
+        assertEquals(SessionRenduPc.debut(SessionRenduPc.Session(sc, "passages", SessionRenduPc.Vitesses()), w, h).size, SessionRenduPc.debut(SessionRenduPc.Session(sc, "passages", SessionRenduPc.Vitesses(), intro = null), w, h).size)
+        assertNull(IntroFilmPc.reglage("", "entree", "3", false)); assertEquals("entree", IntroFilmPc.reglage("kepler", "zz", "7", false)!!.style)
+    }
+
+    @Test
+    fun le_titre_dans_la_bulle_et_le_trio() {
+        val w = 640; val h = 360
+        val long = "Passage exceptionnel de la Station spatiale internationale avec une classe d'école et l'astronaute OR4ISS depuis le Canada, une très longue histoire à raconter"
+        val info = IntroFilmPc.Info("ISS", "F4IOZ", "JN18DU", "2026-11-16", long)
+        val g0 = BufferedImage(w, h, BufferedImage.TYPE_INT_RGB).createGraphics()
+        // The text is fitted: lines no wider than the box, not taller, even for a very long title; a word too long is cut.
+        for (txt in listOf("Court", long, "Supercalifragilisticexpialidocious".repeat(4))) {
+            val (f, l) = IntroFilmPc.ajuste(g0, txt, 200.0, 70.0, 22f, 8f)
+            val fm = g0.getFontMetrics(f)
+            assertTrue("largeur $txt", l.all { fm.stringWidth(it) <= 200 }); assertTrue("hauteur $txt : ${l.size}", l.size * fm.height <= 70 || f.size2D <= 8f)
+        }
+        // The bubble says the title (or the text asked, or the mascot's words).
+        val rT = IntroFilmPc.reglage("kepler", "entree", "3", false, "titre", "")!!
+        assertEquals(long, IntroFilmPc.texteBulle(rT, info))
+        assertEquals("Mon mot", IntroFilmPc.texteBulle(IntroFilmPc.reglage("kepler", "entree", "3", false, "libre", " Mon mot ")!!, info))
+        assertTrue(IntroFilmPc.texteBulle(IntroFilmPc.reglage("kepler", "entree", "3", false)!!, info).contains("ISS"))
+        assertEquals("ISS · 2026-11-16", IntroFilmPc.texteBulle(rT, IntroFilmPc.Info("ISS", "", "", "2026-11-16")))
+        // The title in the bubble: the bubble (white) stays inside the frame, with text (dark) in it, on every frame where it shows.
+        val dossier = echantillons
+        for (k in listOf(12, 13, 14)) {
+            val img = IntroFilmPc.image(k, rT, info, w, h)
+            var blancs = 0; var xmin = w; var xmax = 0; for (j in 0 until h) for (i in 0 until w) if (img.getRGB(i, j) and 0xFFFFFF == 0xFFFFFF) { blancs++; xmin = minOf(xmin, i); xmax = maxOf(xmax, i) }
+            assertTrue("bulle $k : $blancs", blancs > 3000 && xmin >= 0 && xmax < w)
+            if (k == 14) ImageIO.write(img, "png", File(dossier, "intro-titre-bulle.png"))
+        }
+        // The trio: they come in one after the other, move, and end around the title; 3, 6 and 10 s.
+        val trio = IntroFilmPc.reglage("trio", "x", "3", true, "titre", "")!!
+        assertEquals("trio", trio.style)
+        val n = IntroFilmPc.nbImages(trio); assertEquals(24, n)
+        val f0 = IntroFilmPc.image(0, trio, info, w, h); val f1 = IntroFilmPc.image(5, trio, info, w, h); val f2 = IntroFilmPc.image(10, trio, info, w, h)
+        val f3 = IntroFilmPc.image(15, trio, info, w, h); val fz = IntroFilmPc.image(n - 1, trio, info, w, h)
+        fun diff(x: BufferedImage, y: BufferedImage): Int { var d = 0; for (j in 0 until h step 2) for (i in 0 until w step 2) if (x.getRGB(i, j) != y.getRGB(i, j)) d++; return d }
+        assertTrue(diff(f0, f1) > 200 && diff(f1, f2) > 300 && diff(f2, f3) > 300 && diff(f3, fz) > 300)
+        // Their three colours are there at the end (Gamma's blue, Kepler's gold, Doppler's orange) and the title's gold.
+        fun couleur(img: BufferedImage, c: Color) = (0 until h step 2).sumOf { j -> (0 until w step 2).count { i -> proche(img.getRGB(i, j), c, 18) } }
+        assertTrue(couleur(fz, Color(0x4F, 0xC3, 0xFF)) > 150); assertTrue(couleur(fz, Color(0xF2, 0xB5, 0x44)) > 150); assertTrue(couleur(fz, Color(0xFF, 0x7A, 0x59)) > 150)
+        for (kk in listOf(2, 6, 10, 14, 18, 23)) ImageIO.write(IntroFilmPc.image(kk, trio, info, w, h), "png", File(dossier, "trio-$kk.png"))
+        // The mark says SatMe once: its text is not written a second time (the white title text is gone from the closing frame).
+        val kz = IntroFilmPc.image(23, IntroFilmPc.reglage("kepler", "entree", "3", false)!!, info, w, h)
+        ImageIO.write(kz, "png", File(dossier, "intro-fin-un-satme.png"))
+        // The length: the trio's seconds are added, a closing too.
+        val base = SessionRenduPc.trames(SessionRenduPc.Session(scenes().take(1), "passages", SessionRenduPc.Vitesses(passage = 40.0)))
+        assertEquals(base + 10 * SessionRenduPc.FPS, SessionRenduPc.trames(SessionRenduPc.Session(scenes().take(1), "passages", SessionRenduPc.Vitesses(passage = 40.0), intro = IntroFilmPc.reglage("trio", "", "10", false))))
+    }
+
+    @Test
+    fun les_zones_automatiques_corrigees_a_la_main() {
+        fun seg(d: Long, a: Long, v: Int) = JournalPassage.Segment(d, a, v)
+        val base = listOf(seg(0, 10_000, 10), seg(10_000, 30_000, 1), seg(30_000, 60_000, 10))
+        // Nothing forced: as detected. Forced fast over the middle of the ×1 stretch: the ×1 shrinks, the fast pace there; forced ×1 over a fast stretch: ×1 there.
+        assertEquals(base, SessionRenduPc.corrigeSegments(base, emptyList(), emptyList(), false, 10))
+        val a = SessionRenduPc.corrigeSegments(base, listOf(40_000L..50_000L), listOf(15_000L..20_000L), false, 8)
+        fun vitesseA(l: List<JournalPassage.Segment>, t: Long) = l.first { t >= it.deMs && t < it.aMs }.vitesse
+        assertEquals(1, vitesseA(a, 12_000)); assertEquals(8, vitesseA(a, 17_000)); assertEquals(1, vitesseA(a, 25_000))
+        assertEquals(1, vitesseA(a, 45_000)); assertEquals(10, vitesseA(a, 35_000)); assertEquals(10, vitesseA(a, 55_000))
+        assertTrue(a.zipWithNext().all { (x, y) -> x.aMs <= y.deMs })
+        // The automatic ones taken over (set aside): only what is forced to ×1 stays at ×1.
+        val b = SessionRenduPc.corrigeSegments(base, listOf(12_000L..22_000L), emptyList(), true, 10)
+        assertEquals(listOf(seg(12_000, 22_000, 1)), b)
+        // Through the film: a stretch forced to ×1 in a quiet part plays in real time; one forced fast inside the ×1 stretch does not.
+        val sc = scenes(avecSon = true).drop(1).take(1); val e = sc[0].e
+        fun s(l: List<JournalPassage.Segment>) = SessionRenduPc.Session(sc, "passages", SessionRenduPc.Vitesses(hors = 1000.0, passage = 40.0, image = 5.0), avant = 60_000L, apres = 60_000L, son = true, accelere = l)
+        val auto = listOf(seg(e.debutMs + 60_000L, e.debutMs + 100_000L, 1))
+        val avec = SessionRenduPc.corrigeSegments(auto, listOf((e.debutMs + 150_000L)..(e.debutMs + 170_000L)), listOf((e.debutMs + 70_000L)..(e.debutMs + 90_000L)), false, 10)
+        val a0 = SessionRenduPc.chronologie(s(auto)).allure; val a1 = SessionRenduPc.chronologie(s(avec)).allure
+        assertEquals(1.0, a0.a(e.debutMs + 80_000L), 0.01); assertTrue(a1.a(e.debutMs + 80_000L) > 3.0)
+        assertTrue(a0.a(e.debutMs + 160_000L) > 3.0); assertEquals(1.0, a1.a(e.debutMs + 160_000L), 0.01)
     }
 }

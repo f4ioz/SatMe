@@ -13,6 +13,8 @@ import fr.f4ioz.satcombo.plateforme.Stockage
 import fr.f4ioz.satcombo.sdr.Dsp
 import fr.f4ioz.satcombo.telemesure.Ao40Fec
 import fr.f4ioz.satcombo.telemesure.BlocP3
+import fr.f4ioz.satcombo.telemesure.CalageTlm
+import fr.f4ioz.satcombo.sstv.CibleAfc
 import fr.f4ioz.satcombo.telemesure.DecodeurTelemesure
 import fr.f4ioz.satcombo.telemesure.DecodeurTelemesure.Profil
 import fr.f4ioz.satcombo.telemesure.RecepteurGenesis
@@ -239,7 +241,10 @@ class TelemesurePc(
     init {
         genesis.capture = genesisCapture
         // A message ended (from the sound's thread): queued, written down by [verifieVoix].
-        genesis.voix.surFin = { o -> if (genesisTranscrit && voixFinies.size < MAX_VOIX_FINIES) voixFinies.add(o) }
+        genesis.voix.surFin = { o ->
+            if (genesisTranscrit && voixFinies.size < MAX_VOIX_FINIES) voixFinies.add(o)
+            runCatching { direct.evenement("voix", o.optString("sat"), (o.optDouble("duree", 0.0)).toString(), (o.optJSONArray("recus")?.length() ?: 0).toString()) }
+        }
         genesis.contexte = {
             val s = suiviGenesis()
             RecepteurGenesis.Contexte(s?.first.orEmpty(), s?.second ?: 0, essai = sonFictif(), enVue = s != null && suiviEnVue())
@@ -633,7 +638,8 @@ class TelemesurePc(
         o.put("etat", JSONObject().put("actif", e.actif).put("bits", e.bits).put("trames", e.trames).put("crcFaux", e.crcFaux)
             .put("afcHz", Math.round(e.afcHz)).put("niveauDb", Math.round(e.niveauDb * 10) / 10.0).put("plancherDb", Math.round(e.plancherDb * 10) / 10.0)
             .put("presence", e.presence).put("signal", e.signal).put("perdus", e.perdus).put("derniereMs", e.derniereMs)
-            .put("source", e.source).put("crete", Math.round(e.crete * 1000) / 1000.0).put("rate", e.rate))
+            .put("source", e.source).put("crete", Math.round(e.crete * 1000) / 1000.0).put("rate", e.rate)
+            .put("uspTrames", e.uspTrames).put("uspEchecs", e.uspEchecs))
         val l = (paquets.trames.take(40) + essaiPaquets.trames.take(40)).sortedByDescending { it.t }.take(40)
         o.put("trames", JSONArray(l.map { RecepteurPaquets.json(it).put("hex", it.hex()) }))
         val imgs = JSONArray()
@@ -740,6 +746,7 @@ class TelemesurePc(
                 sidsActif = on
             }
             "paquets/essai" -> if (!lanceEssaiPaquets()) return erreur("un essai est déjà en cours")
+            "calage" -> calageActif = q["on"] == "1"
             "paquets/vide" -> { paquets.vide(); essaiPaquets.vide() }
             "genesis" -> genesisActif = q["on"] == "1"
             "genesis/source" -> genesisSource = q["v"].orEmpty()
@@ -840,6 +847,298 @@ class TelemesurePc(
         if (du > 5) runCatching { Thread.sleep(minOf(du, 500L)) }
     }
 
+    // ---------------------------------------------------------------- « Direct »: what a pass brings, live (receive only)
+
+    /** The live view's state: counters of the pass, log, curves. */
+    val direct = DirectTlmPc(horloge)
+    /** The followed satellite, where it is, what is tuned (set by Main). */
+    @Volatile var contexteDirect: () -> DirectTlmPc.Contexte = { DirectTlmPc.Contexte() }
+
+    /** The receiver's automatic tuning (off by default, kept). */
+    var calageActif: Boolean
+        get() = stockage.getBoolean(CLE_CALAGE, false)
+        set(v) { stockage.edit().putBoolean(CLE_CALAGE, v).apply(); if (!v) rendCalage() }
+    /**
+     * What the tuning may move for a source ([CALAGE_IQ], [CALAGE_GENESIS_CARTE], [CALAGE_GENESIS_SDR], [CALAGE_BPSK]):
+     * the receiver's RX fine tuning only; null: nothing to move. Set by Main.
+     */
+    @Volatile var cibleCalage: (String) -> CibleAfc? = { null }
+
+    private var calage: CalageTlm? = null
+    private var calageSource = ""
+    private var calagePos: Long? = null
+    private var calageSens = 1
+    private var calageDispo = false
+    @Volatile private var calageEtatJson = JSONObject()
+
+    private val tlmRecentes = java.util.ArrayDeque<JSONObject>()
+    private var vuGenT = 0L
+    private var vuPaqT = 0L
+    private var vuLeoT = 0L
+    private var vuBaliseT = 0L
+    private val vuRecus = HashMap<String, Int>()
+    private val vuComplete = HashSet<String>()
+    private var vuTramesPaquets = 0
+    private var vuCalageGen = 0
+    private var vuCalageLeo = 0
+    private var etatRxPrec = ""
+    private var dernierEcart: Double? = null
+    @Volatile private var cumulsVus = DirectTlmPc.Cumuls()
+    @Volatile private var jsonDirectCache: Pair<Long, JSONObject>? = null
+
+    /** The frames and counters of every decoder, as the live view counts them. */
+    private fun cumuls(): DirectTlmPc.Cumuls {
+        val g = genesis.etat; val p = paquets.etat
+        val l = leo?.etat; val b = canaux?.balise()?.second?.etat
+        return DirectTlmPc.Cumuls(g.trames + p.trames + (l?.trames ?: 0) + (b?.trames ?: 0), g.crcFaux + p.crcFaux + (l?.crcFaux ?: 0) + (b?.crcFaux ?: 0),
+            g.ssdv, g.voix)
+    }
+
+    private fun derniereMs(): Long = maxOf(genesis.etat.derniereMs, paquets.etat.derniereMs, leo?.etat?.derniereMs ?: 0L, canaux?.balise()?.second?.etat?.derniereMs ?: 0L)
+
+    private fun garderRecente(o: JSONObject) {
+        synchronized(tlmRecentes) { tlmRecentes.addFirst(o); while (tlmRecentes.size > 8) tlmRecentes.pollLast() }
+    }
+
+    /**
+     * One step of the live view, about once a second ([demarreDirect]'s thread; the tests call it): new frames, pictures and
+     * messages go to the log, the counters and curves move, the automatic tuning takes its step.
+     */
+    fun echantillonne(now: Long = horloge()) {
+        val ctx = runCatching { contexteDirect() }.getOrDefault(DirectTlmPc.Contexte())
+        val c = cumuls()
+        cumulsVus = c
+        // The offset the tuning would use, the curve's one.
+        val g = genesis.etat; val p = paquets.etat
+        val ecart: Double? = when {
+            p.actif && p.source != "son" && p.trames > 0 && now - p.derniereMs < 60_000L -> p.afcHz
+            else -> null
+        }
+        dernierEcart = ecart
+        val neuf = direct.tick(now, ctx, c, derniereMs(), ecart)
+        if (neuf) { vuRecus.clear(); rendCalage() }
+        // Telemetry heard (not the voice packets, not the tests).
+        for (t in genesis.trames.filter { it.t > vuGenT && !it.essai && it.trame.type != fr.f4ioz.satcombo.telemesure.Genesis.TYPE_CODEC2 }.sortedBy { it.t }) {
+            vuGenT = t.t
+            val j = RecepteurGenesis.json(t)
+            direct.evenement("tlm", t.trame.nomType, t.trame.brut.size.toString(), t.profil, t.t)
+            garderRecente(JSONObject().put("t", t.t).put("src", "GENESIS").put("nom", t.trame.nomType).put("texte", j.optString("texte")))
+        }
+        genesis.trames.maxOfOrNull { it.t }?.let { if (it > vuGenT) vuGenT = it }
+        for (t in paquets.trames.filter { it.t > vuPaqT && !it.essai }.sortedBy { it.t }) {
+            vuPaqT = t.t
+            if (t.ssdv.isNotEmpty()) continue
+            val a = t.ax25
+            direct.evenement("trame", if (a != null) a.ligne() else t.format, t.octets.size.toString(), "", t.t)
+            garderRecente(JSONObject().put("t", t.t).put("src", t.format).put("nom", if (a != null) a.ligne() else t.format)
+                .put("texte", RecepteurPaquets.json(t).optJSONObject("ax25")?.optString("texte")?.takeIf { it.isNotEmpty() } ?: RecepteurPaquets.lisible(t.octets)))
+        }
+        paquets.trames.maxOfOrNull { it.t }?.let { if (it > vuPaqT) vuPaqT = it }
+        leo?.let { d ->
+            for (t in d.trames.filter { it.t > vuLeoT && !it.essai }.sortedBy { it.t }) {
+                vuLeoT = t.t
+                direct.evenement("trame", d.profil.nom, t.donnees.size.toString(), "", t.t)
+                val jt = DecodeurTelemesure.json(t, d.profil)
+                garderRecente(JSONObject().put("t", t.t).put("src", d.profil.nom).put("nom", d.profil.nom)
+                    .put("texte", jt.optString("message")).put("mesures", jt.optJSONArray("mesures") ?: JSONArray()))
+            }
+        }
+        canaux?.balise()?.second?.let { d ->
+            for (t in d.trames.filter { it.t > vuBaliseT && !it.essai }.sortedBy { it.t }) {
+                vuBaliseT = t.t
+                direct.evenement("trame", d.profil.nom, t.donnees.size.toString(), "", t.t)
+            }
+        }
+        // Pictures: packets added since the last step, one line a picture; a finished one.
+        for (ph in paquets.assemblage.photos().filter { !it.essai }) {
+            val avant = vuRecus[ph.id]
+            val n = ph.recus
+            if (avant == null) { vuRecus[ph.id] = n; if (n > 0 && ph.miseAJour > now - 5_000L) direct.evenement("ssdv", ph.numero.toString(), "+$n", n.toString() + "/" + ph.totalEstime().first, now) }
+            else if (n > avant) {
+                vuRecus[ph.id] = n
+                direct.evenement("ssdv", ph.numero.toString(), "+" + (n - avant), n.toString() + "/" + ph.totalEstime().first, now)
+            }
+            if (ph.complete && vuComplete.add(ph.id) && n > 0) direct.evenement("image", ph.numero.toString(), ph.indicatif, "", now)
+        }
+        // From signal to silence and back.
+        val der = derniereMs()
+        val rx = if (der <= 0L) "" else if (now - der < SILENCE_S * 1000L) "rx" else "silence"
+        if (rx != etatRxPrec) {
+            if (rx == "silence" && etatRxPrec == "rx") direct.evenement("silence", ((now - der) / 1000).toString(), t = now)
+            else if (rx == "rx" && etatRxPrec == "silence") direct.evenement("reprise", t = now)
+            etatRxPrec = rx
+        }
+        runCatching { calageTic(now, ctx) }
+    }
+
+    // ---------------------------------------------------------------- the automatic tuning
+
+    /** Gives the correction back to the receiver and forgets the window (calage off, new pass, another source). */
+    private fun rendCalage() {
+        val k = calage
+        if (k != null && calageSource.isNotEmpty()) {
+            val rend = k.remet()
+            if (rend != 0) runCatching { cibleCalage(calageSource)?.let { if (it.disponible()) it.deplace(-rend) } }
+        }
+        calage = null; calageSource = ""; calagePos = null
+        calageEtatJson = JSONObject().put("option", calageActif).put("etat", "arret").put("cumulHz", 0)
+    }
+
+    /** Which source gave a valid frame this step, and the offset it measured in the receiver's direction (Hz). */
+    private fun calageMesure(now: Long): Triple<String, Double, Int>? {
+        mesureForcee?.let { f -> val m = f(now); if (m != null) mesureVueMs = now; return m }
+        val p = paquets.etat; val g = genesis.etat
+        if (paquets.sourceEnMarche == RecepteurPaquets.SOURCE_IQ && p.actif && p.trames > vuTramesPaquets) {
+            vuTramesPaquets = p.trames
+            return Triple(CALAGE_IQ, p.afcHz, 1)
+        }
+        vuTramesPaquets = p.trames
+        if (genesisEnMarche() && g.trames + g.ssdv > vuCalageGen && g.bits > 0 && g.presence) {
+            vuCalageGen = g.trames + g.ssdv
+            val src = if (genesisSource == SOURCE_SDR) CALAGE_GENESIS_SDR else CALAGE_GENESIS_CARTE
+            val sens = cibleCalage(src)?.sens() ?: 0
+            // USB: the tones above their place mean the signal is above: the dial goes up.
+            return Triple(src, (g.centreHz - GENESIS_CENTRE_HZ) * sens, sens)
+        }
+        vuCalageGen = g.trames + g.ssdv
+        val l = leo?.etat
+        if (leoActif && l != null && l.trames > vuCalageLeo) {
+            vuCalageLeo = l.trames
+            val sens = cibleCalage(CALAGE_BPSK)?.sens() ?: 0
+            return Triple(CALAGE_BPSK, l.decalageHz * sens, sens)
+        }
+        vuCalageLeo = l?.trames ?: 0
+        return null
+    }
+
+    /** For the tests: stands for the decoders' valid frames. */
+    @Volatile internal var mesureForcee: ((Long) -> Triple<String, Double, Int>?)? = null
+    @Volatile private var mesureVueMs = 0L
+
+    private fun calageTic(now: Long, ctx: DirectTlmPc.Contexte) {
+        if (!calageActif) { if (calage != null) rendCalage(); calageSuspenduJusqua = 0L; return }
+        // The operator turned the dial or moved the offset: no fight; paused for a while, the window starts again after.
+        if (now < calageSuspenduJusqua) {
+            calageMesure(now)
+            calageEtatJson = JSONObject().put("option", true).put("etat", "suspendu").put("cumulHz", 0).put("raison", "manuel")
+                .put("jusquaMs", calageSuspenduJusqua)
+            return
+        }
+        val m = calageMesure(now)
+        if (m != null && m.second.isFinite() && m.third != 0) {
+            val (src, ecart, _) = m
+            if (src != calageSource) {
+                rendCalage()
+                calage = CalageTlm(CalageTlm.plafondPour(when (src) { CALAGE_IQ -> "paquets"; CALAGE_BPSK -> "bpsk"; else -> "genesis" })); calageSource = src
+            }
+            calage?.mesure(ecart, now)
+        }
+        val k = calage ?: run {
+            calageEtatJson = JSONObject().put("option", true).put("etat", "attente").put("cumulHz", 0); return
+        }
+        val cible = cibleCalage(calageSource)
+        val dispoAvant = calageDispo
+        calageDispo = cible?.disponible() == true
+        val pos = cible?.position()
+        // What was moved here only is ours: any other change of the tuning is the operator's.
+        if (cible != null && calagePos != null && pos != calagePos) { suspend(now, cible, false); return }
+        // The rig's loop stopped driving the dial (someone turns it): what was added is given back.
+        if (cible != null && dispoAvant && !calageDispo && !cible.couplee) { suspend(now, cible, true); return }
+        val signal = now - maxOf(derniereMs(), mesureVueMs) < 15_000L
+        val pas = if (cible == null || !calageDispo) 0 else k.pas(now, signal)
+        if (pas != 0 && cible != null) { cible.deplace(pas); calagePos = cible.position() } else if (calagePos == null && pos != null) calagePos = pos
+        calageEtatJson = JSONObject().put("option", true).put("etat", k.etat.name.lowercase()).put("cumulHz", k.cumulHz)
+            .put("residuHz", if (k.residuHz.isNaN()) JSONObject.NULL else Math.round(k.residuHz)).put("plafondHz", k.plafondHz)
+            .put("source", calageSource).put("disponible", calageDispo)
+        if (pas != 0) direct.evenement("calage", pas.toString(), k.cumulHz.toString(), calageSource, now)
+    }
+
+    /** Manual setting detected: the tuning stops for [PAUSE_MANUEL_MS]; [rendre]: its share is taken back from the rig. */
+    private fun suspend(now: Long, cible: CibleAfc, rendre: Boolean) {
+        val c = calage?.remet() ?: 0
+        if (rendre && c != 0) runCatching { cible.deplace(-c) }
+        calage = null; calageSource = ""; calagePos = null
+        calageSuspenduJusqua = now + PAUSE_MANUEL_MS
+        direct.evenement("manuel", t = now)
+        calageEtatJson = JSONObject().put("option", true).put("etat", "suspendu").put("cumulHz", 0).put("raison", "manuel").put("jusquaMs", calageSuspenduJusqua)
+    }
+    @Volatile private var calageSuspenduJusqua = 0L
+
+    private fun rendCalageSansRendre() {
+        calage?.remet(); calage = null; calageSource = ""; calagePos = null
+        calageEtatJson = JSONObject().put("option", calageActif).put("etat", "attente").put("cumulHz", 0)
+    }
+
+    private var echantillonneur: Thread? = null
+
+    /** Starts the once-a-second sampler (low priority; it only reads counters). */
+    @Synchronized
+    fun demarreDirect() {
+        if (echantillonneur != null) return
+        echantillonneur = Thread({
+            while (true) {
+                runCatching { Thread.sleep(1_000) }
+                runCatching { echantillonne() }
+            }
+        }, "satme-tlm-direct").apply { isDaemon = true; priority = Thread.MIN_PRIORITY; start() }
+    }
+
+    /** `GET /api/telemesure/direct`: light, read about every second by the page while a pass runs. */
+    fun jsonDirect(): JSONObject {
+        val now = horloge()
+        jsonDirectCache?.let { if (now - it.first < 400L) return it.second }
+        val ctx = runCatching { contexteDirect() }.getOrDefault(DirectTlmPc.Contexte())
+        val g = genesis.etat; val p = paquets.etat
+        val gOn = genesisEnMarche(); val pOn = p.actif; val lOn = leoActif && leo != null
+        val der = derniereMs()
+        // The decoder that heard last, else the one that is on.
+        val actif = when {
+            der > 0L && g.derniereMs == der && gOn -> "genesis"
+            der > 0L && p.derniereMs == der && pOn -> "paquets"
+            gOn -> "genesis"; pOn -> "paquets"; lOn -> "bpsk"; else -> ""
+        }
+        val enVue = (ctx.elDeg ?: -90.0) >= 0.0
+        val silenceS = if (der > 0L) (now - der) / 1000 else -1L
+        val etat = when {
+            actif.isEmpty() && canaux?.balise() == null -> "coupe"
+            der > 0L && now - der < SILENCE_S * 1000L -> "reception"
+            (actif == "genesis" && g.presence) || (actif == "paquets" && p.presence) -> "signal"
+            der > 0L && enVue -> "silence"
+            enVue -> "ecoute"
+            else -> "attente"
+        }
+        val rx = JSONObject().put("etat", etat).put("silenceS", silenceS).put("derniereMs", der).put("decodeur", actif)
+            .put("satellite", ctx.satellite).put("norad", ctx.norad).put("enVue", enVue)
+            .put("az", ctx.azDeg?.let { Math.round(it * 10) / 10.0 } ?: JSONObject.NULL).put("el", ctx.elDeg?.let { Math.round(it * 10) / 10.0 } ?: JSONObject.NULL)
+            .put("aosMs", ctx.aosMs).put("losMs", ctx.losMs).put("rxHz", ctx.rxHz).put("reposHz", ctx.reposHz)
+            .put("dopplerHz", if (ctx.rxHz > 0 && ctx.reposHz > 0) ctx.rxHz - ctx.reposHz else JSONObject.NULL).put("sourceRx", ctx.sourceRx)
+        when (actif) {
+            "genesis" -> rx.put("niveauDb", g.niveauDb).put("snrDb", Math.round(g.snrDb * 10) / 10.0).put("snrType", "ton")
+                .put("mode", "GENESIS FSK").put("debit", g.recoit.toIntOrNull() ?: JSONObject.NULL).put("centreHz", Math.round(g.centreHz))
+            "paquets" -> rx.put("niveauDb", p.niveauDb).put("snrDb", Math.round((p.niveauDb - p.plancherDb) * 10) / 10.0).put("snrType", "bruit")
+                .put("mode", "FSK/GMSK").put("debit", p.debit).put("ecartHz", Math.round(p.afcHz))
+            "bpsk" -> rx.put("snrDb", Math.round((leo?.etat?.presenceDb ?: 0.0) * 10) / 10.0).put("snrType", "porteuse").put("mode", "BPSK").put("debit", 1200)
+        }
+        // Pictures of the followed satellite, the latest ones: this pass's share and the whole.
+        val depuis = direct.debutPasseMs
+        var doublons = 0
+        val images = JSONArray()
+        val ij = paquets.imagesJson()
+        val vues = paquets.assemblage.photos().filter { !it.essai }.take(4)
+        for (ph in vues) {
+            val ici = ph.passages.toList().filter { it.fin >= depuis }
+            doublons += ici.sumOf { it.doublons }
+            val e = (0 until ij.length()).map { ij.getJSONObject(it) }.firstOrNull { it.optString("cle") == ph.id } ?: continue
+            images.put(JSONObject(e.toString()).also { it.remove("passages") }.put("nPassages", ph.passages.count { x -> x.entendus > 0 }).put("cePassage", ici.sumOf { it.paquets }).put("entendus", ici.sumOf { it.entendus }))
+        }
+        val o = direct.json(now, cumulsVus, doublons).put("ok", true).put("t", now).put("rx", rx).put("images", images)
+            .put("tlm", JSONArray(synchronized(tlmRecentes) { tlmRecentes.toList() }))
+            .put("calage", JSONObject(calageEtatJson.toString()).put("option", calageActif).put("ecart", dernierEcart?.let { Math.round(it) } ?: JSONObject.NULL))
+            .put("silenceSeuilS", SILENCE_S)
+        jsonDirectCache = now to o
+        return o
+    }
+
     fun json(): JSONObject {
         val o = JSONObject()
         val b = canaux?.balise()
@@ -876,6 +1175,17 @@ class TelemesurePc(
         const val CLE_GENESIS_PROFIL = "pc_tlm_genesis_profil"
         const val CLE_GENESIS_CAPTURE = "pc_tlm_genesis_capture"
         const val CLE_GENESIS_TRANSCRIT = "pc_tlm_genesis_transcrit"
+        const val CLE_CALAGE = "pc_tlm_calage"
+        const val CALAGE_IQ = "iq"
+        const val CALAGE_GENESIS_CARTE = "genesis-carte"
+        const val CALAGE_GENESIS_SDR = "genesis-sdr"
+        const val CALAGE_BPSK = "bpsk"
+        /** Silence (s) without a frame after which the live view says « silence ». */
+        const val SILENCE_S = 10
+        /** After a manual setting, the automatic tuning waits this long. */
+        const val PAUSE_MANUEL_MS = 90_000L
+        /** Where the GENESIS tones' middle should sit in the audio (Hz), the middle of a USB passband. */
+        const val GENESIS_CENTRE_HZ = 1_650.0
         /** The most messages ended waiting to be written down (a pass holds a handful). */
         const val MAX_VOIX_FINIES = 20
         const val SOURCE_CARTE = "carte"

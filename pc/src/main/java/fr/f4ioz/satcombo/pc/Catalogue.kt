@@ -56,19 +56,75 @@ class Catalogue(
 
     @Volatile var choix = Choix()
 
+    /** « Mes satellites » (typed by hand) and the transmitters of the GP server's group « extra »: they come before the catalogues'. */
+    /** The « Fréquences FT4/FT8 » presets, each a transmitter of its satellite ([emetteurs]). */
+    val prereglages = PrereglagesFtPc(dossier)
+
+    val mes = MesSatellites(dossier, { u -> runCatching { telecharge(u) }.getOrNull() }, { choix.serveur })
+
     /** Each source's last good answer, as it came. */
     private val dossierSources = File(dossier, "sources")
     private fun fichierSource(id: String) = File(dossierSources, id.replace(':', '_') + ".txt")
     private val fait = File(dossierSources, "fait")
 
+    /** The server's groups beyond the base sources, as last seen: kept for the start without a network. */
+    private val fichierGroupes = File(dossier, "gp-index.json")
+
+    init { runCatching { Sources.duServeur = Sources.groupesDuServeur(fichierGroupes.readText()) } }
+
+    /**
+     * The groups the SatMe GP server offers (its index): the new ones become sources to tick. [sauf]: only when
+     * the copy on disk is older than [ageMaxMs]. Nothing changes when the server does not answer.
+     */
+    fun actualiseGroupes(ageMaxMs: Long = 0L) {
+        val base = ServeurGp.normalise(choix.serveur)
+        if (!enLigne || base.isEmpty()) return
+        if (ageMaxMs > 0 && fichierGroupes.isFile && System.currentTimeMillis() - fichierGroupes.lastModified() < ageMaxMs) return
+        val t = runCatching { telecharge(ServeurGp.index(base)) }.getOrNull() ?: return
+        val l = Sources.groupesDuServeur(t)
+        Sources.duServeur = l
+        runCatching { dossier.mkdirs(); fichierGroupes.writeText(t) }
+    }
+
     /** The sources wanted now: those chosen, then the METEOR-M AMSAT lacks (their LRPT pictures). */
     private fun voulues(c: Choix): List<TleSource> =
         Sources.aTelecharger(c.sources) + SATNOGS_EN_PLUS.map { TleSource("plus:$it", "METEOR #$it", Sources.satnogsNumero(it)) }
 
-    /** The satellites known now, from the disk (empty before the first download). */
+    /** The satellites known now: the catalogues' from the disk (empty before the first download), « Mes satellites » over them (same number: theirs). */
     fun satellites(): List<TleEntry> {
+        val perso = mes.elements(); val base = satellitesBase()
+        if (perso.isEmpty()) return base
+        val numeros = perso.map { it.catalogNumber }.toSet()
+        return (base.filter { it.catalogNumber !in numeros } + perso).sortedBy { it.name.uppercase() }
+    }
+
+    /**
+     * A satellite just launched is first listed under a temporary number that *follows* its real one ([numeroSuivi]): when both are in
+     * the list, only the real number stays (its transmitters are still read under the temporary one), else the satellite shows twice.
+     */
+    private fun sansDoublonTemporaire(l: List<TleEntry>): List<TleEntry> {
+        val suivis = runCatching { org.json.JSONObject(fichierSuivis.readText()) }.getOrNull() ?: return l
+        val presents = l.map { it.catalogNumber }.toSet()
+        val temporaires = presents.mapNotNull { n -> suivis.optInt(n.toString(), 0).takeIf { it > 0 && it != n && it in presents } }.toSet()
+        return if (temporaires.isEmpty()) l else l.filter { it.catalogNumber !in temporaires }
+    }
+
+    private fun satellitesBase(): List<TleEntry> {
         val listes = voulues(choix).mapNotNull { s -> fichierSource(s.id).takeIf { it.isFile }?.let { f -> runCatching { lis(f.readText()) }.getOrNull() } }
-        if (listes.isNotEmpty()) return FusionGp.fusionne(listes).sortedBy { it.name.uppercase() }
+        if (listes.isNotEmpty()) {
+            val fusion = FusionGp.fusionne(listes)
+            // The group « extra » is kept by hand: its names win over the catalogues' (a satellite just launched is « TBA » or a
+            // launch designation in SatNOGS, which comes first once ticked and would hide « UNNE-1B » from the search).
+            val noms = if ("extra" !in choix.sources) emptyMap() else
+                fichierSource("extra").takeIf { it.isFile }?.let { f -> runCatching { lis(f.readText()) }.getOrNull() }.orEmpty()
+                    .filter { it.name.isNotBlank() }.associate { it.catalogNumber to it.name }
+            // Same name, another number (SatNOGS still lists a satellite under its temporary number while « extra » holds the real one):
+            // the one kept by hand stays, the other would show twice.
+            val nomsExtra = noms.values.map { it.trim().uppercase() }.toSet()
+            val sansDoublon = if (noms.isEmpty()) fusion else fusion.filter { e -> e.catalogNumber in noms || e.name.trim().uppercase() !in nomsExtra }
+            val nommee = if (noms.isEmpty()) sansDoublon else sansDoublon.map { e -> noms[e.catalogNumber]?.let { n -> e.copy(name = n) } ?: e }
+            return sansDoublonTemporaire(nommee).sortedBy { it.name.uppercase() }
+        }
         return ancien()
     }
 
@@ -100,6 +156,7 @@ class Catalogue(
     fun rafraichis(): String {
         val c = choix
         dossierSources.mkdirs()
+        actualiseGroupes()
         val serveur = ServeurGp.normalise(c.serveur)
         var parServeur = 0; var directes = 0
         val muettes = ArrayList<String>()
@@ -108,7 +165,7 @@ class Catalogue(
             var lu: Pair<String, String>? = null
             for (a in adresses) {
                 val t = runCatching { telecharge(a) }.getOrNull() ?: continue
-                if (lis(t).isNotEmpty()) { lu = a to t; break }
+                if (lis(t).isNotEmpty() || (s.id == "extra" && t.trim() == "[]")) { lu = a to t; break }
             }
             if (lu == null) {
                 // A picture satellite the server does not know yet is not worth a word each.
@@ -119,6 +176,7 @@ class Catalogue(
             if (serveur.isNotEmpty() && lu.first.startsWith(serveur)) parServeur++ else directes++
         }
         if (parServeur + directes > 0) fait.writeText(signature(c))
+        runCatching { mes.actualise(); mes.actualiseExtra(c.sources); connus = null }
         val n = satellites().size
         val ou = when {
             parServeur + directes == 0 -> return "aucune source ne répond : éléments du disque gardés" + (if (muettes.isEmpty()) "" else " (" + muettes.joinToString(", ") + ")")
@@ -129,15 +187,49 @@ class Catalogue(
         return "éléments à jour : $n satellites ($ou)" + (if (muettes.isEmpty()) "" else " · sans réponse : " + muettes.joinToString(", "))
     }
 
-    /** The transmitters of a satellite, from SatNOGS DB (then from disk). */
+    /** SatNOGS DB's satellites that follow another NORAD number (a new satellite listed under a temporary one): followed → listed under. */
+    private val fichierSuivis = File(dossier, "satnogs-suivis.json")
+
+    /**
+     * The number SatNOGS DB lists [catnum]'s transmitters under, when it is not [catnum] itself: a satellite just
+     * launched is first entered under a temporary number (Luča-1: 98449) and *follows* its real one (67287).
+     * The list is asked again when older than a day.
+     */
+    private fun numeroSuivi(catnum: Int): Int? {
+        val vieux = !fichierSuivis.isFile || System.currentTimeMillis() - fichierSuivis.lastModified() > 24 * 3_600_000L
+        if (vieux) runCatching {
+            val m = suivis(telecharge("https://db.satnogs.org/api/satellites/?format=json"))
+            dossier.mkdirs()
+            fichierSuivis.writeText(org.json.JSONObject(m.mapKeys { it.key.toString() }).toString())
+        }
+        return runCatching { org.json.JSONObject(fichierSuivis.readText()).optInt(catnum.toString(), 0) }.getOrDefault(0).takeIf { it > 0 }
+    }
+
+    /**
+     * The transmitters of a satellite: typed by hand and the server's « extra » first, then SatNOGS DB's, then its FT4/FT8 presets last: the
+     * first of the list is what a satellite followed starts on, and a fixed preset (435.611 for RS-44) must not be that, nor what the log writes.
+     */
     fun emetteurs(catnum: Int): List<Transmitter> {
+        val sn = emetteursSatnogs(catnum)
+        return mes.emetteurs(catnum) + sn + fr.f4ioz.satcombo.data.PrereglageFt.transmitters(catnum, prereglages.toutes(), sn)
+    }
+
+    /** « Mes satellites » changed: what is kept about the transmitters is read again. */
+    fun persoChange() { connus = null }
+
+    /** The transmitters of a satellite, from SatNOGS DB (then from disk). */
+    private fun emetteursSatnogs(catnum: Int): List<Transmitter> {
         emetteurs[catnum]?.let { return it }
         dossierEmetteurs.mkdirs()
         val f = File(dossierEmetteurs, "$catnum.json")
-        val texte = runCatching {
-            telecharge("https://db.satnogs.org/api/transmitters/?satellite__norad_cat_id=$catnum&format=json")
-        }.getOrNull()?.also { runCatching { f.writeText(it) } } ?: runCatching { f.readText() }.getOrNull()
-        val l = texte?.let { lisEmetteurs(it) }.orEmpty()
+        fun adresse(n: Int) = "https://db.satnogs.org/api/transmitters/?satellite__norad_cat_id=$n&format=json"
+        var texte = runCatching { telecharge(adresse(catnum)) }.getOrNull()
+        if (texte != null && lisEmetteurs(texte).isEmpty()) {
+            // Nothing under this number: perhaps under the temporary one the satellite still has there.
+            numeroSuivi(catnum)?.let { autre -> runCatching { telecharge(adresse(autre)) }.getOrNull()?.takeIf { lisEmetteurs(it).isNotEmpty() }?.let { texte = it } }
+        }
+        texte?.let { runCatching { f.writeText(it) } }
+        val l = (texte ?: runCatching { f.readText() }.getOrNull())?.let { lisEmetteurs(it) }.orEmpty()
         if (texte != null) { if (emetteurs.put(catnum, l) != l) connus = null }
         return l
     }
@@ -155,6 +247,7 @@ class Catalogue(
             runCatching { lisEmetteurs(f.readText()) }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { m[n] = it }
         }
         m.putAll(emetteurs)
+        for ((n, l) in mes.emetteursConnus()) m[n] = l + m[n].orEmpty()
         connus = maintenant to m
         return m
     }
@@ -210,6 +303,16 @@ class Catalogue(
             }
             return parNumero.values.sortedBy { it.name.uppercase() }
         }
+
+        /** SatNOGS DB's satellites list (`/api/satellites/`): the numbers that follow another one, followed → listed under. */
+        fun suivis(json: String): Map<Int, Int> = runCatching {
+            val arr = JSONArray(json)
+            (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                val suit = o.optInt("norad_follow_id", 0); val cat = o.optInt("norad_cat_id", 0)
+                if (suit > 0 && cat > 0 && suit != cat) suit to cat else null
+            }.toMap()
+        }.getOrDefault(emptyMap())
 
         /** SatNOGS transmitters: active first, those with a downlink before the others. */
         fun lisEmetteurs(json: String): List<Transmitter> = runCatching {

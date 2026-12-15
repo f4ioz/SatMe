@@ -62,8 +62,8 @@ object ApiRadio {
             .put("paquets", JSONArray(paquets.take(400).map { p ->
                 val stn = km[p.nom ?: p.source]
                 JSONObject().put("t", p.quand).put("src", p.source).put("type", p.type.name).put("iss", p.viaIss)
-                    .put("dest", p.destinataire ?: "").put("txt", (p.message ?: p.commentaire).take(120))
-                    .put("chemin", p.trame.relais.joinToString(",") { it.toString() + if (it.repete) "*" else "" })
+                    .put("retrouvee", p.retrouvee).put("dest", p.destinataire ?: "").put("txt", (p.message ?: p.commentaire).take(120))
+                    .put("chemin", p.trame.relais.joinToString(",") { it.toString() })
                     .put("carre", stn?.carre ?: "").put("km", stn?.km?.let { Math.round(it) } ?: JSONObject.NULL)
             }))
     }
@@ -94,6 +94,7 @@ object ApiRadio {
                 .put("premier", f.premier).put("dernier", f.dernier).put("n", f.nombre)
                 .put("com", f.commentaire).put("statut", f.statut).put("chemin", f.chemin).put("digis", JSONArray(f.digis)).put("brut", f.brut)
             if (f.lat != null && f.lon != null) j.put("lat", r(f.lat)).put("lon", r(f.lon)).put("loc", f.locator)
+            if (f.posCalculee) j.put("posCalculee", true)
             f.km?.let { j.put("km", r(it, 1)) }
             f.azimut?.let { j.put("az", Math.round(it)) }
             f.cap?.let { j.put("cap", it) }
@@ -111,6 +112,7 @@ object ApiRadio {
             f.message?.let { j.put("msg", JSONObject().put("t", it.t).put("a", it.a).put("txt", it.texte)) }
             f.telemetrie?.let { j.put("tlm", JSONObject().put("t", it.t).put("txt", it.texte)) }
             j.put("trace", JSONArray(f.trace.map { p -> JSONArray().put(p.t).put(r(p.lat)).put(r(p.lon)) }))
+            j.put("chemins", JSONArray(f.chemins.map { c -> JSONObject().put("t", c.t).put("voie", c.voie.name.lowercase()).put("chemin", c.chemin) }))
         }))
         o.put("passages", JSONArray(b.passages.take(50).map { p ->
             JSONObject().put("debut", p.debut).put("fin", p.fin).put("sat", p.satellite).put("stations", JSONArray(p.stations)).put("n", p.paquets)
@@ -145,6 +147,10 @@ object ApiRadio {
             cascade: List<ByteArray>, spectre: FloatArray, entendus: List<Ligne>, moi: String, obs: Observer?, faits: Set<String>,
             /** The log's countries and squares (4 characters): a station from elsewhere is new. */
             paysFaits: Set<String> = emptySet(), carresFaits: Set<String> = emptySet(),
+            /** The callsigns written to the log lately (bare callsign → when, UTC ms): such a station is not offered to call again. */
+            recents: Map<String, Long> = emptyMap(),
+            /** The callsigns written to the log during the pass under way (bare callsign → when): underlined green in the lists. */
+            duPassage: Map<String, Long> = emptyMap(),
             /** The stations waited for (typed by the operator): a line from one is marked. */
             guettees: List<String> = emptyList(),
             /** Since the last sound block (null: not known), slots heard with nothing decoded (null: from the decodes), the listener's own trouble. */
@@ -165,6 +171,7 @@ object ApiRadio {
             .put("guettees", JSONArray(guettees))
             .put("present", true).put("enMarche", enMarche).put("mode", mode).put("avancement", avancement.toDouble())
             .put("niveau", Math.round(niveau * 1000.0) / 1000.0).put("tranches", tranches).put("carte", carte)
+            .put("obs", if (obs != null) JSONObject().put("lat", obs.latDeg).put("lon", obs.lonDeg) else JSONObject.NULL)
             .put("basse", basseHz).put("haute", hauteHz)
             .put("cascade", JSONArray(cascade.map { java.util.Base64.getEncoder().encodeToString(it) }))
             .put("spectre", JSONArray(spectre.map { Math.round(it * 100) / 100.0 }))
@@ -175,7 +182,10 @@ object ApiRadio {
                     .put("mode", e.mode).put("cq", e.texte.startsWith("CQ"))
                     .put("moi", V.appelleMoi(e.texte, e.appelant, e.appele, moi))
                     .put("guettee", V.guettee(e.appelant, guettees))
-                    .put("fait", e.appelant?.uppercase()?.substringBefore('/') in faits)
+                    .put("fait", e.appelant?.let { fr.f4ioz.satcombo.domain.Pileup.base(it) } in faits)
+                    .put("note", e.appelant?.let { recents[fr.f4ioz.satcombo.domain.Pileup.base(it)] } ?: JSONObject.NULL)
+                    .put("passage", e.appelant?.let { duPassage[fr.f4ioz.satcombo.domain.Pileup.base(it)] } ?: JSONObject.NULL)
+                    .put("lat", ll?.first ?: JSONObject.NULL).put("lon", ll?.second ?: JSONObject.NULL)
                     .put("km", if (ll != null && obs != null) Math.round(fr.f4ioz.satcombo.sonde.Geo.distanceKm(obs.latDeg, obs.lonDeg, ll.first, ll.second)) else JSONObject.NULL)
                     .put("az", if (ll != null && obs != null) Math.round(fr.f4ioz.satcombo.sonde.Geo.bearingDeg(obs.latDeg, obs.lonDeg, ll.first, ll.second)) else JSONObject.NULL)
                     .also { o ->

@@ -31,9 +31,11 @@ class PhoniePcTest {
     /** An engine answering [texte] for every over, after [delaiMs]; [panne]: fails the first [panne] overs as a crash. */
     private class Faux(var texte: String, val delaiMs: Long = 0, var panne: Int = 0) : MoteurPhonie {
         var demarrages = 0; var recus = 0
+        /** The language asked for at each over (« » = detect, « ~fr » = the language guessed). */
+        val langues = java.util.concurrent.CopyOnWriteArrayList<String>()
         override fun demarre(): Message.Pret { demarrages++; return Message.Pret("turbo", "cpu", "int8", 0.1, "") }
         override fun transcrit(id: Long, pcm: FloatArray, langue: String, traduire: Boolean): Message {
-            recus++
+            recus++; langues += langue
             if (panne > 0) { panne--; throw IllegalStateException("le moteur s'est arrêté (code 134)") }
             Thread.sleep(delaiMs)
             return Message.Reponse(id, "fr", 0.99, 0.2, listOf(ProtocolePhonie.Morceau(0.0, 3.0, texte, -0.2, 0.01, 1.2)),
@@ -186,6 +188,20 @@ class PhoniePcTest {
         assertEquals(1, p.json(b.id).getJSONArray("bulles").length())
         // Cleared: the window only.
         p.efface(); assertTrue(p.bulles().isEmpty()); assertEquals(2, File(dossier, "phonie/$j.jsonl").readLines().size)
+    }
+
+    @Test fun `rapide - la langue de la phrase precedente est proposee, revue toutes les cinq`() {
+        val off = Faux("CQ de Fox quatre India Oscar Zoulou"); val po = phonie(off); po.actif = true
+        parle(po, 3); assertTrue(attend(5000) { off.recus >= 3 })
+        assertTrue("sans « rapide », jamais de langue proposée : ${off.langues}", off.langues.none { it.startsWith("~") })
+        val f = Faux("CQ de Fox quatre India Oscar Zoulou"); val p = phonie(f)
+        p.rapide = true; p.actif = true
+        parle(p, 8); assertTrue(attend(8000) { f.recus >= 8 })
+        assertEquals("la première phrase est détectée", "", f.langues.first())
+        assertTrue("les suivantes partent de « fr » : ${f.langues}", f.langues.drop(1).any { it == "~fr" })
+        assertTrue("et la langue est revérifiée : ${f.langues}", f.langues.drop(2).any { it.isEmpty() })
+        p.langue = "en"
+        assertEquals("une langue choisie à la main n'est jamais devinée", "", p.langueSupposee())
     }
 
     /** [Faux], keeping what Whisper was told before each over. */

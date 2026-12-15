@@ -22,7 +22,7 @@ object Sources {
      * AMSAT publishes its own curated GP bulletin (with AMSAT_NAME designators).
      */
     // Computed so the localizable labels follow the active app language.
-    val ALL get() = listOf(
+    val DE_BASE get() = listOf(
         TleSource("amsat_gp", t("src_amsat_gp"),
             "https://newark192.amsat.org/gpdata/current/daily-bulletin.json"),
         // The satellites sending pictures (SSTV, SSDV), most not in AMSAT's
@@ -42,6 +42,28 @@ object Sources {
         // TleRepository.parse. On the SatMe GP server, the same, as OMM.
         TleSource(SATNOGS, t("src_satnogs"), "https://db.satnogs.org/api/tle/?format=json"),
     )
+    /**
+     * The groups the SatMe GP server offers beyond these (its /gp/index.json: « osc », « supgp_iss »…), kept
+     * by the station: sources of their own, asked from the server only (no address of their own).
+     */
+    @Volatile var duServeur: List<TleSource> = emptyList()
+    val ALL get() = DE_BASE + duServeur
+
+    /** The server's group ids the base sources already cover (AMSAT's two files, CelesTrak's groups). */
+    private val GROUPES_CONNUS = setOf("amsat", "amsat_tle", "amateur", "stations", "visual", "weather", "cubesat", SATNOGS_ID, IMAGES_ID)
+    private const val SATNOGS_ID = "satnogs"
+    private const val IMAGES_ID = "images"
+
+    /** The extra groups of a server's index (`{"groupes":[{"id","nom",…}]}`): those no base source covers. */
+    fun groupesDuServeur(index: String): List<TleSource> = runCatching {
+        val g = org.json.JSONObject(index).getJSONArray("groupes")
+        (0 until g.length()).map { g.getJSONObject(it) }
+            .filter { it.optString("id").matches(Regex("[a-z0-9_]{1,40}")) && it.getString("id") !in GROUPES_CONNUS }
+            .map { TleSource(it.getString("id"), it.optString("nom", it.getString("id")) + " (" + it.optInt("nombre") + ")", "") }
+    }.getOrDefault(emptyList())
+
+    /** A source only the server can give (a group of its own, not one of the base). */
+    fun surServeurSeul(s: TleSource) = s.url.isEmpty() && s.id != IMAGES && ':' !in s.id
     const val SATNOGS = "satnogs"
     const val IMAGES = "images"
 

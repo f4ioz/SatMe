@@ -48,38 +48,59 @@ object ApiCalculs {
 
     // ---------------------------------------------------------------- skeds
 
-    /** A window both stations see the satellite: when, and how high for each. */
+    /** A window both stations see the satellite: when, and how high for each ([catnum], [sat]: whose, when several are asked). */
     class FenetreSked(val deMs: Long, val aMs: Long, val elMoi: Int, val elAutre: Int, val azMoi: Double, val azAutre: Double,
-                      val debutTrace: Long, val finTrace: Long)
+                      val debutTrace: Long, val finTrace: Long, val catnum: Int = 0, val sat: String = "")
 
     /**
      * The windows of the next 48 hours in which I (above [minElMoi]°) and the
      * station in square [locator] (above [minElAutre]°) both see [sat], a
      * minute at least; null when the square is not one.
      */
-    fun sked(p: PassPredictor, sat: TleEntry, moi: Observer, locator: String, minElMoi: Double, minElAutre: Double, maintenant: Long): List<FenetreSked>? {
-        val ll = Maidenhead.centre(locator.trim()) ?: return null
-        val b = Observer(ll.first, ll.second, 0.0, locator.trim().uppercase())
-        val pa = runCatching { p.upcomingPasses(sat, moi, maintenant, 48, minElMoi) }.getOrDefault(emptyList())
-        val pb = runCatching { p.upcomingPasses(sat, b, maintenant, 48, minElAutre) }.getOrDefault(emptyList())
-        val out = ArrayList<FenetreSked>()
-        for (x in pa) for (y in pb) {
-            val de = maxOf(x.aosEpochMs, y.aosEpochMs); val fin = minOf(x.losEpochMs, y.losEpochMs)
-            if (fin - de < 60_000L) continue
-            val mi = (de + fin) / 2
-            val pA = runCatching { p.positionAt(sat, moi, mi) }.getOrNull()
-            val pB = runCatching { p.positionAt(sat, b, mi) }.getOrNull()
-            out += FenetreSked(de, fin, x.maxElevationDeg.toInt(), y.maxElevationDeg.toInt(), pA?.azimuthDeg ?: 0.0, pB?.azimuthDeg ?: 0.0,
-                minOf(x.aosEpochMs, y.aosEpochMs), maxOf(x.losEpochMs, y.losEpochMs))
+    fun sked(p: PassPredictor, sat: TleEntry, moi: Observer, locator: String, minElMoi: Double, minElAutre: Double, maintenant: Long): List<FenetreSked>? =
+        skeds(p, listOf(sat), moi, locator, minElMoi, minElAutre, maintenant)
+
+    /**
+     * The same for several satellites at once ([fr.f4ioz.satcombo.domain.PlanningSked]), all in time order;
+     * over the period [deMs]..[aMs] when given (the Planning's, 30 days at most), else the next 48 hours.
+     */
+    fun skeds(p: PassPredictor, sats: List<TleEntry>, moi: Observer, locator: String, minElMoi: Double, minElAutre: Double, maintenant: Long,
+              deMs: Long = 0L, aMs: Long = 0L): List<FenetreSked>? {
+        val lui = fr.f4ioz.satcombo.domain.PlanningSked.correspondant(locator) ?: return null
+        val ps = fr.f4ioz.satcombo.domain.PlanningSked
+        val l = if (deMs > 0L && aMs > deMs) ps.fenetresPeriode(p, sats, moi, lui.obs, minElMoi, minElAutre, deMs, aMs)
+            else ps.fenetres(p, sats, moi, lui.obs, minElMoi, minElAutre, maintenant)
+        return l.map { f ->
+            FenetreSked(f.deMs, f.aMs, f.moi.maxElevationDeg.toInt(), f.lui.maxElevationDeg.toInt(), f.azMoi, f.azLui, f.debutTrace, f.finTrace, f.catnum, f.satName)
         }
-        return out.sortedBy { it.deMs }
     }
 
     fun skedJson(f: List<FenetreSked>?): JSONObject =
         if (f == null) JSONObject().put("ok", false).put("erreur", "locator non reconnu")
         else JSONObject().put("ok", true).put("fenetres", JSONArray(f.map { w -> JSONObject().put("de", w.deMs).put("a", w.aMs)
             .put("elMoi", w.elMoi).put("elAutre", w.elAutre).put("azMoi", Math.round(w.azMoi)).put("azAutre", Math.round(w.azAutre))
-            .put("debutTrace", w.debutTrace).put("finTrace", w.finTrace) }))
+            .put("debutTrace", w.debutTrace).put("finTrace", w.finTrace)
+            .apply { if (w.catnum != 0) put("catnum", w.catnum).put("sat", w.sat) } }))
+
+    /** One window told in full, for the page's panel over it ([fr.f4ioz.satcombo.domain.PlanningSked.Detail]). */
+    fun detailSkedJson(d: fr.f4ioz.satcombo.domain.PlanningSked.Detail?): JSONObject {
+        if (d == null) return JSONObject().put("ok", false).put("erreur", "fenêtre introuvable : relance la recherche")
+        fun cote(c: fr.f4ioz.satcombo.domain.PlanningSked.Cote) = JSONObject().put("aos", c.aosMs).put("tca", c.tcaMs).put("los", c.losMs)
+            .put("elMax", Math.round(c.elMax)).put("azAos", Math.round(c.azAos)).put("azTca", Math.round(c.azTca)).put("azLos", Math.round(c.azLos))
+        fun ciel(l: List<DoubleArray>) = JSONArray(l.map { q -> JSONArray(listOf(q[0].toLong(), Math.round(q[1] * 10) / 10.0, Math.round(q[2] * 10) / 10.0)) })
+        val f = d.f
+        return JSONObject().put("ok", true).put("catnum", f.catnum).put("sat", f.satName).put("de", f.deMs).put("a", f.aMs)
+            .put("debutTrace", f.debutTrace).put("finTrace", f.finTrace)
+            .put("lui", JSONObject().put("locator", d.lui.locator).put("indicatif", d.lui.indicatif).put("lat", d.lui.obs.latDeg).put("lon", d.lui.obs.lonDeg))
+            .put("moiCote", cote(d.moi)).put("luiCote", cote(d.luiCote)).put("commune", cote(d.commune))
+            .put("elMoiFenetre", Math.round(d.elMaxMoiFenetre)).put("elLuiFenetre", Math.round(d.elMaxLuiFenetre))
+            .put("distanceKm", Math.round(d.distanceKm))
+            .put("refHz", d.refHz).put("refNom", d.refNom).put("exemple", d.exemple).put("refMonteeHz", d.refMonteeHz)
+            .put("doppler", JSONArray(d.doppler.map { x -> JSONObject().put("nom", x.nom).put("t", x.tMs).put("moi", x.descenteMoiHz).put("lui", x.descenteLuiHz).put("montee", x.monteeMoiHz) }))
+            .put("frequences", JSONArray(d.frequences))
+            .put("cielMoi", ciel(d.cielMoi)).put("cielLui", ciel(d.cielLui))
+            .put("courbe", JSONArray(d.courbe.map { JSONArray(listOf(it[0], it[1])) }))
+    }
 
     /** The sked replayed: both skies and the satellite over the earth, every few seconds ([TraceSked]). */
     fun traceSked(p: PassPredictor, sat: TleEntry, moi: Observer, locator: String, deMs: Long, aMs: Long): TraceSked? {
@@ -96,6 +117,28 @@ object ApiCalculs {
             .put("points", JSONArray(tr.points.map { q -> JSONArray(listOf(q.t, r(q.azMoi, 10), r(q.elMoi, 10), r(q.azAutre, 10), r(q.elAutre, 10),
                 r(q.lat, 100), r(q.lon, 100), Math.round(q.altKm))) }))
     }
+
+    // ------------------------------------------------------- demo planning
+
+    /** The demo planning for the page: the passes (instants in ms; the page puts them in its own zone) and the text to share. */
+    fun planningJson(l: List<fr.f4ioz.satcombo.domain.PlanningDemo.Creneau>, texte: String, fiche: fr.f4ioz.satcombo.domain.FichePlanning.Donnees? = null): JSONObject =
+        JSONObject().put("ok", true).put("texte", texte).apply {
+            if (fiche != null) {
+                val fp = fr.f4ioz.satcombo.domain.FichePlanning
+                val wa = fp.texteWhatsApp(fiche); val x = fp.texteX(fiche)
+                put("joursMax", fr.f4ioz.satcombo.domain.PlanningDemo.JOURS_MAX).put("fin", fiche.aMs).put("tronque", fiche.tronque)
+                put("lieu", fiche.lieu).put("lieuAutre", fiche.lieuAutre).put("niveau", fiche.niveau.name).put("avertissement", fp.avertissement(fiche) ?: JSONObject.NULL)
+                put("tle", JSONArray(fiche.ages.map { a -> JSONObject().put("sat", a.nom).put("epoch", a.epochMs ?: JSONObject.NULL)
+                    .put("ageJ", a.ageMaintenantJ?.let { Math.round(it * 10) / 10.0 } ?: JSONObject.NULL).put("ageFinJ", a.ageFinJ?.let { Math.round(it * 10) / 10.0 } ?: JSONObject.NULL).put("niveau", a.niveau.name) }))
+                put("partage", JSONObject().put("wa", wa).put("x", x).put("lienWa", fp.lienWhatsApp(wa)).put("lienX", fp.lienX(x)))
+            }
+        }.put("passages", JSONArray(l.map { c ->
+            val x = c.pass
+            JSONObject().put("sat", c.satName).put("catnum", c.catnum).put("aos", x.aosEpochMs).put("tca", c.tcaMs).put("los", x.losEpochMs)
+                .put("el", Math.round(x.maxElevationDeg)).put("azAos", Math.round(x.aosAzimuthDeg)).put("azLos", Math.round(x.losAzimuthDeg))
+                .put("freq", JSONArray(fr.f4ioz.satcombo.domain.PlanningDemo.resumeFrequences(c.emetteurs)))
+                .put("chevauche", JSONArray(c.chevauche.map { JSONObject().put("sat", it.satName).put("de", it.deMs).put("a", it.aMs) }))
+        }))
 
     // ------------------------------------------------------- squares worked
 
@@ -139,10 +182,28 @@ object ApiCalculs {
         return deja == null
     }
 
-    /** A sked into the agenda (its window), as an appointment of kind SKED. */
-    fun skedAgenda(s: fr.f4ioz.satcombo.plateforme.Stockage, sat: TleEntry, locator: String, deMs: Long, aMs: Long, id: Long) {
-        AgendaStore.put(s, AgendaStore.AgendaEvent(id = id, title = "Sked " + locator.trim().uppercase(),
-            timeMs = deMs, satName = sat.name, leadMin = 10, endMs = aMs, kind = "SKED"))
+    /** A sked into the agenda (its window), as an appointment of kind SKED; with the other station's [indicatif] and a [note] when given. */
+    fun skedAgenda(s: fr.f4ioz.satcombo.plateforme.Stockage, sat: TleEntry, locator: String, deMs: Long, aMs: Long, id: Long,
+                   indicatif: String = "", note: String = "", avanceMin: Int = 10) {
+        val loc = locator.trim().uppercase(); val ind = indicatif.trim().uppercase()
+        AgendaStore.put(s, AgendaStore.AgendaEvent(id = id, title = (if (ind.isEmpty()) "Sked $loc" else "Sked $ind ($loc)").take(80),
+            timeMs = deMs, satName = sat.name, leadMin = avanceMin.coerceIn(0, 24 * 60), note = note.trim().take(300), endMs = aMs, kind = "SKED"))
+    }
+
+    /**
+     * Several skeds into the agenda at once (the Sked tab's « Planifier »): each window an
+     * appointment of kind SKED with its reminder, the ones already there (same satellite, a
+     * sked covering the window) left as they are. Ids follow [id0]. The number put in.
+     */
+    fun skedsAgenda(s: fr.f4ioz.satcombo.plateforme.Stockage, existants: List<AgendaStore.AgendaEvent>, l: List<Triple<TleEntry, Long, Long>>,
+                    locator: String, indicatif: String, note: String, avanceMin: Int, id0: Long): Int {
+        var id = maxOf(id0, (existants.maxOfOrNull { it.id } ?: 0L) + 1)
+        var n = 0
+        for ((sat, de, a) in l) {
+            if (existants.any { it.kind == "SKED" && it.satName == sat.name && it.covers(de, a, 0L) }) continue
+            skedAgenda(s, sat, locator, de, a, id++, indicatif, note, avanceMin); n++
+        }
+        return n
     }
 
     // ------------------------------------------------- a contact afterwards

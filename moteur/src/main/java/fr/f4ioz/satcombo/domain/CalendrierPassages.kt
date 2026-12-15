@@ -36,38 +36,50 @@ object CalendrierPassages {
     /**
      * The passes the list shows: not over, the name filter (letters and
      * digits), favourites only ([favoris] non-null), one satellite ([catnum]),
-     * and whatever else [garde] keeps.
+     * those that begin within [heures] (the list's « 6 h / 12 h / 24 h »,
+     * null: all), and whatever else [garde] keeps.
      */
     fun choisis(passes: List<SatPass>, maintenantMs: Long, texte: String = "", favoris: Set<Int>? = null,
-                catnum: Int? = null, garde: (SatPass) -> Boolean = { true }): List<SatPass> {
+                catnum: Int? = null, heures: Int? = null, garde: (SatPass) -> Boolean = { true }): List<SatPass> {
         fun cle(s: String) = s.uppercase().replace(Regex("[^A-Z0-9]"), "")
         val f = cle(texte)
         return passes.filter { p ->
             p.losEpochMs >= maintenantMs && (f.isEmpty() || cle(p.satName).contains(f)) &&
-                (favoris == null || p.catalogNumber in favoris) && (catnum == null || p.catalogNumber == catnum) && garde(p)
+                (favoris == null || p.catalogNumber in favoris) && (catnum == null || p.catalogNumber == catnum) &&
+                (heures == null || p.aosEpochMs < maintenantMs + heures * 3_600_000L) && garde(p)
         }.sortedBy { it.aosEpochMs }
     }
 
+    /** One event of a calendar file: any span of time SatMe exports (a pass, an EME schedule…). */
+    data class Evenement(val uid: String, val debut: Long, val fin: Long, val titre: String, val description: String)
+
     fun ics(passes: List<SatPass>, maintenantMs: Long): String {
-        val horo = format("yyyyMMdd'T'HHmmss'Z'")
         val hm = format("HH:mm")
+        return icsEvenements(passes.map { p ->
+            val el = Math.round(p.maxElevationDeg)
+            var desc = tf("ics_description", el, Math.round(p.aosAzimuthDeg), Math.round(p.losAzimuthDeg))
+            if (p.masque) desc += "\n" + tf("ics_sans_obstacle", hm.format(Date(p.geoAosEpochMs)), hm.format(Date(p.geoLosEpochMs)))
+            Evenement(uid(p), p.aosEpochMs, p.losEpochMs, p.satName + " · " + el + "°", desc)
+        }, maintenantMs)
+    }
+
+    /** The calendar file for [evenements]: the same writer for the passes and for the other spans SatMe exports. */
+    fun icsEvenements(evenements: List<Evenement>, maintenantMs: Long): String {
+        val horo = format("yyyyMMdd'T'HHmmss'Z'")
         val l = ArrayList<String>()
         l += "BEGIN:VCALENDAR"
         l += "VERSION:2.0"
         l += "PRODID:-//F4IOZ//SatMe//FR"
         l += "CALSCALE:GREGORIAN"
         l += "METHOD:PUBLISH"
-        for (p in passes) {
-            val el = Math.round(p.maxElevationDeg)
-            var desc = tf("ics_description", el, Math.round(p.aosAzimuthDeg), Math.round(p.losAzimuthDeg))
-            if (p.masque) desc += "\n" + tf("ics_sans_obstacle", hm.format(Date(p.geoAosEpochMs)), hm.format(Date(p.geoLosEpochMs)))
+        for (e in evenements) {
             l += "BEGIN:VEVENT"
-            l += "UID:" + uid(p)
+            l += "UID:" + e.uid
             l += "DTSTAMP:" + horo.format(Date(maintenantMs))
-            l += "DTSTART:" + horo.format(Date(p.aosEpochMs))
-            l += "DTEND:" + horo.format(Date(p.losEpochMs))
-            l += "SUMMARY:" + texte(p.satName + " · " + el + "°")
-            l += "DESCRIPTION:" + texte(desc)
+            l += "DTSTART:" + horo.format(Date(e.debut))
+            l += "DTEND:" + horo.format(Date(e.fin))
+            l += "SUMMARY:" + texte(e.titre)
+            l += "DESCRIPTION:" + texte(e.description)
             l += "CATEGORIES:" + texte("SatMe")
             l += "TRANSP:TRANSPARENT"
             l += "END:VEVENT"

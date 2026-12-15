@@ -66,6 +66,50 @@ class StationPcTest {
         while (!quoi()) { check(System.currentTimeMillis() < fin) { "trop long" }; Thread.sleep(50) }
     }
 
+    /** Selecting a satellite connects the configured (simulated) mast once; the unticked box, an unconfigured mast or a connected one do nothing. */
+    @Test
+    fun rotor_se_connecte_a_la_selection() {
+        val st = station()
+        val rotor = st.stationRotor
+        // Not configured (GS-232, nothing remembered): nothing happens.
+        assertEquals(fr.f4ioz.satcombo.domain.RotorAuto.Decision.NON_CONFIGURE, st.rotorAuSuivi())
+        rotor.setRotorSim(true)
+        // Box unticked: nothing happens.
+        st.rotorAutoSelection = false
+        assertTrue(st.suis(25544))
+        Thread.sleep(300)
+        assertFalse(rotor.etat.value.rotorConnected)
+        // Ticked: the selection connects it.
+        st.rotorAutoSelection = true
+        assertTrue(st.suis(25544))
+        attends { rotor.etat.value.rotorConnected }
+        attends { st.rotorAutoEtat.etat == "ok" }
+        // Already connected: left alone, no new attempt.
+        val n = rotor.essaiConnexionFini
+        assertEquals(fr.f4ioz.satcombo.domain.RotorAuto.Decision.DEJA_CONNECTE, st.rotorAuSuivi())
+        assertTrue(st.suis(25544))
+        Thread.sleep(300)
+        assertEquals(n, rotor.essaiConnexionFini)
+        assertTrue(rotor.etat.value.rotorConnected)
+    }
+
+    @Test
+    fun rotor_echec_sans_boucle_ni_blocage_du_suivi() {
+        val st = station()
+        val rotor = st.stationRotor
+        rotor.setRotorSim(false); rotor.setRotorLink("ROTCTLD"); rotor.setRotorHost("127.0.0.1"); rotor.setRotorPort(1)
+        assertTrue(st.suis(25544))
+        attends { st.rotorAutoEtat.etat == "abandon" }
+        assertFalse(rotor.etat.value.rotorConnected)
+        assertTrue(st.rotorAutoEtat.texte.isNotBlank())
+        assertEquals(25544, st.etat.value.suivi?.catalogNumber)
+        val n = rotor.essaiConnexionFini
+        assertEquals(fr.f4ioz.satcombo.domain.RotorAuto.Decision.PAUSE, st.rotorAuSuivi())
+        assertTrue(st.suis(25544))
+        Thread.sleep(300)
+        assertEquals(n, rotor.essaiConnexionFini)
+    }
+
     /** GENESIS FSK heard in USB: the rig and the SDR listen 300 Hz below (the satellite's oscillator wanders above); 0 otherwise. */
     @Test
     fun ecoute_genesis_un_peu_plus_bas() {

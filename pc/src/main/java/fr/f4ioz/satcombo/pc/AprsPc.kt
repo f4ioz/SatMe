@@ -48,6 +48,11 @@ class AprsPc(private val dossier: File, private val satellite: () -> String, pri
 
     private val jour = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
 
+    /** The frames found afterwards (their time and content), kept apart (declared before the first reading): the day files stay as the phone reads them. */
+    private val fichierRetrouvees = File(dossier.parentFile ?: dossier, "aprs-retrouvees.txt")
+    @Volatile private var retrouvees: Set<String> = emptySet()
+    private fun cleRetrouvee(t: Trame, quand: Long) = quand.toString() + ":" + Ax25.encode(t).contentHashCode()
+
     init { charge() }
 
     // ------------------------------------------------------------ the game, as the phone's
@@ -86,6 +91,7 @@ class AprsPc(private val dossier: File, private val satellite: () -> String, pri
     }
 
     private fun charge() {
+        retrouvees = runCatching { fichierRetrouvees.readLines().filter { it.isNotBlank() }.toSet() }.getOrDefault(emptySet())
         val maintenant = horloge()
         val depuis = maintenant - 7 * 86_400_000L
         // Only the files of the last 8 days are read (a day file is named after its UTC day).
@@ -97,10 +103,30 @@ class AprsPc(private val dossier: File, private val satellite: () -> String, pri
         fenetre = tout.asSequence().filter { it.quand >= maintenant - FENETRE_MS }.take(MAX_FENETRE).toList()
     }
 
+    @Volatile private var archive: Triple<Long, Int, List<Paquet>>? = null
+
+    /**
+     * The frames of the last [jours] days read again from the day files (kept a minute): what needs more than the
+     * week in memory — a station's telemetry, whose definitions come rarely.
+     */
+    fun archives(jours: Int = 30): List<Paquet> {
+        val maintenant = horloge()
+        archive?.let { (t, j, l) -> if (j == jours && maintenant - t in 0..60_000L) return l }
+        val depuis = maintenant - jours * 86_400_000L
+        // Its own formatter: this one is called from the web server's threads.
+        val premierJour = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date(depuis - 86_400_000L))
+        val l = (dossier.listFiles { f -> f.name.endsWith(".txt") && f.name >= premierJour } ?: emptyArray())
+            .flatMap { f -> runCatching { f.readLines() }.getOrDefault(emptyList()).mapNotNull { lit(it) } }
+            .filter { it.quand >= depuis }
+        archive = Triple(maintenant, jours, l)
+        return l
+    }
+
     private fun lit(ligne: String): Paquet? = runCatching {
         val (ms, sat, b64) = ligne.split('\t', limit = 3)
         val t = Ax25.decode(Base64.getDecoder().decode(b64)) ?: return null
-        Aprs.lit(t, ms.toLong()).copy(emis = sat == EMIS, satellite = if (sat == EMIS) "" else sat)
+        Aprs.lit(t, ms.toLong()).copy(emis = sat == EMIS, satellite = if (sat == EMIS) "" else sat,
+            retrouvee = retrouvees.isNotEmpty() && cleRetrouvee(t, ms.toLong()) in retrouvees)
     }.getOrNull()
 
     /** True while the sound is not on the air (the SDR's test generator, a recording played back). */
@@ -143,7 +169,12 @@ class AprsPc(private val dossier: File, private val satellite: () -> String, pri
             demod = a; rateDemod = rate
         }
         runCatching { d.traite(pcm, n) }
+        if (d.occupe && !runCatching { horsAntenne() }.getOrDefault(false)) dernierOccupeMs = horloge()
     }
+
+    @Volatile private var dernierOccupeMs = 0L
+    /** A packet was on the channel within the last [depuisMs] (the decoder's carrier detect): the digipeater is sending, not listening. */
+    fun canalOccupe(depuisMs: Long = 600L): Boolean = horloge() - dernierOccupeMs < depuisMs
 
     /**
      * Each frame heard on the air and kept (not the ones sent, not the test
@@ -151,11 +182,26 @@ class AprsPc(private val dossier: File, private val satellite: () -> String, pri
      */
     @Volatile var surRecue: ((Trame, Long) -> Unit)? = null
 
+    /** Where the ISS was at a time (latitude, longitude): set by Main, from the orbit; null until the satellites are known. */
+    @Volatile var positionIss: ((Long) -> Pair<Double, Double>?)? = null
+
+    /** The ISS beacon's dummy point replaced by the real position, for what is already here (the history, read before the orbits were). */
+    fun corrigeIss() {
+        val f = positionIss ?: return
+        if (paquets.none { fr.f4ioz.satcombo.aprs.AprsIss.fictive(it) } && fenetre.none { fr.f4ioz.satcombo.aprs.AprsIss.fictive(it) }) return
+        // A first look: no orbit yet, nothing changes (and nothing is worked out again for nothing).
+        if (f(horloge()) == null) return
+        synchronized(this) {
+            paquets = paquets.map { fr.f4ioz.satcombo.aprs.AprsIss.corrige(it, f) }
+            fenetre = fenetre.map { fr.f4ioz.satcombo.aprs.AprsIss.corrige(it, f) }
+        }
+    }
+
     @Synchronized fun ajoute(t: Trame, quand: Long): Boolean {
         if (paquets.any { it.trame == t && kotlin.math.abs(it.quand - quand) < 5_000 }) return false
         trophees   // read (or worked out from the history) before this frame joins it: this one is cheered
         val sat = satellite().replace('\t', ' ')
-        val p = Aprs.lit(t, quand).copy(satellite = sat)
+        val p = Aprs.lit(t, quand).copy(satellite = sat).let { q -> positionIss?.let { f -> fr.f4ioz.satcombo.aprs.AprsIss.corrige(q, f) } ?: q }
         runCatching {
             dossier.mkdirs()
             File(dossier, jour.format(Date(quand)) + ".txt").appendText(
@@ -168,6 +214,34 @@ class AprsPc(private val dossier: File, private val satellite: () -> String, pri
         surRecue?.let { f -> runCatching { f(t, quand) } }
         return true
     }
+
+    /**
+     * A frame found afterwards in a recording ([RelectureAprsPc]): kept at its own time [quand] with the pass's
+     * satellite [sat], marked « retrouvée ». Not counted as new on the air, never handed to the iGate (it is old).
+     * False when the log already has it (the same frame within 20 s).
+     */
+    @Synchronized fun ajouteRetrouvee(t: Trame, quand: Long, sat: String): Boolean {
+        if (paquets.any { it.trame == t && kotlin.math.abs(it.quand - quand) < 20_000 } ||
+            fenetre.any { it.trame == t && kotlin.math.abs(it.quand - quand) < 20_000 }) return false
+        trophees
+        val nom = sat.replace('\t', ' ')
+        val p = Aprs.lit(t, quand).copy(satellite = nom, retrouvee = true).let { q -> positionIss?.let { f -> fr.f4ioz.satcombo.aprs.AprsIss.corrige(q, f) } ?: q }
+        runCatching {
+            dossier.mkdirs()
+            File(dossier, jour.format(Date(quand)) + ".txt").appendText("$quand\t$nom\t" + Base64.getEncoder().encodeToString(Ax25.encode(t)) + "\n")
+            fichierRetrouvees.appendText(cleRetrouvee(t, quand) + "\n")
+        }
+        retrouvees = retrouvees + cleRetrouvee(t, quand)
+        // Newest first: it takes its place among the frames of its time.
+        if (quand >= horloge() - 7 * 86_400_000L) paquets = (paquets + p).sortedByDescending { it.quand }.take(MAX)
+        if (quand >= horloge() - FENETRE_MS) fenetre = (fenetre + p).sortedByDescending { it.quand }.take(MAX_FENETRE)
+        runCatching { note(p) }
+        return true
+    }
+
+    /** The frames already kept around a time: what a second reading must not add twice. */
+    fun connues(deMs: Long, aMs: Long): List<Pair<Trame, Long>> =
+        (paquets.asSequence() + fenetre.asSequence()).filter { it.quand in deMs..aMs }.map { it.trame to it.quand }.distinct().toList()
 
     /** A frame this station has just sent: shown and kept with the others, marked as sent (as on the phone). */
     @Synchronized fun ajouteEmis(t: Trame, quand: Long) {

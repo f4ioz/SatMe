@@ -182,8 +182,27 @@ class CaptureSonTest {
         return r
     }
 
+    /**
+     * The hole's filling is judged on the decoder as it receives the signal, without the sound's band-pass (SSTV › Réglages): on this
+     * noise-free synthetic picture the filter rounds the hard edges every 20 rows (errors of 10 to 50 there), which is its documented price
+     * (BandePasseSstv: measured better on the real recordings) and not the filling's; the filter is tested on its own and on real pictures.
+     */
     @Test
     fun une_image_sstv_avec_un_trou_garde_ses_lignes_a_leur_place() {
+        val avant = fr.f4ioz.satcombo.sstv.RedecodageSstv.bandeParDefaut
+        fr.f4ioz.satcombo.sstv.RedecodageSstv.bandeParDefaut = false
+        try { unTrou(false) } finally { fr.f4ioz.satcombo.sstv.RedecodageSstv.bandeParDefaut = avant }
+    }
+
+    /** With the band-pass on (the default), the hole stays the same hole: no row far from it is torn, the rows after it are in their place. */
+    @Test
+    fun avec_le_filtre_passe_bande_le_trou_reste_borne() {
+        val avant = fr.f4ioz.satcombo.sstv.RedecodageSstv.bandeParDefaut
+        fr.f4ioz.satcombo.sstv.RedecodageSstv.bandeParDefaut = true
+        try { unTrou(true) } finally { fr.f4ioz.satcombo.sstv.RedecodageSstv.bandeParDefaut = avant }
+    }
+
+    private fun unTrou(filtre: Boolean) {
         val rate = 48_000
         val m = SstvMode.byName("Robot 36")!!
         val ref = mire(m)
@@ -210,15 +229,19 @@ class CaptureSonTest {
         val apresA = (100 + trouLignes + 4 until minOf(nA, m.height - 4)).map { eA[it] }
         val apresS = (100 + trouLignes + 4 until minOf(nS, m.height - 4)).map { eS[it] }
         // The band of the hole: plain (no picture torn across it), only where the sound was lost.
-        val bande = (0 until minOf(nA, m.height)).filter { eA[it] > 10 }
+        // With the band-pass the picture's hard edges are rounded a little (BandePasseSstv: errors of 10 to 50 on this noise-free picture)
+        // and its last rows too: only a row torn far above that, not at the very end, counts as hole.
+        val seuil = if (filtre) 80 else 10
+        val bande = (0 until minOf(nA, m.height - 6)).filter { eA[it] > seuil }
         fun ecartType(y: Int): Double { val v = (0 until m.width).map { luma(avec[y * m.width + it]).toDouble() }; val moy = v.average(); return Math.sqrt(v.sumOf { (it - moy) * (it - moy) } / v.size) }
         val ecart = bande.drop(1).dropLast(1).maxOfOrNull { ecartType(it) } ?: 0.0
-        println("SSTV : trou ${l.jetes * 1000 / rate} ms ; lignes touchées $bande (écart-type ${"%.1f".format(ecart)}) ; " +
+        println("SSTV : trou ${l.jetes * 1000 / rate} ms ; filtre $filtre ; lignes touchées $bande (écart-type ${"%.1f".format(ecart)}) ; " +
             "erreur après le trou : comblé ${apresA.average()}, sans ${apresS.average()}")
         assertEquals(m.height, nA)
-        assertTrue(bande.isNotEmpty() && bande.size <= trouLignes + 2 && bande.first() >= 96 && bande.last() <= 100 + trouLignes + 2)
-        assertTrue("bande pas unie : $ecart", ecart < 25)
-        assertTrue(apresA.average() < 2.0)
+        // (with the filter the hole's rows may fall under the threshold: smoothed, they are no longer « torn » — only a torn row elsewhere would fail.)
+        assertTrue("lignes $bande", (filtre || bande.isNotEmpty()) && bande.size <= trouLignes + 2 && bande.all { it >= 96 && it <= 100 + trouLignes + 2 })
+        if (!filtre) assertTrue("bande pas unie : $ecart", ecart < 25)
+        assertTrue("après le trou : ${apresA.average()}", apresA.average() < (if (filtre) 6.0 else 2.0))
         // …and without it, every row after the hole is shifted (the « déchirure »).
         assertTrue(apresS.average() > 20.0)
     }

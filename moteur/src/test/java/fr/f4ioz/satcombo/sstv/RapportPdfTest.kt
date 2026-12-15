@@ -94,7 +94,9 @@ class RapportPdfTest {
             emptyList(), RapportEvenement.Station("", ""), 10.0, RapportEssai.T0)
         val d = Releve()
         assertEquals(1, RapportPdf.dessine(vide, d))
-        assertTrue(d.textes[0].any { it.first == "0/12" })
+        // Nothing counted: « 0 », not « 0/12 » (no grid of slides for a series that announces none).
+        assertTrue(d.textes[0].any { it.first == "0" })
+        assertTrue(d.textes[0].none { it.first == "0/12" })
         assertTrue(d.nombres.all { it.isFinite() })
         assertTrue(RapportEvenement.nomFichier(vide, "pdf").matches(Regex("SatMe_Rapport_Rien_\\d{8}\\.pdf")))
     }

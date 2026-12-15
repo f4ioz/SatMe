@@ -9,6 +9,10 @@
 package fr.f4ioz.satcombo.pc
 
 import fr.f4ioz.satcombo.phonie.BullePhonie
+import fr.f4ioz.satcombo.phonie.ChoixVoix
+import fr.f4ioz.satcombo.phonie.EtageParole
+import fr.f4ioz.satcombo.phonie.FiltreParole
+import fr.f4ioz.satcombo.phonie.GlossaireRadio
 import fr.f4ioz.satcombo.phonie.HauteurVoix
 import fr.f4ioz.satcombo.phonie.IntonationProche
 import fr.f4ioz.satcombo.phonie.ParoleTraduite
@@ -38,6 +42,14 @@ import kotlin.concurrent.thread
  *
  * At most two overs wait; one heard more than 30 s ago is not said.
  *
+ * As a chain ([flux], SatMe-PC's way; the overs then are phrases, see [PhoniePc.parPhrase]): the synthesis and the playing
+ * each on its own thread ([EtageParole]), so that a phrase is synthesised while the one before is said, and the first is
+ * said as soon as it is ready. What is said is sieved first ([FiltreParole], « Filtrage : léger / normal / strict »: what the
+ * recogniser invents on noise, the unsure and too short, the same phrase twice), tightened (a word said four times is said
+ * once), its punctuation put right, ham radio's words said the radio way ([GlossaireRadio.pourParole]). One phrase at a
+ * time, never two over each other; a short breath between the phrases of one station, a longer one when another answers.
+ * The voice « auto » follows the speaker ([ChoixVoix]): the same for the same station, another for the one answering.
+ *
  * The DATV's overs (its subtitles' sound) have settings of their own, off
  * by default too: their voice, its volume, the picture's sound lowered while
  * it speaks. Said where that sound is heard (this PC, a browser listening),
@@ -57,6 +69,8 @@ class ParolePc(
     private val fabriqueSynthese: (ParolePc) -> SyntheseVoix? = { it.synthesePiper() },
     private val fabriqueClone: (ParolePc) -> ConvertisseurVoix? = { it.convertisseur() },
     private val lanceur: AnnoncesPc.Lanceur = AnnoncesPc.Lanceur.Systeme,
+    /** The phonie's overs said as a chain (see above); false: one over at a time, synthesised then played whole. */
+    private val flux: Boolean = false,
 ) {
     /** Plays a sound to the end. */
     fun interface Lecteur {
@@ -105,6 +119,13 @@ class ParolePc(
     var etrangere: Boolean
         get() = stockage.getBoolean("pc_parole_etrangere", true)
         set(v) { stockage.edit().putBoolean("pc_parole_etrangere", v).apply() }
+    /** « Filtrage » ([FiltreParole.Niveau]): "leger", "normal", "strict". */
+    var filtrage: String
+        get() = FiltreParole.Niveau.de(stockage.getString("pc_parole_filtrage", "normal")).cle
+        set(v) { val n = FiltreParole.Niveau.de(v); stockage.edit().putString("pc_parole_filtrage", n.cle).apply(); filtre.niveau = n }
+
+    private val filtre = FiltreParole(FiltreParole.Niveau.de(stockage.getString("pc_parole_filtrage", "normal")), horloge)
+    private val choixVoix = ChoixVoix(horloge)
 
     private val pc: Boolean get() = sortie != "navigateur"
     private val navigateur: Boolean get() = sortie != "pc"
@@ -145,7 +166,9 @@ class ParolePc(
     // ------------------------------------------------------------------ the overs
 
     /** An over understood: its bubble, its sound (16 kHz), the segments kept, Whisper's whole translation. */
-    class Entendu(val bulle: BullePhonie, val pcm: FloatArray, val morceaux: List<ProtocolePhonie.Morceau>, val traductionEntiere: String) {
+    class Entendu(val bulle: BullePhonie, val pcm: FloatArray, val morceaux: List<ProtocolePhonie.Morceau>, val traductionEntiere: String,
+                  /** The station heard speaking, when its callsign was heard ("" otherwise). */
+                  val qui: String = "") {
         val finMs: Long get() = bulle.t + (bulle.dureeS * 1000).toLong()
         /** Heard on the DATV reception's sound. */
         val datv: Boolean get() = bulle.source == "datv"
@@ -157,6 +180,7 @@ class ParolePc(
     fun entendu(e: Entendu) {
         if (if (e.datv) !datvActif else !actif) return
         if (aDire(e) == null) return
+        if (flux && !e.datv) { etageSynthese.pousse(e); return }
         // The DATV's: only the latest is worth saying, and not long after.
         if (e.datv) file.ajoute(e, e.finMs, seule = true, perime = PERIME_DATV_MS, genre = "datv") else file.ajoute(e, e.finMs)
         demarre()
@@ -174,6 +198,64 @@ class ParolePc(
             dit == b.texte && e.morceaux.isNotEmpty() -> e.morceaux.map { IntonationProche.Phrase(it.debutS, it.finS, it.texte) to it.texte.trim() }
             else -> listOf(IntonationProche.Phrase(e.morceaux.firstOrNull()?.debutS ?: 0.0, e.morceaux.lastOrNull()?.finS ?: b.dureeS, b.texte) to dit)
         }.filter { it.second.isNotBlank() }.takeIf { it.isNotEmpty() }
+    }
+
+    // ------------------------------------------------------------------ the chain ([flux])
+
+    /**
+     * What is said for [e] in the chain: the segments the filter keeps, each tightened and tidied, ham radio's words written for
+     * the voice; with the language said in and the text shown. Null when nothing is left.
+     */
+    class Prepare(val phrases: List<Pair<IntonationProche.Phrase, String>>, val langue: String, val texte: String)
+
+    fun prepare(e: Entendu): Prepare? {
+        val gardes = filtre.garde(e.morceaux)
+        if (gardes.isEmpty()) return null
+        val b = e.bulle
+        val c = cible()
+        val traduits = gardes.all { it.traduction.isNotBlank() }
+        val etranger = b.langue.isNotBlank() && b.langue != c
+        val (langue, l) = when {
+            etranger && traduits -> c to gardes.map { IntonationProche.Phrase(it.debutS, it.finS, it.texte) to it.traduction }
+            // Translated as a whole (Whisper's English): the whole, if every segment was kept.
+            etranger && b.traduction.isNotBlank() && gardes.size == e.morceaux.size -> (b.langueCible.ifBlank { c }) to
+                listOf(IntonationProche.Phrase(gardes.first().debutS, gardes.last().finS, b.texte) to b.traduction)
+            etranger || etrangere -> return null
+            else -> b.langue.ifBlank { c } to gardes.map { IntonationProche.Phrase(it.debutS, it.finS, it.texte) to it.texte }
+        }
+        val propres = l.map { (ph, t) -> ph to GlossaireRadio.propre(FiltreParole.resserre(t)) }.filter { it.second.isNotBlank() }
+        if (propres.isEmpty()) return null
+        return Prepare(propres.map { (ph, t) -> ph to GlossaireRadio.pourParole(t, langue) }, langue, propres.joinToString(" ") { it.second })
+    }
+
+    /** A phrase ready to be said: its over, its sound, its text, its language. */
+    private class Pret(val e: Entendu, val r: Rendu, val texte: String, val langue: String)
+
+    private val etageSynthese: EtageParole<Entendu, Pret> = EtageParole("synthese", 3, { e -> synthetise(e) }, { p -> etageLecture.pousse(p) },
+        perime = { e -> !file.frais(e.finMs, PERIME_MS) }, echec = { _, x -> erreur = (x.message ?: x.toString()).take(240); etat = "erreur" })
+    private val etageLecture: EtageParole<Pret, Unit> = EtageParole("lecture", 3, { p -> lis(p) },
+        perime = { p -> !file.frais(p.e.finMs, PERIME_MS) }, echec = { _, x -> erreur = (x.message ?: x.toString()).take(240); etat = "erreur" })
+
+    /** The synthesis stage: the phrase checked against what was said lately, then synthesised (not played). */
+    private fun synthetise(e: Entendu): Pret? {
+        val p = prepare(e) ?: return null
+        if (filtre.doublon(p.texte, e.bulle.source + "|" + e.qui)) return null
+        if (etageLecture.taille() == 0 && !etageLecture.occupe) etat = "synthèse"
+        val r = rends(p.phrases, p.langue, e.pcm, ProtocolePhonie.RATE, e.bulle.langue, qui = e.qui)
+        return Pret(e, r, p.texte, p.langue)
+    }
+
+    @Volatile private var finLectureMs = 0L
+    @Volatile private var voixPrecedente = ""
+
+    /** The playing stage: a breath after the phrase before (a longer one when another station answers), then said. */
+    private fun lis(p: Pret) {
+        val pause = if (voixPrecedente.isNotEmpty() && voixPrecedente != p.r.voix) PAUSE_AUTRE_MS else PAUSE_MEME_MS
+        val reste = finLectureMs + pause - System.currentTimeMillis()
+        if (reste > 0) Thread.sleep(reste)
+        latenceMs = (horloge() - p.e.finMs).coerceAtLeast(0)
+        voixPrecedente = p.r.voix
+        try { publie(p.e, p.texte, p.langue, p.r) } finally { finLectureMs = System.currentTimeMillis() }
     }
 
     // ------------------------------------------------------------------ the worker
@@ -202,6 +284,7 @@ class ParolePc(
         generation++
         travail = null
         file.vide()
+        etageSynthese.arrete(); etageLecture.arrete(); choixVoix.oublie(); filtre.oublie()
         runCatching { synthese?.arrete() }; synthese = null
         arreteClone()
         etat = "coupé"; erreur = ""
@@ -235,7 +318,7 @@ class ParolePc(
     class Rendu(val pcm: ShortArray?, val rate: Int, val voix: String, val moteur: String, val vitesse: Double, val hauteur: Double, val f0Hz: Double, val dejaDit: Boolean = false)
 
     fun rends(phrases: List<Pair<IntonationProche.Phrase, String>>, langue: String, original: FloatArray?, rateOriginal: Int, langueOriginale: String,
-              choix: String = voix, vol: Int = volume, surPc: Boolean = pc, datv: Boolean = false): Rendu {
+              choix: String = voix, vol: Int = volume, surPc: Boolean = pc, datv: Boolean = false, qui: String = ""): Rendu {
         val into = intonation
         // Measured whatever the intonation: « auto » picks the voice nearest the speaker's pitch even when « neutre ».
         val mesure = if (original != null && original.size > rateOriginal / 2)
@@ -245,7 +328,10 @@ class ParolePc(
         val textes = phrases.map { it.second }
         // A browser's voice: its speed and pitch nudged the same way.
         val hauteurNav = if (f0 > 0) (1.0 + (HauteurVoix.demiTons(f0) - HauteurVoix.demiTons(160.0)) / 24.0).coerceIn(0.6, 1.4) else 1.0
-        val v = ParoleTraduite.choisit(choix, langue, install.voixPresentes(), f0)
+        // « auto »: the voice that follows the speaker (the same station, the same voice; another for the one answering).
+        val presentes = install.voixPresentes()
+        val v = ParoleTraduite.disponibles(langue, presentes).firstOrNull { it.id == choix }
+            ?: choixVoix.choisit(ParoleTraduite.disponibles(langue, presentes), f0, qui) ?: ParoleTraduite.choisit(choix, langue, presentes, f0)
         val s = if (v != null) synthese ?: runCatching { fabriqueSynthese(this) }.getOrNull()?.also { synthese = it } else null
         if (v != null && s != null) {
             val cle = v.id
@@ -282,9 +368,9 @@ class ParolePc(
             val vitesse = if (a != null) 1.0 / IntonationProche.longueur(a, langueOriginale, langue, 6.0) else 1.0
             etat = "parle"
             val masculine = f0 in 1.0..165.0
-            parleSurPc(datv) { lanceur.lance(listOf(spd, "-w", "-l", langue, "-r", ((vitesse - 1) * 100).toInt().coerceIn(-50, 50).toString(),
+            parleSurPc(datv) { synchronized(verrouLecture) { lanceur.lance(listOf(spd, "-w", "-l", langue, "-r", ((vitesse - 1) * 100).toInt().coerceIn(-50, 50).toString(),
                 "-p", (((hauteurNav - 1) * 100).toInt()).coerceIn(-40, 40).toString(), "-t", if (masculine) "male1" else "female1",
-                "-i", (vol * 2 - 100).toString(), "--", textes.joinToString(" ").trimStart('-', ' ')), null) }
+                "-i", (vol * 2 - 100).toString(), "--", textes.joinToString(" ").trimStart('-', ' ')), null) } }
             return Rendu(null, 0, "speech-dispatcher", moteurUtilise, vitesse, hauteurNav, f0, dejaDit = true)
         }
         moteurUtilise = "navigateur"
@@ -330,6 +416,7 @@ class ParolePc(
             .put("datv", datv).put("baisse", Math.round(baisse * 100) / 100.0)
     }
 
+    private val verrouLecture = Any()
     private val dites = ArrayDeque<Dite>()
     @Volatile var dernierSeq = 0L; private set
     /** The DATV's sentences said (their sound, its rate), for the site's translated track ([VideoSitePc.parle]); null: nowhere. */
@@ -348,7 +435,8 @@ class ParolePc(
         if (datv && !essai && r.pcm != null) versSiteDatv?.let { f -> runCatching { f(r.pcm, r.rate) } }
         if (surPc && r.pcm != null && !r.dejaDit) {
             etat = "parle"
-            parleSurPc(datv) { lecteur.joue(r.pcm, r.rate) }
+            // Never two voices at once (the DATV's worker and the chain's playing stage).
+            parleSurPc(datv) { synchronized(verrouLecture) { lecteur.joue(r.pcm, r.rate) } }
         }
         etat = if (enService) "prêt" else "coupé"
     }
@@ -398,7 +486,9 @@ class ParolePc(
         val presentes = install.voixPresentes()
         return JSONObject().put("present", true).put("on", actif).put("voix", voix).put("intonation", intonation).put("volume", volume)
             .put("sortie", sortie).put("etrangere", etrangere).put("etat", etat).put("erreur", erreur).put("moteur", moteurUtilise)
-            .put("cible", c).put("latence", latenceMs).put("attente", file.taille()).put("sautees", file.sautees).put("perimees", file.perimees)
+            .put("cible", c).put("latence", latenceMs).put("attente", file.taille() + etageSynthese.taille() + etageLecture.taille())
+            .put("sautees", file.sautees + etageSynthese.sautees + etageLecture.sautees).put("perimees", file.perimees + etageSynthese.perimees + etageLecture.perimees)
+            .put("filtrage", filtrage).put("ecartes", JSONObject(filtre.ecartes.mapKeys { it.key.name.lowercase() }))
             .put("clonage", install.clonageInstalle())
             .put("voixDispo", JSONArray(ParoleTraduite.disponibles(c, presentes).map { JSONObject().put("id", it.id).put("nom", it.nom) }))
             .put("piper", presentes.isNotEmpty()).put("espeak", trouve("espeak-ng") != null).put("spd", trouve("spd-say") != null)
@@ -437,6 +527,7 @@ class ParolePc(
         q["volume"]?.toIntOrNull()?.let { volume = it }
         q["sortie"]?.let { sortie = it }
         q["etrangere"]?.let { etrangere = it == "1" }
+        q["filtrage"]?.let { filtrage = it }
         q["on"]?.let { actif = it == "1" }
         q["datvVoix"]?.let { datvVoix = it }
         q["datvVolume"]?.toIntOrNull()?.let { datvVolume = it }
@@ -461,6 +552,9 @@ class ParolePc(
         const val PERIME_DATV_MS = 20_000L
         /** The SDR speaker while the voice speaks. */
         const val BAISSE = 0.25f
+        /** The breath between two phrases of one station; before another station's. */
+        const val PAUSE_MEME_MS = 150L
+        const val PAUSE_AUTRE_MS = 500L
         val SORTIES = setOf("pc", "navigateur", "deux")
         val ESSAIS = mapOf(
             "fr" to "Essai de la traduction parlée. Ceci est une voix de synthèse, entendue sur ce poste seulement.",

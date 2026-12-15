@@ -15,6 +15,9 @@ package fr.f4ioz.satcombo.demo
  * it now ([fr.f4ioz.satcombo.domain.EchelleSdr], `api/sdr/echelle`, once a
  * second, moved on by its drift between), the passband, a tooltip; the
  * click, the wheel, Ctrl for the « correction manuelle », a pinch to zoom.
+ * On the waterfall itself: a label for each downlink of a satellite above
+ * the horizon (a transponder's two edges, its beacon), a click on it tunes
+ * the reception there — reception only, refused while the station transmits.
  */
 object EchelleSdrJs {
 
@@ -42,6 +45,7 @@ const echHz = hz => (hz > 0 ? '+' : '') + Math.round(hz).toLocaleString('fr-FR')
 /** A label's text: the name, with the mode (or the transmitter) when the satellite has several downlinks in view. */
 function echNom(m, l) {
   const memes = l.filter(o => o.n === m.n);
+  if (m.balise) return m.nom + ' · balise';
   if (memes.length < 2) return m.nom;
   // The mode tells them apart, else the transmitter's own name (shortened).
   const k = m.mode && memes.filter(o => o.mode === m.mode).length < 2 ? m.mode : m.tx.length > 18 ? m.tx.slice(0, 17) + '…' : m.tx;
@@ -112,18 +116,68 @@ function echPeint() {
   }
   if (echSurvol) echInfo(echSurvol.b, echSurvol.px);
 }
-/** On the waterfall's overlay: the bands' edges (faint, dashed) and the followed downlink. */
+/** The labels drawn on the waterfall last: { m, x0, x1, y0, y1 }, for the click. */
+let echChute = [];
+/** On the waterfall's overlay: for each satellite above the horizon, its downlinks where they are heard now (a band's two edges, a beacon), labelled; and the followed downlink. */
 function echSur(x, w, h, ciel) {
+  echChute = [];
   if (!ECH || !ciel) return;
+  const l = (ECH.marques || []).filter(m => m.chute || m.suivi);
   x.setLineDash([1, 5]);
-  for (const m of ECH.marques || []) {
-    if (!m.bande && !m.suivi) continue;
+  for (const m of l) {
     const [b, t] = echF(m);
-    x.strokeStyle = m.suivi ? 'rgba(255,180,84,.6)' : m.etat === 'visible' ? 'rgba(76,141,255,.55)' : 'rgba(107,119,131,.45)';
+    x.strokeStyle = m.suivi ? 'rgba(255,180,84,.6)' : m.balise ? 'rgba(255,214,102,.55)' : m.bande ? 'rgba(76,141,255,.55)' : 'rgba(63,211,122,.4)';
     for (const f of m.bande ? [b, t] : [b]) { const px = Math.round(spPx(f - ciel, w)) + .5; if (px < 0 || px > w) continue; x.beginPath(); x.moveTo(px, 0); x.lineTo(px, h); x.stroke(); }
   }
   x.setLineDash([]);
+  // The labels, under the memories' flags: the followed first, then by frequency; a row each time the place is taken (five rows at most).
+  const rangs = [[], [], [], [], []];
+  x.font = '600 10px Drapeaux,system-ui'; x.textAlign = 'left';
+  for (const m of l.slice().sort((a, z) => (z.suivi - a.suivi) || (a.bas - z.bas))) {
+    const [b, t] = echF(m), xa = spPx(b - ciel, w), xb = spPx(t - ciel, w), px = (xa + xb) / 2;
+    if (xb < 0 || xa > w) continue;
+    const txt = echNom(m, ECH.marques), tw = x.measureText(txt).width + 8;
+    const x0 = Math.max(0, Math.min(w - tw, px - tw / 2)), x1 = x0 + tw;
+    const rang = rangs.findIndex(r => !r.some(([a, z]) => x0 < z + 3 && x1 > a - 3));
+    if (rang < 0) continue;
+    rangs[rang].push([x0, x1]);
+    const y = 16 + rang * 15, coul = m.suivi ? '#FFB454' : m.balise ? '#FFD666' : m.bande ? '#8FB8FF' : '#3FD37A';
+    // A band: a bracket from edge to edge at the label's height.
+    if (m.bande) { x.strokeStyle = coul; x.globalAlpha = .7; x.beginPath(); x.moveTo(Math.max(0, xa), y + 6.5); x.lineTo(Math.min(w, xb), y + 6.5); x.stroke(); x.globalAlpha = 1; }
+    x.fillStyle = 'rgba(6,19,26,.82)'; x.fillRect(x0, y, tw, 13);
+    x.strokeStyle = coul; x.strokeRect(x0 + .5, y + .5, tw - 1, 12);
+    x.fillStyle = coul; x.fillText(txt, x0 + 4, y + 10);
+    echChute.push({ m, x0, x1, y0: y, y1: y + 13 });
+  }
 }
+/** The waterfall's label under [px], [py], if any. */
+function echChuteA(px, py) { return echChute.find(b => px >= b.x0 && px <= b.x1 && py >= b.y0 && py <= b.y1) || null; }
+/** Tunes the reception on mark [m] (its transmitter, a band at its middle); the server refuses while the station transmits (post says why). */
+function echAccorde(m) {
+  if (SP_ESSAI) return;
+  const [lo, hi] = echF(m);
+  post('api/sdr/echelle/accorde?n=' + m.n + '&tx=' + enc(m.tx) + '&hz=' + Math.round(m.bande ? lo + (hi - lo) / 2 : lo))
+    .then(j => { if (j && j.ok) { ticSdr(); ticEchelle(); } });
+}
+// The waterfall's labels: a click on one tunes there (before the waterfall's own click, which tunes to the frequency under the pointer).
+(function () {
+  const boite = g('r-cascade').parentElement, c = g('r-cascade');
+  const pos = ev => { const b = c.getBoundingClientRect(); return [ev.clientX - b.left, ev.clientY - b.top]; };
+  let depart = null;
+  boite.addEventListener('pointerdown', ev => { depart = ev.button === 0 ? pos(ev) : null; }, true);
+  boite.addEventListener('pointerup', ev => {
+    const d = depart; depart = null; if (!d) return;
+    const [px, py] = pos(ev), b = Math.abs(px - d[0]) <= 3 && !ev.shiftKey ? echChuteA(px, py) : null;
+    if (!b) return;
+    ev.stopPropagation(); spGlisse = null;
+    echAccorde(b.m);
+  }, true);
+  boite.addEventListener('pointermove', ev => {
+    const [px, py] = pos(ev), b = spGlisse ? null : echChuteA(px, py);
+    if (b) c.style.cursor = 'pointer';
+    c.title = b ? b.m.nom + ' · ' + b.m.tx + ' — clic : écouter ici (réception seulement)' : '';
+  });
+})();
 /** What lies under [px], [py]: a label or a tick before a band, a band before the passband. */
 function echA(px, py) {
   let r = null;
@@ -169,16 +223,11 @@ function echCorrige(n, d) {
 function echClic(px, py, w) {
   if (!R) return;
   const b = echA(px, py), ciel = R.ciel || 0;
-  let u = null;
-  if (b && b.quoi === 'marque') {
-    const [lo, hi] = echF(b.m);
-    u = 'api/sdr/echelle/accorde?n=' + b.m.n + '&tx=' + enc(b.m.tx) + '&hz=' + Math.round(b.m.bande ? lo + (hi - lo) / 2 : lo);
-  } else {
-    const hz = Math.round((ciel + spOff(px, w)) / 10) * 10;
-    u = 'api/sdr/echelle/accorde?hz=' + hz + '&tol=' + Math.round(6 * rSpan / w);
-  }
+  if (b && b.quoi === 'marque') { echAccorde(b.m); return; }
+  const hz = Math.round((ciel + spOff(px, w)) / 10) * 10;
   if (SP_ESSAI) return;
-  post(u).then(j => { if (j && j.ok) { ticSdr(); ticEchelle(); } });
+  post('api/sdr/echelle/accorde?hz=' + hz + '&tol=' + Math.round(6 * rSpan / w))
+    .then(j => { if (j && j.ok) { ticSdr(); ticEchelle(); } });
 }
 (function () {
   const c = g('r-echelle');

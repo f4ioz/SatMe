@@ -30,9 +30,11 @@ object VerificationMontage {
     enum class Niveau { DANGER, ATTENTION, INFO }
 
     /** One remark: its words, the pieces and cables it is about (lit on the drawing). */
-    data class Remarque(val niveau: Niveau, val texte: String, val elements: List<String> = emptyList(), val liens: List<String> = emptyList()) {
+    data class Remarque(val niveau: Niveau, val texte: String, val elements: List<String> = emptyList(), val liens: List<String> = emptyList(),
+        /** What mends the plan when the owner asks (see CheminMontage.corrige); null: nothing to click. */
+        val correctif: String? = null) {
         fun json(): JSONObject = JSONObject().put("niveau", niveau.name.lowercase()).put("texte", texte)
-            .put("elements", JSONArray(elements)).put("liens", JSONArray(liens))
+            .put("elements", JSONArray(elements)).put("liens", JSONArray(liens)).also { o -> correctif?.let { o.put("correctif", it) } }
     }
 
     /** The ports that put a DC voltage on their coaxial (an LNB's supply): the MiniTiouner's inputs, a bias-T's or an injector's LNB side. */

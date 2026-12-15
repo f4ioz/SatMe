@@ -40,17 +40,41 @@ data class EtatDonnees(val satellite: Boolean, val principale: Boolean, val seco
  * and a pair ([paire]) — two rigs, or a TS-2000 / TH-D72 driven as two —
  * where each leg has its own rig and nothing has to be juggled.
  */
+/** What the rig shows with nothing driving it: its dial ([rxHz]) and, in split, the TX VFO ([txHz]). The rig's own frequencies. */
+data class LecturePosteCat(val rxHz: Long, val txHz: Long?)
+
 interface PosteCat {
     val paire: Boolean
 
     /** Sets the rig up for a satellite: layout, modes of each leg, access tone (0: none). */
     suspend fun arme(disposition: DispositionSat, descente: ModePoste, montee: ModePoste, ctcssDixiemes: Int)
 
+    /** The modes set at arming are checked again once the frequencies are written (a TS-2000 recalls a band's own mode when its VFO changes band). False: a mode did not hold (told on the rig's status line). */
+    suspend fun verifieModes(): Boolean = true
+
     /** What the rig knew of its bands is void (a new satellite). */
     fun oublieBandes() {}
 
     /** The downlink as the rig shows it, or null. */
     suspend fun lisDescente(memeBande: Boolean): Long?
+
+    /**
+     * Where the rig stands with nothing driving it, READ ONLY (not a single command that changes anything, not even a band or VFO
+     * selection): its dial, and the other VFO's frequency when split is on. Null when the rig did not say or this kind cannot be asked.
+     */
+    suspend fun lisPoste(): LecturePosteCat? = null
+
+    /**
+     * The RF power the rig is set to (read only; the band that transmits, [hz] its frequency), or null when this rig's CAT
+     * cannot say or did not answer. Never a transmit command, never a band selection the rig did not already have.
+     */
+    suspend fun lisPuissance(hz: Long?): PuissancePoste? = null
+
+    /** Brings the power down so that it is at most [w] watts (a setting; never a PTT). False when the rig cannot or refused. */
+    suspend fun ramenePuissance(w: Double, hz: Long?): Boolean = false
+
+    /** The model's id for [PuissancePostes] ("IC9700", "TS2000"…), "" when unknown. */
+    val modelePuissance: String get() = ""
 
     /** The uplink as the rig shows it — a pair only (its TX rig has its own knob). */
     suspend fun lisMontee(): Long? = null
@@ -59,6 +83,9 @@ interface PosteCat {
     suspend fun ecrisDescente(hz: Long)
 
     suspend fun ecrisCouple(descente: Long, montee: Long, memeBande: Boolean)
+
+    /** How many times this rig was switched to its SUB band (a CI-V rig in satellite mode); 0 for the others. */
+    val basculesSub: Long get() = 0L
 
     suspend fun ecrisMontee(montee: Long, memeBande: Boolean)
 
@@ -91,10 +118,36 @@ interface PosteCat {
 /** An Icom satellite rig on CI-V (IC-9700, IC-9100, IC-910H). */
 class PosteCatCiv(private val cat: CivController) : PosteCat {
     override val paire = false
+    override val basculesSub: Long get() = cat.basculesSub
+
+    /** The uplink's mode written at the last arming in satellite mode (null: another layout), checked again by [verifieModes]. */
+    @Volatile private var monteeArmee: ModePoste? = null
+
+    /**
+     * The uplink (SUB in satellite mode) read again after the arming's frequencies, and its mode written again if it moved: the
+     * arming writes the modes first, and a frequency that moves a band to another one may bring back that band's last mode (CW
+     * left from an earlier CW session). The downlink is the Doppler loop's own check (every 2 s); SUB is looked at only here,
+     * once a few rounds after an arming, never while keyed (see [fr.f4ioz.satcombo.station.StationCat]).
+     */
+    override suspend fun verifieModes(): Boolean {
+        // Once per arming, the first look after it: a later change (the CW tab's uplink in CW, the operator's hand) is not undone.
+        val m = monteeArmee ?: return true
+        monteeArmee = null
+        if (cat.readSatelliteMode() != true) return true
+        cat.selectMainSub(true)
+        try {
+            val lu = cat.readMode() ?: return true
+            if (lu == m.civ) return true
+            cat.setModeData(m.civ, m.donnees)
+            return false
+        } finally { cat.selectMainSub(false) }
+    }
 
     override suspend fun arme(disposition: DispositionSat, descente: ModePoste, montee: ModePoste, ctcssDixiemes: Int) {
+        monteeArmee = null
         when (disposition) {
             DispositionSat.CROSS_BAND -> {
+                monteeArmee = montee
                 cat.setSatelliteMode(true)
                 cat.setSplitOn(false)
                 // SUB = uplink: mode + CTCSS while selected.
@@ -129,7 +182,26 @@ class PosteCatCiv(private val cat: CivController) : PosteCat {
         }
     }
 
+    override suspend fun lisPoste(): LecturePosteCat? {
+        val rx = cat.readFrequency() ?: return null
+        // Satellite mode: MAIN and SUB cannot both be read without selecting a band (a command that changes the rig): the dial in use only.
+        if (cat.readSatelliteMode() == true) return LecturePosteCat(rx, null)
+        val tx = if (cat.readSplit() == true) cat.readVfoFreq(unselected = true) else null
+        return LecturePosteCat(rx, tx)
+    }
+
     override fun oublieBandes() = cat.forgetBands()
+
+    override val modelePuissance: String get() = cat.modele.id
+
+    /** `14 0A` on the band that transmits (SUB in satellite mode, selected for the read and MAIN put back). */
+    override suspend fun lisPuissance(hz: Long?): PuissancePoste? =
+        cat.readRfPowerTx()?.let { PuissancePostes.deIcom(cat.modele.id, it, hz) }
+
+    override suspend fun ramenePuissance(w: Double, hz: Long?): Boolean {
+        val n = PuissancePostes.niveauIcom(cat.modele.id, w, hz) ?: return false
+        return cat.setRfPowerTx(n) && (cat.readRfPowerTx()?.let { it <= n } == true)
+    }
 
     override suspend fun lisDescente(memeBande: Boolean): Long? =
         if (memeBande) cat.readVfoAFrequency() else cat.readMainFrequency()

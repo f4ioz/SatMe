@@ -66,6 +66,8 @@ class IcomReseauPc(private val station: StationPc, private val son: SonPc, val d
     // ------------------------------------------------------------ the rig's IF (« IC-9700 FI » in the SDR tab)
 
     private val stockage = station.stockage
+    /** Told after a setting written (the memory of the rig connected keeps its link and sound). */
+    @Volatile var surReglage: (() -> Unit)? = null
     /** The rig's sound set to IF (its menu), demodulated by SatMe; off: AF, demodulated by the rig. */
     var sonFi: Boolean
         get() = stockage.getBoolean(CLE_SON_FI, false)
@@ -91,6 +93,8 @@ class IcomReseauPc(private val station: StationPc, private val son: SonPc, val d
         val noms = runCatching { sonStation?.nomsCartes(l) }.getOrNull().orEmpty()
         return JSONObject().put("carte", fiCarte).put("poste", runCatching { sonStation?.carteDuPoste(l) }.getOrNull() ?: "")
             .put("cartes", JSONArray(l.map { JSONObject().put("nom", it.nom).put("libelle", noms[it.nom]?.libelle ?: it.nom) }))
+            // The cards that only play (Windows names the playback side of a card apart: « Haut-parleurs (USB Audio CODEC) »); none on Linux.
+            .put("sorties", JSONArray(SortiesSonPc.sortiesSeules(l.map { it.nom })))
     }
 
     /**
@@ -213,6 +217,7 @@ class IcomReseauPc(private val station: StationPc, private val son: SonPc, val d
                     poste.spectreActif(v == "1")
                 }
                 apprends()
+                surReglage?.invoke()
             }
             else -> return JSONObject().put("ok", false)
         }

@@ -29,7 +29,7 @@ object FiltrePhonie {
     val INVENTEES = listOf(
         "merci d avoir regarde", "merci de votre attention", "sous titres realises par", "sous titrage", "sous titres par",
         "abonnez vous", "n oubliez pas de vous abonner", "thank you for watching", "thanks for watching",
-        "please subscribe", "like and subscribe", "subtitles by", "transcribed by", "amara org",
+        "please subscribe", "like and subscribe", "see you in the next video", "sous titrage st", "merci d avoir regarde cette video", "subtitles by", "transcribed by", "amara org",
         "untertitel im auftrag", "untertitel von", "vielen dank furs zuschauen", "danke furs zuschauen",
         "subtitulos realizados por", "subtitulos por", "gracias por ver", "sottotitoli creati", "sottotitoli a cura",
         "grazie per la visione", "napisy stworzone przez", "napisy wykonane przez", "dziekuje za obejrzenie", " www ",
@@ -42,13 +42,18 @@ object FiltrePhonie {
     /** The segments worth keeping, or an empty list. */
     fun garde(m: List<ProtocolePhonie.Morceau>): List<ProtocolePhonie.Morceau> = m.filter { garde(it) }
 
-    fun garde(m: ProtocolePhonie.Morceau): Boolean {
+    /** The same with the [sensibilite] of the subtitles (0 strict … 1 keeps what is faint or blurred; 0.5 is the usual). */
+    fun garde(m: List<ProtocolePhonie.Morceau>, sensibilite: Double): List<ProtocolePhonie.Morceau> = m.filter { garde(it, sensibilite) }
+
+    fun garde(m: ProtocolePhonie.Morceau, sensibilite: Double = 0.5): Boolean {
+        val k = sensibilite.coerceIn(0.0, 1.0) - 0.5
+        val sansParole = SANS_PAROLE + k * 0.35; val logprobMin = LOGPROB_MIN - k * 2.0; val compressionMax = COMPRESSION_MAX + k * 1.2
         val n = normalise(m.texte)
         if (n.isBlank()) return false
-        if (m.noSpeechProb > SANS_PAROLE) return false
-        if (m.noSpeechProb > 0.6 && m.avgLogprob < -0.7) return false
-        if (m.avgLogprob < LOGPROB_MIN) return false
-        if (m.compression > COMPRESSION_MAX) return false
+        if (m.noSpeechProb > sansParole) return false
+        if (m.noSpeechProb > 0.6 + k * 0.35 && m.avgLogprob < -0.7 - k * 1.0) return false
+        if (m.avgLogprob < logprobMin) return false
+        if (m.compression > compressionMax) return false
         if (inventee(n)) return false
         if (n in SEULES && (m.noSpeechProb > 0.2 || m.avgLogprob < -0.5)) return false
         if (boucle(n)) return false

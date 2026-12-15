@@ -8,6 +8,7 @@
  */
 package fr.f4ioz.satcombo.pc
 
+import fr.f4ioz.satcombo.station.Ft8Entendu
 import fr.f4ioz.satcombo.data.LogStore
 import fr.f4ioz.satcombo.domain.Ft8
 import fr.f4ioz.satcombo.domain.Ft8Signal
@@ -39,7 +40,7 @@ class JournalFtPcTest {
     private val t0 = 1_791_800_000_000L / 15_000L * 15_000L
 
     private fun entendu(t: Long, texte: String, db: Int = -10) = JournalFt.analyse(texte).let { (de, a, loc) ->
-        Ft8Pc.Entendu(t, texte, de, a, loc, 1200, db, 0.2, "FT8") }
+        Ft8Entendu(t, texte, de, a, loc, 1200, db, 0.2, "FT8") }
 
     @Test
     fun les_decodages_sont_gardes_avec_leur_passage() {
@@ -188,5 +189,23 @@ class JournalFtPcTest {
         val xs = (0 until 1080).filter { x -> (0 until 1920 step 4).any { y -> tel.getRGB(x, y) != telSans.getRGB(x, y) } }
         assertEquals(108.0, xs.first().toDouble(), 3.0); assertEquals(540.0, xs.last().toDouble(), 3.0)
         assertFalse(xs.isEmpty())
+    }
+
+    @Test fun `les locators du jour viennent de tous les passages de la journee`() {
+        val dossier = java.nio.file.Files.createTempDirectory("loc").toFile()
+        try {
+            val t0 = 1_794_746_000_000L
+            val ft = JournalFtPc(File(dossier, "journal"), dossier) { t0 + 700_000L }
+            ft.ajoute(listOf(
+                JournalFt.Decode(t0 + 100_000L, "FT4", -5, 0.5, 1500, "CQ OH5MWL KP30", "OH5MWL", null, "KP30", false, 44909),
+                JournalFt.Decode(t0 + 200_000L, "FT4", -5, 0.5, 1500, "F4IOZ EA7GVZ -07", "EA7GVZ", "F4IOZ", null, false, 44909),
+                JournalFt.Decode(t0 + 300_000L, "FT4", -5, 0.5, 1500, "CQ EA7GVZ IM77", "EA7GVZ", null, "IM77", false, 44909),
+                JournalFt.Decode(t0 + 400_000L, "FT4", -5, 0.5, 1500, "CQ EA7GVZ IM77PC", "EA7GVZ", null, "IM77PC", false, 44909)))
+            // Another pass of the same day: the whole day's listening counts.
+            val e = JournalPassage.Entree(25544, "ISS", t0 + 500_000L, t0 + 600_000L, "JN18DU")
+            val m = ft.locatorsDuJour(e)
+            assertEquals("KP30", m["OH5MWL"]); assertEquals("IM77PC", m["EA7GVZ"]); assertEquals(2, m.size)
+            assertTrue(ft.locatorsDuJour(JournalPassage.Entree(25544, "ISS", t0 + 90_000_000L, t0 + 90_100_000L, "JN18DU")).isEmpty())
+        } finally { dossier.deleteRecursively() }
     }
 }

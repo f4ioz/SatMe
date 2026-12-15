@@ -8,6 +8,7 @@
  */
 package fr.f4ioz.satcombo.pc
 
+import fr.f4ioz.satcombo.station.Ft8Entendu
 import fr.f4ioz.satcombo.domain.Dxcc
 import fr.f4ioz.satcombo.domain.Ft8Cascade
 import fr.f4ioz.satcombo.domain.JournalFt
@@ -44,7 +45,7 @@ class Ft8SitePc(private val horloge: () -> Long = System::currentTimeMillis) {
 
     // Set by Main.
     /** The decoder's lines, newest first ([Ft8Pc.entendus], the demonstration's too). */
-    @Volatile var entendus: () -> List<Ft8Pc.Entendu> = { emptyList() }
+    @Volatile var entendus: () -> List<Ft8Entendu> = { emptyList() }
     /** FT8 / FT4 listening on. */
     @Volatile var ecoute: () -> Boolean = { false }
     @Volatile var mode: () -> String = { "FT8" }
@@ -52,6 +53,11 @@ class Ft8SitePc(private val horloge: () -> Long = System::currentTimeMillis) {
     /** When the waterfall's newest row was made ([Ft8Pc.derniereLigneMs]). */
     @Volatile var derniereLigneMs: () -> Long = { 0L }
     @Volatile var contexte: () -> Contexte? = { null }
+    /**
+     * Whether the operator's main listening is FT8 / FT4 right now (see [estPrincipale]); true when not wired (older
+     * behaviour). The background slots still go, with `principal:false`.
+     */
+    @Volatile var principal: () -> Boolean = { true }
     /** The owner's callsign (« for me »). */
     @Volatile var moi: () -> String = { "" }
     /** The journal's passes and their messages ([JournalPc.passages], [JournalFtPc.duPassage]). */
@@ -90,7 +96,7 @@ class Ft8SitePc(private val horloge: () -> Long = System::currentTimeMillis) {
         val debut = (t - d - d * 6 / 10) / d * d
         if (debut <= envoyee) return null
         val l = runCatching { entendus() }.getOrDefault(emptyList()).filter { it.tranche == debut && it.mode.equals(m, true) }
-        return trancheJson(debut, m, l, moi(), runCatching { contexte() }.getOrNull(), bandeDe(debut))
+        return trancheJson(debut, m, l, moi(), runCatching { contexte() }.getOrNull(), bandeDe(debut), runCatching { principal() }.getOrDefault(false))
     }
 
     /** The slot starting at [debut] sent (or dropped): not again. */
@@ -139,7 +145,7 @@ class Ft8SitePc(private val horloge: () -> Long = System::currentTimeMillis) {
         const val MAX_LISTE = 20
 
         /** The keys a live slot (`direct-ft8`, without `type`/`version`) may carry, and its `satellite`, `cascade`. */
-        val CLES_TRANCHE = setOf("t", "mode", "duree", "satellite", "bande", "dialHz", "transpondeur", "decodes", "n", "cascade")
+        val CLES_TRANCHE = setOf("t", "mode", "duree", "satellite", "bande", "dialHz", "transpondeur", "decodes", "n", "cascade", "principal")
         val CLES_SATELLITE = setOf("nom", "norad", "geo", "aos", "los", "elMax")
         val CLES_CASCADE = setOf("basHz", "hautHz", "bins", "lignes", "data")
         /** A message's keys. */
@@ -191,9 +197,9 @@ class Ft8SitePc(private val horloge: () -> Long = System::currentTimeMillis) {
          * of [ctx] (or the band), the dial, the transponder, its messages ([l], only this slot's), how many there
          * were, the strip [bande].
          */
-        fun trancheJson(debut: Long, mode: String, l: List<Ft8Pc.Entendu>, moi: String, ctx: Contexte?, bande: JSONObject?): JSONObject {
+        fun trancheJson(debut: Long, mode: String, l: List<Ft8Entendu>, moi: String, ctx: Contexte?, bande: JSONObject?, principal: Boolean = true): JSONObject {
             val m = if (mode.equals("FT4", true)) "FT4" else "FT8"
-            val o = JSONObject().put("t", debut).put("mode", m).put("duree", JournalFt.dureeTranche(m))
+            val o = JSONObject().put("t", debut).put("mode", m).put("duree", JournalFt.dureeTranche(m)).put("principal", principal)
             ctx?.let { c ->
                 c.satellite?.takeIf { it.isNotBlank() }?.let { s ->
                     val j = JSONObject().put("nom", s.replace(Regex("\\p{Cntrl}"), " ").trim().take(40)).put("norad", c.norad.coerceAtLeast(0)).put("geo", c.geo)
@@ -210,6 +216,21 @@ class Ft8SitePc(private val horloge: () -> Long = System::currentTimeMillis) {
             o.put("n", d.size)
             bande?.let { o.put("cascade", it) }
             return o
+        }
+
+        /**
+         * Is this slot from the operator's main listening? Only when the main decoder listens ([ecoute]) and the
+         * messages come from the receiver's own dial ([depuisCanal] false: a channel of « Décodeurs multiples » is
+         * background) and the listening is FT8 / FT4: on QO-100 ([surQo100]) the context says so (log mode [modeCarnet],
+         * [demod], the decoder chosen by the tuning [decodeur] = "ft8"/"ft4", or the FT8 tab listening [ongletFt8]);
+         * off QO-100 the decoder listening on the receiver is itself the choice.
+         */
+        fun estPrincipale(ecoute: Boolean, depuisCanal: Boolean, surQo100: Boolean, modeCarnet: String?, demod: String?,
+                      decodeur: String?, ongletFt8: Boolean): Boolean {
+            if (!ecoute || depuisCanal) return false
+            if (!surQo100) return true
+            fun ft(s: String?) = s?.trim()?.uppercase().let { it == "FT8" || it == "FT4" }
+            return ft(modeCarnet) || ft(demod) || ft(decodeur) || ongletFt8
         }
 
         /** The stations heard in [l] (their callsign, not mine), with the square each gave. */

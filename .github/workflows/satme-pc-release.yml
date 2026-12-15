@@ -46,11 +46,21 @@ jobs:
           case "$GITHUB_REF" in refs/tags/*) ;; *) V=$(cat pc/windows/version-essai 2>/dev/null || echo dev) ;; esac
           command -v candle.exe || export PATH="$PATH:/c/Program Files (x86)/WiX Toolset v3.14/bin:/c/Program Files (x86)/WiX Toolset v3.11/bin"
           pc/windows/paquet-windows.sh "$V"
+      # The hand-over to the release job goes through the cache (its own allowance): an artifact would count
+      # against the Actions storage quota, and a full quota refuses the upload and stops the release.
+      - uses: actions/cache/save@v6
+        if: startsWith(github.ref, 'refs/tags/')
+        with:
+          path: build-windows/sortie
+          key: satme-pc-windows-${{ github.run_id }}
+          enableCrossOsArchive: true
+      # A test build (branch essai-windows): the package to download from the run's page, kept one day.
       - uses: actions/upload-artifact@v7
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
         with:
           name: satme-pc-windows
           path: build-windows/sortie/*
-          retention-days: 14
+          retention-days: 1
 
   release:
     if: startsWith(github.ref, 'refs/tags/satme-pc-')
@@ -85,9 +95,14 @@ jobs:
             rm -f SatMe-manuel-*.pdf
             echo "::warning::The PDF manuals could not be made: the release goes without them"
           fi
-      - uses: actions/download-artifact@v8
+      - uses: actions/cache/restore@v6
         with:
-          name: satme-pc-windows
+          path: build-windows/sortie
+          key: satme-pc-windows-${{ github.run_id }}
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
+      - name: Windows package
+        run: cp build-windows/sortie/satme-pc-windows.msi build-windows/sortie/satme-pc-windows.zip . && ls -l satme-pc-windows.*
       - name: Checksums
         run: |
           V="${GITHUB_REF_NAME#satme-pc-}"
@@ -101,10 +116,18 @@ jobs:
           awk -v t="## $V" '$0 == t { p = 1; next } /^## / { p = 0 } p' pc/NOUVEAUTES.md > section.md
           if [ -s section.md ] && grep -q '[^[:space:]]' section.md; then printf '\n' >> notes.md; cat section.md >> notes.md
           else echo "::warning::pc/NOUVEAUTES.md has no section « ## $V »: rename « ## Prochaine version » before tagging"; fi
-      - name: Publish the release
-        env:
-          GH_TOKEN: ${{ github.token }}
+      # The source of this exact version (GPL-2.0 section 3(a)): attached to the public release.
+      - name: Source archive
         run: |
           V="${GITHUB_REF_NAME#satme-pc-}"
-          gh release create "$GITHUB_REF_NAME" satme-pc.tar "satme-pc-$V.tar" satme-pc-windows.msi satme-pc-windows.zip $(ls SatMe-manuel-*.pdf 2>/dev/null) SHA256SUMS \
+          git archive --format=tar.gz --prefix="satme-pc-$V-source/" -o "satme-pc-$V-source.tar.gz" HEAD
+          sha256sum "satme-pc-$V-source.tar.gz" >> SHA256SUMS
+      # Published on the PUBLIC repository f4ioz/SatMe, with a fine-grained token (Contents: read and write, that
+      # repository only) stored here as the secret PUBLIC_RELEASE_TOKEN. The private repo's own token cannot do it.
+      - name: Publish the release (public repository)
+        env:
+          GH_TOKEN: ${{ secrets.PUBLIC_RELEASE_TOKEN }}
+        run: |
+          V="${GITHUB_REF_NAME#satme-pc-}"
+          gh release create "$GITHUB_REF_NAME" --repo f4ioz/SatMe --target main "satme-pc-$V-source.tar.gz" satme-pc.tar "satme-pc-$V.tar" satme-pc-windows.msi satme-pc-windows.zip $(ls SatMe-manuel-*.pdf 2>/dev/null) SHA256SUMS \
             --title "SatMe-PC $V" --notes-file notes.md --latest

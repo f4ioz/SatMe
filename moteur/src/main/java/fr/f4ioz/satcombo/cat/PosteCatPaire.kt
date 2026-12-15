@@ -24,6 +24,13 @@ class PosteCatPaire(private val p: Ft817Pair) : PosteCat {
         p.setCtcss(ctcssDixiemes)
     }
 
+    override suspend fun verifieModes(): Boolean = p.reappliqueModes()
+
+    /** The rig that transmits (the pair's uplink side): its own CAT, or nothing when it has none for the power. */
+    override suspend fun lisPuissance(hz: Long?): PuissancePoste? = p.tx.lisPuissance(hz)
+
+    override suspend fun ramenePuissance(w: Double, hz: Long?): Boolean = p.tx.ramenePuissance(w, hz)
+
     override suspend fun lisDescente(memeBande: Boolean): Long? = p.readDownlink()
 
     override suspend fun lisMontee(): Long? = p.readUplink()

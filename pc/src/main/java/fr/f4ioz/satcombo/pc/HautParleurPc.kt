@@ -80,15 +80,27 @@ class HautParleurPc(private val rate: Int,
 
     fun ferme() { enMarche = false; fil.interrupt() }
 
+    /** Why the card's line did not open (absent, refused), null while it plays or has not tried yet. */
+    @Volatile var echec: String? = null; private set
+
     private fun boucle() {
-        val l = runCatching { ouvre() }.getOrNull() ?: return
+        val r = runCatching { ouvre() }
+        val l = r.getOrNull() ?: run { echec = r.exceptionOrNull()?.message?.let { "ne s'ouvre pas ($it)" } ?: "absente ou refusée"; return }
         val s = ShortArray(bloc)
-        val o = ByteArray(bloc * 2)
+        // The line as it opened: mono or stereo (the same signal on both channels), at [rate] or at the rate the card offers.
+        val canaux = l.format.channels.coerceAtLeast(1)
+        val tauxLigne = l.format.sampleRate.toInt()
+        val reech = if (tauxLigne > 0 && tauxLigne != rate) fr.f4ioz.satcombo.phonie.Reechantillonneur(rate, tauxLigne) else null
+        var o = ByteArray(bloc * 2 * canaux)
         try {
             while (enMarche) {
                 prochain(s)
-                for (i in s.indices) { val v = s[i].toInt(); o[2 * i] = v.toByte(); o[2 * i + 1] = (v shr 8).toByte() }
-                l.write(o, 0, o.size)   // the card's pace
+                val n = if (reech == null) { octets(s, s.size, canaux, o); s.size } else {
+                    val y = reech.pousse(s, s.size)
+                    if (o.size < y.size * 2 * canaux) o = ByteArray(y.size * 2 * canaux)
+                    octets(y, y.size, canaux, o); y.size
+                }
+                l.write(o, 0, n * 2 * canaux)   // the card's pace
             }
         } catch (_: Exception) {
         } finally { runCatching { l.stop(); l.close() } }
@@ -100,15 +112,30 @@ class HautParleurPc(private val rate: Int,
 
         private fun ligne(rate: Int): SourceDataLine? = ligne(rate, null)
 
-        /** A playback line at [rate] on the card [mixer] (Java's name; null: the default one), 100 ms of buffer. */
+        /** [n] samples of [s] as 16-bit little-endian frames of [canaux] channels (each channel the same sample) into [o]. */
+        fun octets(s: ShortArray, n: Int, canaux: Int, o: ByteArray) {
+            var k = 0
+            for (i in 0 until n) { val v = s[i].toInt(); for (c in 0 until canaux) { o[k++] = v.toByte(); o[k++] = (v shr 8).toByte() } }
+        }
+
+        /** The same from samples in −1…1 (the resampler's), clipped. */
+        fun octets(y: FloatArray, n: Int, canaux: Int, o: ByteArray) {
+            var k = 0
+            for (i in 0 until n) { val v = (y[i].coerceIn(-1f, 1f) * 32767f).toInt(); for (c in 0 until canaux) { o[k++] = v.toByte(); o[k++] = (v shr 8).toByte() } }
+        }
+
+        /**
+         * A playback line at [rate], mono, 100 ms of buffer: the default one ([mixer] null), or the card [mixer] (Java's name) —
+         * its playback side when that name only records (Windows, see [SortiesSonPc]). Always mono at [rate]: the callers write
+         * mono frames themselves. The card opened in whatever it offers (stereo, another rate) is [SortiesSonPc.ouvre].
+         */
         fun ligne(rate: Int, mixer: String?): SourceDataLine? {
             // The demonstration plays nothing on this computer: the browsers listening get the sound.
             if (ModeDemo.actif) return null
+            if (mixer != null) return SortiesSonPc.ouvre(mixer, rate, monoSeul = true).ligne
             val f = AudioFormat(rate.toFloat(), 16, 1, true, false)
             val di = DataLine.Info(SourceDataLine::class.java, f)
-            val l = if (mixer == null) AudioSystem.getLine(di)
-                else AudioSystem.getMixer(AudioSystem.getMixerInfo().firstOrNull { it.name == mixer } ?: return null).getLine(di)
-            return (l as SourceDataLine).also {
+            return (AudioSystem.getLine(di) as SourceDataLine).also {
                 it.open(f, rate / 10 * 2)   // 100 ms
                 it.start()
             }

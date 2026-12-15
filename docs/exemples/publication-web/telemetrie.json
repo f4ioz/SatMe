@@ -1,0 +1,654 @@
+{
+  "images": [{
+    "numero": 144,
+    "t": 1794150150000,
+    "pourcent": 40,
+    "jpeg": "/9j/4AAQSkZJRgABAgAAAQABAAD/2wBDAAYEBQYFBAYGBQYHBwYIChAKCgkJChQODwwQFxQYGBcUFhYaHSUfGhsjHBYWICwgIyYnKSopGR8tMC0oMCUoKSj/2wBDAQcHBwoIChMKChMoGhYaKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCj/wAARCADwAUADASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwD5noHWlwfQ0YPpX6JdHIaVA60UDrXNc9pNGlSjrSUo61zNnuJo06UdaSlHWua57aaNKgdaKB1rlue4mjTooornT1PZk1ys8vf77fWkHWlf77fWkHWvpU9D8NbXMaVA60UDrXPc9tNGnQOtFA61zXPaTRqUDrRQOtc1z3E0adFFFYJ6ntSa5WeWv99vrSDrSv8Afb60g619Knofhba5jSpR1FJSjqKwue0mjTpR1pKUda5Lntpo0qB1ooHWua57aaNOiiiudPU9qTXKzy9/vt9aQdaV/vt9aQV9KmrH4a/iNKgdaKB1rnue0mjToHUUUDqK5rntpo1KKKK5rntpokoowfSjB9Km5+DpmlRRRXNc9pSNOiiiua57ikalFFFctz21I06KKK5rnuKRpUUUVzp6nsyl7rPLqKKK+mT0PwyUveepp0UUVz3PaUvM0qKKK5rntqRqUUUVz3PbUvM06KKK5U9T2pS916nllFFFfTJ6H4bKXvM06KKK57ntKRqUUUVy3PbUjTooormue2pGlRRRXOnqe1KXus8uoowfSjB9K+mT0Pw2T95mnRRRXPc9hS8zSooorlue4peZqUUUVzXPbUiSilwfQ0YPpU3PwdM0qKKK5rnsqRp0UUVzXPcUvM1KKKK5bnuKXmaVFFFc1z21I06KKK509T2ZS916nllFFFfSp6H4dKXvPU1KKKK57nsqRp0UUVzXPbUjUooornue4pGnRRRXKnqezKXus8sooor6hPQ/DpS956mnRRRXLc9hSNSiiiua57al5mlRRRXNc91S8zTooornT1PYlL3XqeWUUuDRg19Knofh0n7zNOiiiue57KkadFFFc1z21I1KKKK5rntqRJRRRU2Z+EJSNOiiiuezPcSkaVFFFctme0lI1KKKK5rM9tKRp0UUVzWZ7qUjTopMj1oyPWudJ3PYknys8tooor6ZJ2Pw2SlzM1KKKK57M9lKRp0UUVz2Z7aUjSooorksz3EpGpRRRXOk7nsyUuVnltFFFfTpOx+HSUuZmlRRRXLZntJSNSiiiuazPaSkadFFFc1me4lI06KKK5knc9qSlys8sooor6dJ2PwySlzM1KKKK5rM9lKRp0UUVzWZ7aUjUooormsz20pHx5ub1P50bm9T+dJg+lGD6V+tWiJWNKiiiueyPZSialFFFc9ke4lE06KKK5bI9tKJp0UUVy2R7iUTUooornSVz2ZKPKzyyiiivpklY/DpKPMzTooornsj2komlRRRXNZHtJRNSiiiuayPcSiadFFFcySue1JR5WeW0UlFfTJKx+GSS5malFFFc1keylE06KKK5rI9tKJp0UUVzWR7aUTUooornSVz2pKPKzy3cfU0bj6n86TBoxX0yUbH4dK3MzTooornsj2UomlRRRXPZHuJRNSiiiuWyPaSiSUUuD6UYPpU8x+EJmlRRRWFz2lI06KKK5LnuKRqUUUVzXPbUjSooormue4pGpRRRXMnqezKXus8tooor6ZPQ/DZS956mlRRRXPc9lS8zTooormue2pGpRRRXLc9xS8zTooornT1PZlL3XqeWUUUV9Mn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",
+    "complete": false,
+    "cle": "EA4RCT-144"
+  }],
+  "passage": {
+    "elevationMax": 31.4,
+    "los": 1794150420000,
+    "trace": [
+      [
+        200,
+        0
+      ],
+      [
+        203.1,
+        2.1
+      ],
+      [
+        206.2,
+        4.1
+      ],
+      [
+        209.3,
+        6.1
+      ],
+      [
+        212.4,
+        8.1
+      ],
+      [
+        215.5,
+        10.1
+      ],
+      [
+        218.6,
+        12
+      ],
+      [
+        221.7,
+        13.9
+      ],
+      [
+        224.8,
+        15.7
+      ],
+      [
+        227.9,
+        17.4
+      ],
+      [
+        231,
+        19.1
+      ],
+      [
+        234.1,
+        20.7
+      ],
+      [
+        237.2,
+        22.2
+      ],
+      [
+        240.3,
+        23.6
+      ],
+      [
+        243.4,
+        24.9
+      ],
+      [
+        246.5,
+        26.1
+      ],
+      [
+        249.6,
+        27.2
+      ],
+      [
+        252.7,
+        28.2
+      ],
+      [
+        255.8,
+        29
+      ],
+      [
+        258.9,
+        29.7
+      ],
+      [
+        262,
+        30.3
+      ],
+      [
+        265.1,
+        30.8
+      ],
+      [
+        268.2,
+        31.1
+      ],
+      [
+        271.3,
+        31.3
+      ],
+      [
+        274.4,
+        31.4
+      ],
+      [
+        277.5,
+        31.3
+      ],
+      [
+        280.6,
+        31.1
+      ],
+      [
+        283.7,
+        30.8
+      ],
+      [
+        286.8,
+        30.3
+      ],
+      [
+        289.9,
+        29.7
+      ],
+      [
+        293,
+        29
+      ],
+      [
+        296.1,
+        28.2
+      ],
+      [
+        299.2,
+        27.2
+      ],
+      [
+        302.3,
+        26.1
+      ],
+      [
+        305.4,
+        24.9
+      ],
+      [
+        308.5,
+        23.6
+      ],
+      [
+        311.6,
+        22.2
+      ],
+      [
+        314.7,
+        20.7
+      ],
+      [
+        317.8,
+        19.1
+      ],
+      [
+        320.9,
+        17.4
+      ],
+      [
+        324,
+        15.7
+      ],
+      [
+        327.1,
+        13.9
+      ],
+      [
+        330.2,
+        12
+      ],
+      [
+        333.3,
+        10.1
+      ],
+      [
+        336.4,
+        8.1
+      ],
+      [
+        339.5,
+        6.1
+      ],
+      [
+        342.6,
+        4.1
+      ],
+      [
+        345.7,
+        2.1
+      ],
+      [
+        348.8,
+        0
+      ]
+    ],
+    "aos": 1794149700000,
+    "cle": "p29902495"
+  },
+  "compteurs": {
+    "paquets": 67,
+    "images": 1,
+    "ssdv": 22,
+    "trames": 64,
+    "crcFaux": 3,
+    "voix": 1
+  },
+  "type": "telemetrie",
+  "version": 1,
+  "journal": [
+    {
+      "t": 1794150420000,
+      "texte": "Fin du passage (LOS)",
+      "texteEn": "End of the pass (LOS)",
+      "niveau": "info"
+    },
+    {
+      "t": 1794150410000,
+      "texte": "Dernière trame décodée (18 trames)",
+      "texteEn": "Last frame decoded (18 frames)",
+      "niveau": "info"
+    },
+    {
+      "t": 1794150150000,
+      "texte": "Image SSDV n° 144 : 40 %",
+      "texteEn": "SSDV picture no. 144: 40 %",
+      "niveau": "info"
+    },
+    {
+      "t": 1794150060000,
+      "texte": "Message vocal reçu (5 s)",
+      "texteEn": "Voice message received (5 s)",
+      "niveau": "ok"
+    },
+    {
+      "t": 1794150000000,
+      "texte": "Amplificateur : en défaut",
+      "texteEn": "Power amplifier: failed",
+      "niveau": "alerte"
+    },
+    {
+      "t": 1794149760000,
+      "texte": "Première trame décodée",
+      "texteEn": "First frame decoded",
+      "niveau": "ok"
+    }
+  ],
+  "t": 1794150600000,
+  "etats": [
+    {
+      "t": 1794150000000,
+      "nomEn": "Battery state",
+      "texte": "pleine (≥ 3925 mV)",
+      "texteEn": "full (≥ 3925 mV)",
+      "cle": "g3_batterie",
+      "nom": "État de la batterie",
+      "niveau": "ok"
+    },
+    {
+      "t": 1794150000000,
+      "nomEn": "Power amplifier",
+      "texte": "en défaut",
+      "texteEn": "failed",
+      "cle": "g3_pa",
+      "nom": "Amplificateur",
+      "niveau": "alerte"
+    },
+    {
+      "t": 1794150000000,
+      "nomEn": "Transponder",
+      "texte": "FSK régénératif",
+      "texteEn": "regenerative FSK",
+      "cle": "g3_transpondeur",
+      "nom": "Transpondeur",
+      "niveau": "info"
+    }
+  ],
+  "sons": [{
+    "donnees": "T2dnUwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAE9wdXNIZWFkAQEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+    "t": 1794150060000,
+    "titre": "Codec2 700C · 12 paquets",
+    "genre": "voix",
+    "duree": 4.8,
+    "type": "audio/ogg",
+    "cle": "voix-20261108-1441"
+  }],
+  "series": [
+    {
+      "groupeEn": "Power",
+      "unite": "mV",
+      "nomEn": "Battery voltage 1",
+      "groupe": "Énergie",
+      "cle": "g1_vbat1",
+      "nom": "Tension batterie 1",
+      "points": [
+        [
+          1794149760000,
+          3950
+        ],
+        [
+          1794149850000,
+          3943
+        ],
+        [
+          1794149940000,
+          3936
+        ],
+        [
+          1794150030000,
+          3929
+        ],
+        [
+          1794150120000,
+          3922
+        ],
+        [
+          1794150210000,
+          3915
+        ],
+        [
+          1794150300000,
+          3908
+        ],
+        [
+          1794150390000,
+          3901
+        ]
+      ]
+    },
+    {
+      "groupeEn": "Power",
+      "unite": "mA",
+      "nomEn": "Battery current",
+      "groupe": "Énergie",
+      "cle": "g1_ibat",
+      "nom": "Courant batterie",
+      "points": [
+        [
+          1794149760000,
+          112
+        ],
+        [
+          1794149850000,
+          103
+        ],
+        [
+          1794149940000,
+          94
+        ],
+        [
+          1794150030000,
+          85
+        ],
+        [
+          1794150120000,
+          76
+        ],
+        [
+          1794150210000,
+          67
+        ],
+        [
+          1794150300000,
+          58
+        ],
+        [
+          1794150390000,
+          49
+        ]
+      ]
+    },
+    {
+      "groupeEn": "Power",
+      "unite": "mW",
+      "nomEn": "Panels' power",
+      "groupe": "Énergie",
+      "cle": "g1_psol",
+      "nom": "Puissance des panneaux",
+      "points": [
+        [
+          1794149760000,
+          820
+        ],
+        [
+          1794149850000,
+          960
+        ],
+        [
+          1794149940000,
+          1100
+        ],
+        [
+          1794150030000,
+          820
+        ],
+        [
+          1794150120000,
+          960
+        ],
+        [
+          1794150210000,
+          1100
+        ],
+        [
+          1794150300000,
+          820
+        ],
+        [
+          1794150390000,
+          960
+        ]
+      ]
+    },
+    {
+      "groupeEn": "Temperatures",
+      "unite": "°C",
+      "nomEn": "Processor",
+      "groupe": "Températures",
+      "cle": "g2_tcpu",
+      "nom": "Processeur",
+      "points": [
+        [
+          1794149780000,
+          18.5
+        ],
+        [
+          1794149870000,
+          19
+        ],
+        [
+          1794149960000,
+          19.5
+        ],
+        [
+          1794150050000,
+          20
+        ],
+        [
+          1794150140000,
+          20.5
+        ],
+        [
+          1794150230000,
+          21
+        ],
+        [
+          1794150320000,
+          21.5
+        ],
+        [
+          1794150410000,
+          22
+        ]
+      ]
+    },
+    {
+      "groupeEn": "Temperatures",
+      "unite": "°C",
+      "nomEn": "Battery",
+      "groupe": "Températures",
+      "cle": "g2_tbat",
+      "nom": "Batterie",
+      "points": [
+        [
+          1794149780000,
+          12
+        ],
+        [
+          1794149870000,
+          12.5
+        ],
+        [
+          1794149960000,
+          13
+        ],
+        [
+          1794150050000,
+          13.5
+        ],
+        [
+          1794150140000,
+          14
+        ],
+        [
+          1794150230000,
+          14.5
+        ],
+        [
+          1794150320000,
+          15
+        ],
+        [
+          1794150410000,
+          15.5
+        ]
+      ]
+    },
+    {
+      "groupeEn": "Time series",
+      "unite": "mV",
+      "nomEn": "Battery",
+      "groupe": "Série temporelle",
+      "cle": "s2",
+      "nom": "Batterie",
+      "points": [
+        [
+          1794144880000,
+          3890
+        ],
+        [
+          1794145060000,
+          3896
+        ],
+        [
+          1794145240000,
+          3902
+        ],
+        [
+          1794145420000,
+          3908
+        ],
+        [
+          1794145600000,
+          3914
+        ],
+        [
+          1794145780000,
+          3920
+        ],
+        [
+          1794145960000,
+          3926
+        ],
+        [
+          1794146140000,
+          3932
+        ],
+        [
+          1794146320000,
+          3938
+        ],
+        [
+          1794146500000,
+          3944
+        ],
+        [
+          1794146680000,
+          3890
+        ],
+        [
+          1794146860000,
+          3896
+        ],
+        [
+          1794147040000,
+          3902
+        ],
+        [
+          1794147220000,
+          3908
+        ],
+        [
+          1794147400000,
+          3914
+        ],
+        [
+          1794147580000,
+          3920
+        ],
+        [
+          1794147760000,
+          3926
+        ],
+        [
+          1794147940000,
+          3932
+        ],
+        [
+          1794148120000,
+          3938
+        ],
+        [
+          1794148300000,
+          3944
+        ],
+        [
+          1794148480000,
+          3890
+        ],
+        [
+          1794148660000,
+          3896
+        ],
+        [
+          1794148840000,
+          3902
+        ],
+        [
+          1794149020000,
+          3908
+        ],
+        [
+          1794149200000,
+          3914
+        ],
+        [
+          1794149380000,
+          3920
+        ],
+        [
+          1794149560000,
+          3926
+        ],
+        [
+          1794149740000,
+          3932
+        ],
+        [
+          1794149920000,
+          3938
+        ],
+        [
+          1794150100000,
+          3944
+        ]
+      ]
+    }
+  ],
+  "satellite": {
+    "norad": 59112,
+    "nom": "HADES-SA"
+  },
+  "reception": {
+    "mode": "GENESIS",
+    "debit": 200,
+    "snrDb": 11.5,
+    "derniere": 1794150400000
+  },
+  "logiciel": "SatMe-PC/2026.11"
+}

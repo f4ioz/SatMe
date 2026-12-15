@@ -104,6 +104,10 @@ object TraficQo100 {
         "rtty" -> Accord(arrondi(hz - 1_500, 10), "USB", "RTTY", "rtty")
         // A voice's centre about 1.5 kHz above its carrier.
         "blu" -> Accord(arrondi(hz - 1_500, 10), "USB", "SSB", "phonie")
+        // FreeDV: its modem centred at 1.5 kHz in USB (heard, not decoded here).
+        "freedv" -> Accord(arrondi(hz - 1_500, 10), "USB", "SSB", "")
+        // VARA: its block centred at 1.5 kHz in USB (the VARA SAT card takes the audio over).
+        "vara" -> Accord(arrondi(hz - 1_500, 10), "USB", "SSB", "")
         // A beacon, a carrier, something unknown: heard as a note in USB.
         else -> Accord(arrondi(hz - 1_000, 10), "USB", "SSB", "")
     }

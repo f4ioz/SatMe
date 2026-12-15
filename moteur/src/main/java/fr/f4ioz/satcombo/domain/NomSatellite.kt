@@ -68,12 +68,32 @@ object NomSatellite {
     )
 
     /**
-     * The SAT_NAME written in ADIF: the space station is « ARISS », LoTW's
-     * name (the owner's choice) — whatever SatMe calls it; others as they are.
+     * Other names a satellite goes by in element sets and catalogues, and the name LoTW's public list gives it. Short on purpose: only
+     * the names seen in TLE files and SatNOGS that differ from LoTW's, written from that list. Keys are upper case.
      */
-    fun satNameAdif(nom: String): String {
+    private val ALIAS_LOTW = mapOf(
+        "LILACSAT-2" to "CAS-3H",
+        "FOX-1A" to "AO-85",
+        "FOX-1B" to "AO-91",
+        "FOX-1D" to "AO-92",
+        "JAS-1B" to "FO-20",
+        "JAS-1" to "FO-12",
+        "UVSQ-SAT" to "UVSQ",
+        "INSPIRESAT-7" to "INSPR7",
+    )
+
+    /**
+     * The SAT_NAME written in ADIF. With [nomsLotw] (the default, what an upload to LoTW needs) the names LoTW expects: the space
+     * station is « ARISS » whatever SatMe calls it (« ISS », « ISS (ZARYA) »…) and the aliases of [ALIAS_LOTW]; any other name as it is
+     * (a designator such as « AO-07 » is only reported by the check, [suggestionLotw], never changed behind the operator's back). Without it (an export or a feed to another program that
+     * knows the common names) the name as SatMe has it.
+     */
+    fun satNameAdif(nom: String, nomsLotw: Boolean = true): String {
+        if (!nomsLotw) return nom
         val p = propre(nom).uppercase()
-        return if (p == "ISS" || p.startsWith("ISS ")) "ARISS" else nom
+        if (p == "ISS" || p.startsWith("ISS ")) return "ARISS"
+        ALIAS_LOTW[p]?.let { return it }
+        return nom
     }
 
     /** True when LoTW knows this SAT_NAME (as written, case aside). */

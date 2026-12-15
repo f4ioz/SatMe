@@ -63,7 +63,11 @@ object ClassementSstv {
         internal val bonnes: BooleanArray,
         /** The series' number read on the footer (« СЕРИЯ 33 »), 0 when not read. */
         val serie: Int = 0,
+        /** What the footer reading found where (style, « /12 »'s place, who read it): see [LectureDiapo.Lecture]. */
+        val lecture: LectureDiapo.Lecture? = null,
     ) {
+        /** How the slide was read: 0 not read, 1 patterns, 2 learnt on this station, 3 the local AI. */
+        val source: Int get() = if (lu <= 0) 0 else (lecture?.source ?: 0) + 1
         /** Stars 0–5 for a badge. */
         val etoiles: Int get() = ((note + 10) / 20).coerceIn(0, 5)
     }
@@ -296,6 +300,8 @@ object ClassementSstv {
         class G(val id: String, val sat: String, val membres: ArrayList<SstvMeta.SstvShot> = ArrayList())
         val gs = ArrayList<G>()
         val note = { s: SstvMeta.SstvShot -> analyses[s.fileName]?.note ?: -1 }
+        // What a picture was read « of » (12, 24), 0 when its slide is not read.
+        val sur = { s: SstvMeta.SstvShot -> analyses[s.fileName]?.takeIf { it.lu > 0 }?.let { it.lecture?.sur ?: 12 } ?: 0 }
         for ((k, l) in images.filter { it.groupe.isNotBlank() }.groupBy { normalSat(it.satName) to it.groupe })
             gs += G(k.second, k.first, ArrayList(l))
         // The best pictures placed first: a group is judged on its clean copies.
@@ -307,6 +313,9 @@ object ClassementSstv {
             if (a != null) for (gr in gs) {
                 // A picture put on its own by the hand keeps its group to itself.
                 if (gr.sat != sat || gr.id.startsWith("seule-")) continue
+                // The « /12 » series and the « /24 » one are two series: never one group.
+                val surS = sur(s)
+                if (surS > 0 && gr.membres.map(sur).firstOrNull { it > 0 }.let { it != null && it != surS }) continue
                 val e = gr.membres.asSequence().mapNotNull { analyses[it.fileName] }.sortedByDescending { it.note }.take(4)
                     .mapNotNull { ressemblance(a, it) }.maxOrNull() ?: continue
                 if (e > mieux) { mieux = e; choisi = gr }
@@ -319,7 +328,7 @@ object ClassementSstv {
             val (n, tot, o) = numero(tri, analyses)
             val serie = tri.mapNotNull { analyses[it.fileName]?.serie?.takeIf { k -> k > 0 } }.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key ?: 0
             Groupe(gr.id.ifBlank { tri.minByOrNull { it.timeMs }!!.fileName }, tri, n, tot, o, notes, serie)
-        }.sortedBy { g -> g.images.minOf { it.timeMs } }
+        }.let { enBlocs(it) }
     }
 
     /**
@@ -344,10 +353,25 @@ object ClassementSstv {
     private fun numero(l: List<SstvMeta.SstvShot>, analyses: Map<String, Analyse>): Triple<Int, Int, Origine> {
         l.filter { it.diapo > 0 }.groupingBy { it.diapo to (it.diapos.takeIf { t -> t > 0 } ?: 12) }.eachCount().maxByOrNull { it.value }
             ?.let { return Triple(it.key.first, it.key.second, Origine.MAIN) }
-        val lus = l.mapNotNull { analyses[it.fileName]?.lu?.takeIf { n -> n > 0 } }.groupingBy { it }.eachCount()
+        // The slide and what it is of (« 3/12 », « 20/24 »): two series in one pass are told apart by their total.
+        val lus = l.mapNotNull { s -> analyses[s.fileName]?.let { a -> a.lu.takeIf { n -> n > 0 }?.let { n -> n to (a.lecture?.sur ?: 12) } } }
+            .groupingBy { it }.eachCount()
         val top = lus.maxByOrNull { it.value } ?: return Triple(0, 12, Origine.AUCUNE)
         val contre = lus.values.sum() - top.value
-        return if (top.value > contre) Triple(top.key, 12, Origine.LU) else Triple(0, 12, Origine.AUCUNE)
+        return if (top.value > contre) Triple(top.key.first, top.key.second, Origine.LU) else Triple(0, 12, Origine.AUCUNE)
+    }
+
+    /**
+     * The groups in blocks: the « /12 » series first, then the « /24 » one (a second series), each in
+     * order of first reception. A group not numbered goes with the numbered one nearest to it in time.
+     */
+    fun enBlocs(l: List<Groupe>): List<Groupe> {
+        if (l.isEmpty()) return l
+        val t = { g: Groupe -> g.images.minOf { it.timeMs } }
+        val num = l.filter { it.diapo > 0 && it.origine != Origine.AUCUNE }
+        fun bloc(g: Groupe) = if (g.diapo > 0 && g.origine != Origine.AUCUNE) g.total
+            else num.minByOrNull { Math.abs(t(it) - t(g)) }?.total ?: g.total
+        return l.sortedWith(compareBy<Groupe>({ bloc(it) }, { t(it) }))
     }
 
     private fun normalSat(s: String) = s.uppercase().replace(Regex("[^A-Z0-9]"), "")
@@ -405,9 +429,9 @@ object ClassementSstv {
     fun code(o: Origine): String = when (o) { Origine.MAIN -> "main"; Origine.LU -> "lu"; Origine.ESTIME -> "estime"; Origine.AUCUNE -> "" }
 
     /** [a] with what the footer reading found: the slide, the series' number. */
-    fun avecLu(a: Analyse, lu: Int, serie: Int = 0): Analyse =
-        Analyse(a.signature, a.note, a.manque, a.abimees, a.vert, a.glissements, lu, a.vignette, a.bonnes, serie)
+    fun avecLu(a: Analyse, lu: Int, serie: Int = 0, l: LectureDiapo.Lecture? = null): Analyse =
+        Analyse(a.signature, a.note, a.manque, a.abimees, a.vert, a.glissements, lu, a.vignette, a.bonnes, serie, l ?: a.lecture)
 
     /** [a] with [l]. */
-    fun avecLu(a: Analyse, l: LectureDiapo.Lecture): Analyse = avecLu(a, l.diapo, l.serie)
+    fun avecLu(a: Analyse, l: LectureDiapo.Lecture): Analyse = avecLu(a, l.diapo, l.serie, l)
 }

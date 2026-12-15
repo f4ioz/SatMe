@@ -310,7 +310,55 @@ class PlancheEvenementTest {
         val vide = RapportEvenement.construit(ev, SerieSstv.Prevision(ev.serie(), emptyList(), null, null, emptySet(), 10.0, emptyList()),
             emptyList(), RapportEvenement.Station("", ""), 10.0, T0)
         val h = RapportEvenement.html(vide)
-        assertNotNull(h); assertTrue(h.contains("0/12")); assertFalse(h.contains("NaN"))
+        assertNotNull(h); assertFalse(h.contains("/12")); assertFalse(h.contains("NaN"))
         assertTrue(RapportEvenement.nomFichier(vide).matches(Regex("SatMe_Rapport_Rien_\\d{8}\\.html")))
+    }
+
+    @Test fun une_planche_de_24_cases_reunit_les_blocs_12_et_24() {
+        fun g(id: String, d: Int, tot: Int) = ClassementSstv.Groupe(id,
+            listOf(SstvMeta.SstvShot(fileName = id, satName = "ISS", timeMs = 1000L + d, mode = "Robot 36", complete = true)), d, tot, ClassementSstv.Origine.LU)
+        val gs = listOf(g("a", 1, 12), g("b", 12, 12), g("c", 13, 24), g("d", 24, 24), g("x", 0, 12).copy(origine = ClassementSstv.Origine.AUCUNE))
+        val grand = Planche.genereGrille("g", "g", 24)
+        assertEquals(5, fr.f4ioz.satcombo.demo.ApiPlancheEvenement.blocPour(grand, gs).size)
+        val petit = Planche.genereGrille("p", "p", 12)
+        assertEquals(listOf("a", "b", "x"), fr.f4ioz.satcombo.demo.ApiPlancheEvenement.blocPour(petit, gs).map { it.id })
+    }
+
+    private fun rapportDe(ev: EvenementSstv.Evenement, gs: List<ClassementSstv.Groupe>): RapportEvenement.Rapport {
+        val images = gs.flatMap { g -> g.images.map { it to 0L } }
+        return RapportEvenement.construit(ev, SerieSstv.Prevision(ev.serie(), gs, null, null, gs.filter { it.diapo > 0 }.map { it.diapo }.toSet(), 10.0, images),
+            emptyList(), RapportEvenement.Station("F4IOZ", "JN18FS"), 10.0, T0 + J, vignette = { byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte()) })
+    }
+
+    @Test fun le_rapport_de_l_iss_passe_a_24_diapos_quand_les_numeros_lus_vont_jusque_la() {
+        I18n.apply("fr", "fr")
+        val ev = EvenementSstv.Evenement("a:iss", EvenementSstv.Genre.ACTIVITE, "ARISS série 35", "ISS", 25544, T0, T0 + 4 * J)
+        val gs = listOf(groupe("g1", 1, Origine.LU, shot("a.png", T0 + 1000L) to 88), groupe("g2", 12, Origine.LU, shot("b.png", T0 + 2000L) to 80),
+            groupe("g3", 13, Origine.LU, shot("c.png", T0 + 3000L) to 77).copy(total = 24), groupe("g4", 24, Origine.LU, shot("d.png", T0 + 4000L) to 70).copy(total = 24))
+        val r = rapportDe(ev, gs)
+        assertEquals(24, r.evenement.nb)
+        assertEquals(24, r.diapos.size)
+        assertEquals(4, r.stats.diapos)
+        val h = RapportEvenement.html(r)
+        assertTrue(h.contains("13/24")); assertTrue(h.contains("4/24")); assertFalse(h.contains("/12"))
+    }
+
+    @Test fun une_serie_inconnue_de_8_diapos_est_comptee_sur_8_et_une_serie_non_comptee_n_a_pas_de_grille() {
+        I18n.apply("fr", "fr")
+        val ev = EvenementSstv.Evenement("i:x:1", EvenementSstv.Genre.IMAGES, "Autre", "SAT-X", 99999, T0, T0 + J)
+        val num = rapportDe(ev, listOf(groupe("g1", 3, Origine.LU, shot("a.png", T0 + 1000L) to 88).copy(total = 8), groupe("g2", 8, Origine.LU, shot("b.png", T0 + 2000L) to 80).copy(total = 8)))
+        assertEquals(8, num.evenement.nb); assertEquals(8, num.diapos.size)
+        // Pictures none of which was counted: no slide grid, the distinct pictures one after the other.
+        val sans = rapportDe(ev, listOf(groupe("h1", 0, Origine.AUCUNE, shot("p.png", T0 + 1000L) to 60), groupe("h2", 0, Origine.AUCUNE, shot("q.png", T0 + 2000L) to 70, shot("r.png", T0 + 2100L) to 50)))
+        assertEquals(0, sans.evenement.nb)
+        assertEquals(2, sans.diapos.size)
+        assertTrue(sans.diapos.all { it.recue })
+        assertEquals(2, sans.stats.diapos)
+        val h = RapportEvenement.html(sans)
+        assertFalse(h.contains("/12")); assertFalse(h.contains("NaN")); assertTrue(h.contains("images distinctes"))
+        // An announced series (the ISS) with nothing read yet keeps its announced count.
+        val iss = EvenementSstv.Evenement("a:iss", EvenementSstv.Genre.ACTIVITE, "ARISS", "ISS", 25544, T0, T0 + J)
+        assertEquals(12, RapportEvenement.nombreDiapos(iss, emptyList()))
+        assertEquals(0, RapportEvenement.nombreDiapos(ev, emptyList()))
     }
 }

@@ -113,6 +113,14 @@ class Thd72Bande(val lien: Thd72Lien, val bande: Int) : PosteSimple {
         return Thd72.champs(lien.commande(Thd72.commande(n)), bande) == n
     }
 
+    /** `PC b`: the power level of this band, read only. */
+    override suspend fun lisPuissance(hz: Long?): PuissancePoste? = lien.puissance(bande)?.let { PuissancePostes.deThd72(it) }
+
+    override suspend fun ramenePuissance(w: Double, hz: Long?): Boolean {
+        val n = PuissancePostes.niveauThd72(w) ?: return false
+        return lien.reglePuissance(bande, n)
+    }
+
     /** No transmit-state command known on the TH-D72. */
     override suspend fun isTransmitting(): Boolean? = null
 }

@@ -103,10 +103,19 @@ class CarnetPc(private val station: StationPc, val store: LogStore, private val 
                fiche: QrzReponse.Fiche? = null, demande: ChoixCarnet.Demande = ChoixCarnet.Demande.AUTO,
                depuisCockpit: Boolean = false,
                /** The mode to log (FT8, FT4) rather than the transmitter's. */
-               modeForce: String? = null): LogEntry? {
+               modeForce: String? = null,
+               /** Where a locator found for the station comes from (the log, another message, QRZ), instead of « SAISI ». */
+               origineLocator: String? = null): LogEntry? {
         val call = indicatif.trim().uppercase()
         if (call.isEmpty()) return null
         val e = station.etat.value
+        // « Direct (sans satellite) »: the contact is the ground's, on the rig's own frequency and mode, whatever satellite stays
+        // followed on the map. A satellite chosen in the form, or the QO-100 cockpit's own form, still wins.
+        if (e.direct && demande == ChoixCarnet.Demande.AUTO && !depuisCockpit) {
+            val ce = station.stationCat.etat.value
+            return ajouteTerrestre(call, locator, rstEnvoye, rstRecu, note, modeForce ?: modeDuPoste(), ce.descenteHz, ce.monteeHz,
+                fiche, origineLocator)
+        }
         val ch = choix(demande, depuisCockpit)
         // QO-100 followed as a satellite keeps its transmitter's frequencies; chosen otherwise, the dial's.
         val qo = if (ch.qo100 && e.suivi?.catalogNumber != ch.catnum) (qo100?.invoke() ?: fr.f4ioz.satcombo.domain.TraficQo100.surQo100(station.qo100.etat.value.descenteHz,
@@ -128,12 +137,19 @@ class CarnetPc(private val station: StationPc, val store: LogStore, private val 
             elevationDeg = if (qo != null) ciel?.elDeg ?: 0.0 else pos?.elevationDeg ?: 0.0,
             myLocator = e.locator, myGrids = mesCarres(), callsign = call, theirLocator = locator.trim().uppercase(),
             rstSent = rstEnvoye.trim(), rstRcvd = rstRecu.trim(), note = note.trim(),
-            locatorOrigine = if (locator.isBlank()) "INCONNU" else if (fiche != null && locator.trim().equals(fiche.carre, true)) "QRZ" else "SAISI",
+            locatorOrigine = if (locator.isBlank()) "INCONNU" else if (fiche != null && locator.trim().equals(fiche.carre, true)) "QRZ" else origineLocator ?: "SAISI",
             mode = modeForce ?: qo?.modeCarnet ?: mode(t),
             downlinkMhz = dl?.let { it / 1e6 } ?: 0.0, uplinkMhz = ul?.let { it / 1e6 } ?: 0.0,
             nom = passes.firstOrNull { it.nom.isNotBlank() }?.nom ?: fiche?.nom.orEmpty(),
             qth = passes.firstOrNull { it.qth.isNotBlank() }?.qth ?: fiche?.qth.orEmpty(),
             courriel = fiche?.courriel.orEmpty())
+        // The same FT8/FT4 contact offered again (our RR73 sent twice): completed, not doubled.
+        fr.f4ioz.satcombo.data.FusionQsoNumerique.doublonDe(store.load(), c)?.let { ancien ->
+            val fusion = fr.f4ioz.satcombo.data.FusionQsoNumerique.fusionne(ancien, c)
+            if (fusion != ancien) store.update(ancien.timeMs) { fusion }
+            oublieMemoire()
+            return fusion
+        }
         store.add(c); oublieMemoire()
         annonce(c)
         return c
@@ -145,25 +161,66 @@ class CarnetPc(private val station: StationPc, val store: LogStore, private val 
      * terrestrial (no satellite, so no PROP_MODE SAT in the ADIF), at the
      * rig's frequency [frequenceHz]. Null when noted, else why not.
      */
+    /**
+     * A moonbounce contact (JT65, EME): now, on the frequency [frequenceHz], with the reports typed (« O », « RO »…), the callsign's
+     * directory data filled as for any contact, ADIF `PROP_MODE=EME`. Null when noted, else why not.
+     */
+    fun ajouteEme(indicatif: String, locator: String, rstEnvoye: String, rstRecu: String, note: String, frequenceHz: Long?, mode: String = "JT65"): String? {
+        val call = indicatif.trim().uppercase()
+        if (call.isEmpty()) return "il faut l'indicatif du correspondant"
+        val e = station.etat.value
+        val passes = historique(call)
+        val c = LogEntry(
+            timeMs = horloge(), satName = "", catnum = 0, azimuthDeg = 0.0, elevationDeg = 0.0,
+            myLocator = e.locator, myGrids = mesCarres(), callsign = call, theirLocator = locator.trim().uppercase(),
+            rstSent = rstEnvoye.trim(), rstRcvd = rstRecu.trim(), note = ("EME " + note).trim(),
+            locatorOrigine = if (locator.isBlank()) "INCONNU" else "SAISI", mode = mode,
+            downlinkMhz = (frequenceHz ?: 0L) / 1e6, uplinkMhz = (frequenceHz ?: 0L) / 1e6, propMode = "EME",
+            nom = passes.firstOrNull { it.nom.isNotBlank() }?.nom.orEmpty(),
+            qth = passes.firstOrNull { it.qth.isNotBlank() }?.qth.orEmpty(), origine = "eme")
+        store.add(c); oublieMemoire()
+        annonce(c)
+        return null
+    }
+
     fun ajouteNumerique(indicatif: String, locator: String, rstEnvoye: String, rstRecu: String, note: String, mode: String,
-                        surSatellite: Boolean, frequenceHz: Long?): String? {
+                        surSatellite: Boolean, frequenceHz: Long?, origineLocator: String? = null): String? {
         val call = indicatif.trim().uppercase()
         if (call.isEmpty()) return "il faut un indicatif"
-        if (surSatellite) return if (ajoute(call, locator, rstEnvoye, rstRecu, note, modeForce = mode) != null) null
+        if (surSatellite) return if (ajoute(call, locator, rstEnvoye, rstRecu, note, modeForce = mode, origineLocator = origineLocator) != null) null
             else "aucun satellite suivi pour noter ce QSO"
+        ajouteTerrestre(call, locator, rstEnvoye, rstRecu, note, mode, frequenceHz, null, null, origineLocator)
+        return null
+    }
+
+    /** The rig's mode as the log writes it (« CW », « USB », « FM »): no data suffix, CW-R is CW. Blank when the rig did not say. */
+    private fun modeDuPoste(): String {
+        val m = station.modePoste()?.trim()?.uppercase().orEmpty().removeSuffix("-D")
+        return if (m.startsWith("CW")) "CW" else m
+    }
+
+    /**
+     * A contact on the ground, now: no satellite (so no PROP_MODE SAT in the ADIF), the rig's frequency [frequenceHz]
+     * ([txHz] when it transmits elsewhere, in split), the mode given. Who it is as already known, else as QRZ says.
+     */
+    fun ajouteTerrestre(indicatif: String, locator: String, rstEnvoye: String, rstRecu: String, note: String, mode: String,
+                        frequenceHz: Long?, txHz: Long? = null, fiche: QrzReponse.Fiche? = null, origineLocator: String? = null): LogEntry {
+        val call = indicatif.trim().uppercase()
         val e = station.etat.value
         val passes = historique(call)
         val c = LogEntry(
             timeMs = horloge(), satName = "", catnum = 0, azimuthDeg = 0.0, elevationDeg = 0.0,
             myLocator = e.locator, myGrids = mesCarres(), callsign = call, theirLocator = locator.trim().uppercase(),
             rstSent = rstEnvoye.trim(), rstRcvd = rstRecu.trim(), note = note.trim(),
-            locatorOrigine = if (locator.isBlank()) "INCONNU" else "SAISI", mode = mode,
-            downlinkMhz = (frequenceHz ?: 0L) / 1e6, uplinkMhz = (frequenceHz ?: 0L) / 1e6,
-            nom = passes.firstOrNull { it.nom.isNotBlank() }?.nom.orEmpty(),
-            qth = passes.firstOrNull { it.qth.isNotBlank() }?.qth.orEmpty())
+            locatorOrigine = if (locator.isBlank()) "INCONNU" else if (fiche != null && locator.trim().equals(fiche.carre, true)) "QRZ" else origineLocator ?: "SAISI",
+            mode = mode,
+            downlinkMhz = (frequenceHz ?: 0L) / 1e6, uplinkMhz = (txHz ?: frequenceHz ?: 0L) / 1e6,
+            nom = passes.firstOrNull { it.nom.isNotBlank() }?.nom ?: fiche?.nom.orEmpty(),
+            qth = passes.firstOrNull { it.qth.isNotBlank() }?.qth ?: fiche?.qth.orEmpty(),
+            courriel = fiche?.courriel.orEmpty())
         store.add(c); oublieMemoire()
         annonce(c)
-        return null
+        return c
     }
 
     /**
@@ -335,11 +392,11 @@ class CarnetPc(private val station: StationPc, val store: LogStore, private val 
         return n
     }
 
-    fun adif(): String = store.toAdif(station.settings.callsign)
+    fun adif(): String = store.toAdif(station.settings.callsign, station.settings.nomsLotw)
 
     /** The contacts chosen (their times), as ADIF; all when none is given. */
     fun adif(choisis: Set<Long>): String = if (choisis.isEmpty()) adif()
-        else fr.f4ioz.satcombo.data.LogStore.toAdif(contacts().filter { it.timeMs in choisis && it.callsign.isNotBlank() }, station.settings.callsign)
+        else fr.f4ioz.satcombo.data.LogStore.toAdif(contacts().filter { it.timeMs in choisis && it.callsign.isNotBlank() }, station.settings.callsign, station.settings.nomsLotw)
 
     /** The contacts chosen, as the phone's batch for another SatMe (Settings › Backup › merge a batch). */
     fun lot(choisis: Set<Long>): String =
@@ -369,6 +426,64 @@ class CarnetPc(private val station: StationPc, val store: LogStore, private val 
      * A callsign's QRZ record, the session opened when needed (QRZ counts
      * logins: only then). Null without credentials or network.
      */
+    /** A locator the log holds for [indicatif] or its bare callsign (the newest), null when none valid. */
+    fun locatorConnu(indicatif: String): String? {
+        val b = fr.f4ioz.satcombo.domain.LocatorPartenaire.base(indicatif)
+        return store.load().filter { fr.f4ioz.satcombo.domain.LocatorPartenaire.base(it.callsign) == b && fr.f4ioz.satcombo.domain.LocatorPartenaire.valide(it.theirLocator) }
+            .maxByOrNull { it.timeMs }?.theirLocator?.trim()?.uppercase()
+    }
+
+    /**
+     * The contact just logged without a locator (« INCONNU ») gets the one QRZ holds for the station's bare callsign, asked in the
+     * background (the network never holds the FT4/FT8 loop): [origine] says where it comes from. Never replaces a locator that is there.
+     */
+    fun completeLocatorParQrz(indicatif: String, apres: () -> Unit = {}) {
+        val s = station.settings
+        if (s.qrzUser.isBlank() || s.qrzMdp.isBlank()) return
+        Thread({
+            runCatching {
+                val base = fr.f4ioz.satcombo.domain.LocatorPartenaire.base(indicatif)
+                val fiche = kotlinx.coroutines.runBlocking { ficheQrz(base) }
+                val carre = fiche?.carre?.trim()?.uppercase().orEmpty()
+                if (fr.f4ioz.satcombo.domain.LocatorPartenaire.valide(carre)) {
+                    val e = store.load().filter { it.callsign.equals(indicatif.trim(), true) && it.theirLocator.isBlank() }.maxByOrNull { it.timeMs }
+                    if (e != null) {
+                        store.nomme(e.timeMs, e.callsign, carre, fr.f4ioz.satcombo.domain.LocatorPartenaire.origineQrz(indicatif), e.rstSent, e.rstRcvd)
+                        oublieMemoire()
+                    }
+                }
+            }
+            apres()
+        }, "locator-qrz").apply { isDaemon = true }.start()
+    }
+
+    /** The contacts just logged by themselves are completed within this time (the directory answers in a second or two). */
+    private val FRAIS_MS = 10 * 60_000L
+
+    /**
+     * The FT8/FT4 contact just logged gets what QRZ holds for the station's bare callsign — name, town, e-mail, and the locator when
+     * none was heard — as a contact typed in phone does; asked in the background (the network never holds the FT4/FT8 loop), and only
+     * when something is missing ([fr.f4ioz.satcombo.domain.ComplementQrz]). Never replaces what is there.
+     */
+    fun completeParQrz(indicatif: String, apres: () -> Unit = {}) {
+        val s = station.settings
+        if (s.qrzUser.isBlank() || s.qrzMdp.isBlank()) return
+        val call = indicatif.trim()
+        fun dernier() = store.load().filter { it.callsign.equals(call, true) && horloge() - it.timeMs in 0..FRAIS_MS }.maxByOrNull { it.timeMs }
+        if (dernier()?.let { fr.f4ioz.satcombo.domain.ComplementQrz.incomplet(it) } != true) return
+        Thread({
+            runCatching {
+                val fiche = kotlinx.coroutines.runBlocking { ficheQrz(fr.f4ioz.satcombo.domain.LocatorPartenaire.base(call)) }
+                val e = dernier()
+                if (fiche != null && fiche.erreur.isBlank() && e != null) {
+                    val c = fr.f4ioz.satcombo.domain.ComplementQrz.complete(e, fiche)
+                    if (c !== e) { store.update(e.timeMs) { c }; oublieMemoire() }
+                }
+            }
+            apres()
+        }, "complement-qrz").apply { isDaemon = true }.start()
+    }
+
     suspend fun ficheQrz(indicatif: String): QrzReponse.Fiche? = withContext(Dispatchers.IO) {
         val s = station.settings
         if (s.qrzUser.isBlank() || s.qrzMdp.isBlank()) return@withContext null

@@ -87,6 +87,7 @@ class StationRotor(
     private val _etat = MutableStateFlow(EtatRotor(
         rotorEnabled = settings.rotorEnabled,
         rotorLink = settings.rotorLink,
+        rotorSat = settings.rotorSat,
         rotorUsbIndex = settings.rotorUsbIndex,
         rotorBaud = settings.rotorBaud,
         rotorHost = settings.rotorHost,
@@ -94,6 +95,7 @@ class StationRotor(
         rotorMaxAz = settings.rotorMaxAz,
         rotorMaxEl = settings.rotorMaxEl,
         rotorDeadband = settings.rotorDeadband,
+            rotorPauseMs = settings.rotorPauseMs,
         rotorFlip = settings.rotorFlip,
         rotorAzOnly = settings.rotorAzOnly,
         rotorParkAz = settings.rotorParkAz,
@@ -227,6 +229,7 @@ class StationRotor(
     fun rechargeReglages(): EtatRotor {
         change { copy(
             rotorEnabled = settings.rotorEnabled,
+            rotorSat = settings.rotorSat,
             rotorBaud = settings.rotorBaud,
             rotorUsbIndex = settings.rotorUsbIndex,
             rotorHost = settings.rotorHost,
@@ -239,6 +242,7 @@ class StationRotor(
             rotorZones = settings.rotorZones,
             rotorMinEl = settings.rotorMinEl,
             rotorDeadband = settings.rotorDeadband,
+            rotorPauseMs = settings.rotorPauseMs,
             rotorFlip = settings.rotorFlip,
             rotorAzOnly = settings.rotorAzOnly,
             rotorParkAz = settings.rotorParkAz,
@@ -274,6 +278,18 @@ class StationRotor(
         settings.rotorLink = v
         change { copy(rotorLink = settings.rotorLink) }
     }
+
+    /** The rotctld link is a S.A.T. (a network rotor with its own tracking): its commands are the two it knows. */
+    fun setRotorSat(v: Boolean) {
+        settings.rotorSat = v
+        change { copy(rotorSat = settings.rotorSat) }
+    }
+
+    /**
+     * Asked before each move on a S.A.T. link: a reason not to move (the box is tracking by itself), or null. Set by the PC, which
+     * reads the box's `/track`; null (nothing set) lets every move go.
+     */
+    @Volatile var rotorGarde: (() -> String?)? = null
 
     fun setRotorUsbIndex(v: Int) {
         settings.rotorUsbIndex = v
@@ -345,6 +361,13 @@ class StationRotor(
         change { copy(rotorDeadband = settings.rotorDeadband) }
     }
 
+    /** « Pause entre commandes » (ms): kept, and given to the GS-232 link now open, if any. */
+    fun setRotorPauseMs(v: Int) {
+        settings.rotorPauseMs = v
+        rotorSerial?.pauseCommandesMs = settings.rotorPauseMs.toLong()
+        change { copy(rotorPauseMs = settings.rotorPauseMs) }
+    }
+
     fun setRotorFlip(v: Boolean) {
         settings.rotorFlip = v
         rotorWasFlipped = false
@@ -405,6 +428,8 @@ class StationRotor(
     /** The connections asked (numbered at the request) and the last one finished: SatMe-PC's page waits for its own. */
     private val essaisConnexion = java.util.concurrent.atomic.AtomicInteger()
     @Volatile var essaiConnexionFini = 0; private set
+    /** A connection asked and not yet finished. */
+    val connexionEnCours: Boolean get() = essaisConnexion.get() > essaiConnexionFini
 
     /** As [connectRotor]; the attempt's number, for [essaiConnexionFini]. */
     fun connecteRotorNumero(): Int {
@@ -444,7 +469,7 @@ class StationRotor(
             return
         }
         if (u.rotorLink == "ROTCTLD") {
-            val d = RotctldRotor()
+            val d = RotctldRotor(sat = u.rotorSat, garde = { rotorGarde?.invoke() })
             val ok = d.open(u.rotorHost, u.rotorPort)
             rotorDriver = if (ok) corrige(d) else null
             change { copy(rotorConnected = ok,
@@ -483,6 +508,7 @@ class StationRotor(
             if (!d.ensurePermission(i)) {
                 trace.add(t("cat_diag_line_denied")); echec = t("rotor_fail_denied"); continue
             }
+            d.pauseCommandesMs = u.rotorPauseMs.toLong()
             if (!d.open(i, u.rotorBaud)) {
                 trace.add(tf("cat_diag_line_open", d.lastError))
                 echec = tf("rotor_fail_open", d.lastError); continue

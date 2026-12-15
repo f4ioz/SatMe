@@ -238,8 +238,8 @@ async function demPost(u, corps) {
 async function demEnregistre() {
   const d = v('dem-dossier'), L = DEM.lanceur;
   if (d && d !== L.dossier.valeur && document.querySelector('input[name=dem-donnees]:checked').value === 'vide' &&
-      !confirm('Commencer avec un dossier vide au prochain démarrage ? Les données actuelles restent dans ' + L.dossier.valeur + ' (rien n’est effacé).')) return;
-  if (g('dem-reseau').value === '1' && !L.reseau.valeur && !confirm('Ouvrir la page aux autres machines du réseau au prochain démarrage ?')) return;
+      !(await msgDemande('Commencer avec un dossier vide au prochain démarrage ? Les données actuelles restent dans ' + L.dossier.valeur + ' (rien n’est effacé).'))) return;
+  if (g('dem-reseau').value === '1' && !L.reseau.valeur && !(await msgDemande('Ouvrir la page aux autres machines du réseau au prochain démarrage ?'))) return;
   const q = 'reseau=' + enc(g('dem-reseau').value) + '&port=' + enc(v('dem-port')) + '&dossier=' + enc(d) +
     '&donnees=' + enc((document.querySelector('input[name=dem-donnees]:checked') || {}).value || 'vide');
   const j = await demPost('api/demarrage/lanceur?' + q);
@@ -249,7 +249,7 @@ async function demEnregistre() {
   demRedem(DEM.lanceur.change);
 }
 async function demRedemarre() {
-  if (!confirm('Redémarrer SatMe-PC maintenant ? Toute émission, le poste, le rotor et les réceptions en cours sont arrêtés comme à la fermeture.')) return;
+  if (!(await msgDemande('Redémarrer SatMe-PC maintenant ? Toute émission, le poste, le rotor et les réceptions en cours sont arrêtés comme à la fermeture.'))) return;
   const j = await demPost('api/demarrage/redemarre');
   if (!j || j.ok === false) { txt('dem-msg', 'Refusé : ' + (j && j.erreur || 'pas de réponse')); return; }
   txt('dem-msg', j.message);
@@ -450,7 +450,7 @@ async function depImporte() {
   if (!DEP_F) return;
   const r = g('dep-reglages').checked, l = g('dep-lanceur').checked;
   if (!r && !l) { txt('dep-etat', 'Rien de coché.'); return; }
-  if (!confirm('Importer ' + (r ? 'les réglages (au prochain démarrage)' : '') + (r && l ? ' et ' : '') + (l ? 'les options de démarrage' : '') + ' ?')) return;
+  if (!(await msgDemande('Importer ' + (r ? 'les réglages (au prochain démarrage)' : '') + (r && l ? ' et ' : '') + (l ? 'les options de démarrage' : '') + ' ?'))) return;
   const j = await demPost('api/deploiement/importe?reglages=' + (r ? 1 : 0) + '&lanceur=' + (l ? 1 : 0), DEP_F);
   depFerme();
   await demCharge();

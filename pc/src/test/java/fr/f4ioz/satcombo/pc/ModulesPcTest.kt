@@ -91,7 +91,8 @@ class ModulesPcTest {
 
             // « Tout »: everything but « Mon site web », which only the owner switches on.
             j = post("/api/modules?profil=tout")
-            assertEquals(PagePc.TOUS.size, j.getJSONArray("onglets").length())
+            // (the modules switched on by the owner only, like EME, keep their tabs out of « Tout »)
+            assertEquals(PagePc.TOUS.size - ModulesStation.MODULES.filter { it.surDemande }.flatMap { it.onglets }.count { it in PagePc.TOUS }, j.getJSONArray("onglets").length())
             // (and the other modules switched on by the owner only: the voice assistant, Home Assistant)
             assertEquals(ModulesStation.MODULES.filter { it.surDemande }.flatMap { it.masques }, liste(j.getJSONArray("masques")))
             assertEquals("tout", j.getString("profil"))

@@ -15,6 +15,7 @@ import fr.f4ioz.satcombo.sstv.ProchaineImageSstv
 import fr.f4ioz.satcombo.sstv.QualiteSstv
 import fr.f4ioz.satcombo.sstv.ReunionSstv
 import fr.f4ioz.satcombo.sstv.SstvAfc
+import fr.f4ioz.satcombo.sstv.ModesAttendus
 import fr.f4ioz.satcombo.sstv.SstvDecoder
 import fr.f4ioz.satcombo.sstv.SstvMeta
 import fr.f4ioz.satcombo.sstv.SstvMode
@@ -96,6 +97,11 @@ class SstvPc(
         val redecodeImages: Int = 0,
         /** A GIF being made (the picture's name), "" when none. */
         val gif: String = "",
+        /** The last damaged header looked at again ([ModesAttendus]): in words, "" none. */
+        val visNote: String = "",
+        /** The callsign sent in FSK after the last picture ([fr.f4ioz.satcombo.sstv.FskId]), "" none; the picture it was written on ("" not kept). */
+        val idFin: String = "",
+        val idFinImage: String = "",
     )
 
     private val _etat = MutableStateFlow(Etat())
@@ -118,6 +124,24 @@ class SstvPc(
     var continu: Boolean
         get() = stockage.getBoolean("pc_sstv_continu", true)
         set(v) { stockage.edit().putBoolean("pc_sstv_continu", v).apply(); decodeur?.continuous = v }
+    /**
+     * A damaged VIS header with one bit wrong is mended — the least sure bit flipped — and kept only if the mode it
+     * names is one this satellite sends ([ModesAttendus]; on by default, no effect for a satellite not in the table).
+     */
+    var visCorrection: Boolean
+        get() = stockage.getBoolean("pc_sstv_vis_corr", true)
+        set(v) { stockage.edit().putBoolean("pc_sstv_vis_corr", v).apply(); majModesAttendus() }
+    /** Where a note is written (the PC's log). */
+    @Volatile var journal: (String) -> Unit = { System.err.println(it) }
+    private var attendusPour = "\u0000"
+    /** The modes expected for the satellite whose sound this is, handed to the decoder (cached by satellite). */
+    private fun majModesAttendus() {
+        val d = decodeur ?: return
+        val sat = if (visCorrection) runCatching { satelliteDe(sourceActive) }.getOrNull() ?: runCatching { contexte().satellite }.getOrDefault("") else ""
+        if (sat == attendusPour) return
+        attendusPour = sat
+        d.modesAttendus = if (sat.isEmpty()) emptySet() else ModesAttendus.pour(sat)
+    }
     /** Lines and dashes lost to noise mended before saving. */
     var nettoyage: Boolean
         get() = stockage.getBoolean("pc_sstv_nettoyage", true)
@@ -177,18 +201,46 @@ class SstvPc(
     /** Told of each picture received on the air and kept (not a test, not a recording played back): « Réglages › Envoyer vers un site web ». */
     @Volatile var nouvelleImage: (String, SstvMeta.SstvShot) -> Unit = { _, _ -> }
 
+    /** QO-100 as the station sees it now: the receiver on it and running, the satellite followed above the horizon. */
+    class StationQo100(val cleSurQo100: Boolean = false, val satelliteLeve: Boolean = false)
+    /** Set by whoever knows the station ([fr.f4ioz.satcombo.domain.SstvQo100.source]). */
+    @Volatile var stationQo100: () -> StationQo100 = { StationQo100() }
+    /**
+     * « SSTV QO-100 » asked: the receiver's sound while it is on QO-100, whatever [source] says. In memory only, [source]
+     * is not written; dropped when the receiver leaves QO-100 or the operator chooses a source.
+     */
+    @Volatile var gesteQo100 = false
+
+    /** The source for the block arriving ([sdrJoue]: the receiver's sound seen lately). */
+    private fun choix(sdrJoue: Boolean): String {
+        val r = source
+        val q = if (sdrJoue && (r == AUTO || gesteQo100)) runCatching { stationQo100() }.getOrNull() ?: StationQo100() else StationQo100()
+        // The receiver gone from QO-100 (seen while its sound still comes): the gesture is over, the setting counts again.
+        if (gesteQo100 && sdrJoue && !q.cleSurQo100) gesteQo100 = false
+        return fr.f4ioz.satcombo.domain.SstvQo100.source(r, sdrJoue, r == AUTO && runCatching { posteEntend() }.getOrDefault(false),
+            q.cleSurQo100, q.satelliteLeve, gesteQo100)
+    }
+
+    /** Why the receiver's sound was taken for QO-100, in words ("" when QO-100 has no part in it). */
+    fun raisonQo100(): String {
+        val q = runCatching { stationQo100() }.getOrNull() ?: StationQo100()
+        val r = source
+        return fr.f4ioz.satcombo.domain.SstvQo100.raison(r, horloge() - sdrVuMs < SDR_VU_MS, r == AUTO && runCatching { posteEntend() }.getOrDefault(false),
+            q.cleSurQo100, q.satelliteLeve, gesteQo100)
+    }
+
     /** The sound card's blocks (the dongle's too when it is the card's source). */
     fun ecouteCarte(pcm: ShortArray, n: Int, rate: Int) {
         if (!actif) return
-        if (choisie(source, horloge() - sdrVuMs < SDR_VU_MS, source == AUTO && runCatching { posteEntend() }.getOrDefault(false)) != CARTE) return
+        if (choix(horloge() - sdrVuMs < SDR_VU_MS) != CARTE) return
         verse(CARTE, pcm, n, rate)
     }
 
     /** The dongle's demodulated sound. */
     fun ecouteSdr(pcm: ShortArray, n: Int, rate: Int) {
         sdrVuMs = horloge()
-        if (!actif || source == CARTE) return
-        if (source == AUTO && runCatching { posteEntend() }.getOrDefault(false)) return
+        if (!actif) return
+        if (choix(true) != SDR) return
         verse(SDR, pcm, n, rate)
     }
 
@@ -199,22 +251,28 @@ class SstvPc(
         runCatching { memoire?.ajoute(pcm, n) }
         runCatching { accord?.ajoute(pcm, n) }
         runCatching { qualite?.son(pcm, n) }
+        runCatching { fskId?.ajoute(pcm, n) }
         val a = if (afc) calage ?: SstvAfc(rate).also { calage = it } else null
+        runCatching { majModesAttendus() }
         runCatching { if (a != null) a.nourrit(d, pcm, n, runCatching { cibleAfc(src) }.getOrNull()) else d.feed(pcm, n) }.onFailure { e ->
             val k = ++pannes
             _etat.update { it.copy(erreur = e.javaClass.simpleName + (if (k > 1) " ×$k" else "")) }
         }
     }
 
+    /** A picture is being decoded now (the AI reading waits). */
+    fun recoit(): Boolean = enCours != null
+
     /** Another source or rate: a fresh decoder (the picture under way is dropped). */
     private fun nouveau(src: String, rate: Int): SstvDecoder {
         // The tuning belonged to the old source: its receiver back where the operator left it.
         calage?.let { c -> runCatching { c.remiseAZero(cibleAfc(sourceActive)) } }
         calage = null
-        sourceActive = src; rateActif = rate
+        sourceActive = src; rateActif = rate; attendusPour = "\u0000"
         enCours = null; pannes = 0; debutEnCoursMs = 0L
         memoire = SstvSon.Memoire(rate)
         accord = SstvAccord(rate)
+        fskId = fr.f4ioz.satcombo.sstv.FskId(rate) { idRecu(it) }
         val q = QualiteSstv(rate, horloge).also { qualite = it }
         _etat.update { it.copy(mode = "", lignes = 0, hauteur = 0, erreur = "") }
         return SstvDecoder(rate, ecouteur).also { it.forcedMode = force; it.continuous = continu; it.mesureLigne = { _, l, t, n, b -> q.ligne(l, t, n, b) }; decodeur = it }
@@ -224,15 +282,44 @@ class SstvPc(
     @Synchronized private fun oublie() {
         calage?.let { c -> runCatching { c.remiseAZero(cibleAfc(sourceActive)) } }
         calage = null
-        decodeur = null; memoire = null; accord = null; enCours = null; qualite = null
+        decodeur = null; memoire = null; accord = null; enCours = null; qualite = null; fskId = null; idAttendu = null
         sourceActive = ""; rateActif = 0; derniereMs = 0L
         _etat.update { it.copy(mode = "", lignes = 0, hauteur = 0) }
+    }
+
+    // ------------------------------------------------------------------ the callsign sent after the picture (FSK ID)
+
+    @Volatile private var fskId: fr.f4ioz.satcombo.sstv.FskId? = null
+    /** The last picture kept (its file, when), for the identifier that follows it. */
+    private var derniereGardee = ""; private var derniereGardeeMs = 0L
+    /** An identifier heard while the decoder had not yet closed its picture: written on it when it is kept. */
+    private var idAttendu: Pair<String, Long>? = null
+
+    /**
+     * An identifier heard (called while a block is fed): written in the sidecar of the picture just kept, shown under it.
+     * One heard long after a picture is shown only — it belongs to none.
+     */
+    private fun idRecu(id: fr.f4ioz.satcombo.sstv.FskId.Id) {
+        val t = horloge()
+        if (enCours != null) { idAttendu = id.texte to t; return }
+        val nom = derniereGardee.takeIf { it.isNotEmpty() && t - derniereGardeeMs <= ID_APRES_MS }
+        if (nom != null) runCatching { SstvMeta.change(File(dossier, nom)) { it.copy(idFin = id.texte) } }
+        _etat.update { it.copy(idFin = id.texte, idFinImage = nom.orEmpty()) }
+        runCatching { journal("SSTV : identifiant de fin « ${id.texte} »" + (nom?.let { " ($it)" } ?: "") + ", décalage ${id.decalageHz} Hz") }
     }
 
     private val ecouteur = object : SstvDecoder.Listener {
         override fun onVis(mode: SstvMode) {
             runCatching { qualite?.debut(mode) }
-            _etat.update { it.copy(mode = mode.name, lignes = 0, hauteur = mode.height, erreur = "") }
+            idAttendu = null
+            _etat.update { it.copy(mode = mode.name, lignes = 0, hauteur = mode.height, erreur = "", idFin = "", idFinImage = "") }
+        }
+        override fun onVisRepare(vis: Int, mode: SstvMode?, bitCorrige: Int, accepte: Boolean) {
+            val sat = runCatching { satelliteDe(sourceActive) }.getOrNull() ?: runCatching { contexte().satellite }.getOrDefault("")
+            val m = mode?.name ?: "VIS $vis"
+            val note = fr.f4ioz.satcombo.i18n.tf(if (accepte) "sstv_vis_corrige" else "sstv_vis_refuse", m, sat)
+            _etat.update { it.copy(visNote = note) }
+            runCatching { journal("SSTV : $note (bit ${if (bitCorrige < 0) "—" else bitCorrige.toString()})") }
         }
         override fun onProgress(mode: SstvMode, pixels: IntArray, linesDone: Int) {
             // When this picture began (its row 0), once: a picture continued after a lost sync keeps its own.
@@ -279,6 +366,14 @@ class SstvPc(
             _etat.update { it.copy(mode = "", lignes = 0, derniere = if (h == null) nom ?: it.derniere else it.derniere,
                 gardees = it.gardees + (if (nom != null) 1 else 0), version = it.version + 1) }
             if (nom != null && h == null) derniereImageMs = horloge()
+            if (nom != null) { derniereGardee = nom; derniereGardeeMs = horloge() }
+            // Its identifier came before the decoder closed the picture (the last lines' wait): it is this picture's.
+            val avant = idAttendu?.takeIf { horloge() - it.second <= ID_AVANT_MS }?.first
+            idAttendu = null
+            if (avant != null) {
+                if (nom != null) runCatching { SstvMeta.change(File(dossier, nom)) { it.copy(idFin = avant) } }
+                _etat.update { it.copy(idFin = avant, idFinImage = nom.orEmpty()) }
+            }
         }
     }
 
@@ -621,7 +716,7 @@ class SstvPc(
                 if (nom != null) { trouvees++; _etat.update { it.copy(derniere = nom, redecodeImages = trouvees, version = it.version + 1) } }
             }
         }
-        d = SstvDecoder(rate, ecoute).also { it.forcedMode = force; it.continuous = continu }
+        d = SstvDecoder(rate, ecoute).also { it.forcedMode = force; it.continuous = continu; if (visCorrection) it.modesAttendus = ModesAttendus.pour(sat) }
         ais.use { s ->
             val octets = ByteArray(8192)
             val pcm = ShortArray(4096)
@@ -711,6 +806,9 @@ class SstvPc(
         val SOURCES = listOf(AUTO, CARTE, SDR)
         /** The dongle counts as playing this long after its last block. */
         const val SDR_VU_MS = 1500L
+        /** An identifier is its picture's when heard within this of the picture kept; or heard this long before the decoder closed it. */
+        const val ID_APRES_MS = 30_000L
+        const val ID_AVANT_MS = 20_000L
         /** No block for this long: the source is silent. */
         const val SON_VU_MS = 2500L
         private const val LARGEUR_GIF = 640

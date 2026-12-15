@@ -59,6 +59,25 @@ object Ft8Veille {
         return Horloge(m - DEBUT_NOMINAL_S, mediane(dt.map { kotlin.math.abs(it - m) }), dt.size, tranches.size)
     }
 
+    /** Fewer distinct stations than this: no reading for the transmit guard. */
+    const val STATIONS_HORLOGE = 3
+
+    /**
+     * The clock for the transmit guard: one vote per station (its own median DT), then the median of the votes, over the
+     * last [AGE_HORLOGE_MS]. On a quiet band one station with a wrong clock sending again and again outnumbered the others
+     * and refused every message (14/12: F6GCT at DT 2.0 six times against F4EGM at 0.6: « +1,5 s »). Null with fewer than
+     * [STATIONS_HORLOGE] stations: one or two stations off by themselves are not our clock.
+     */
+    fun horlogeStations(decodes: List<Triple<Long, Double, String?>>, maintenant: Long): Horloge? {
+        val recents = decodes.filter { maintenant - it.first <= AGE_HORLOGE_MS && !it.third.isNullOrBlank() }
+        val parStation = recents.groupBy { it.third!!.uppercase() }.mapValues { (_, l) -> mediane(l.map { it.second }) }
+        if (parStation.size < STATIONS_HORLOGE) return null
+        val votes = parStation.values.toList()
+        val m = mediane(votes)
+        return Horloge(m - DEBUT_NOMINAL_S, mediane(votes.map { kotlin.math.abs(it - m) }), recents.size,
+            recents.map { it.first }.distinct().size)
+    }
+
     private fun mediane(l: List<Double>): Double {
         val s = l.sorted(); val n = s.size
         return if (n % 2 == 1) s[n / 2] else (s[n / 2 - 1] + s[n / 2]) / 2

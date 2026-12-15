@@ -37,13 +37,13 @@ import kotlin.concurrent.thread
  *    a linear transponder: what comes back is heard at the same pitch);
  *  - voice memories (a short recording from the page), played once;
  *  - APRS through a satellite digipeater (path ARISS): a position, a
- *    message, a status, and the position beacon **armed for one pass**;
+ *    message, a status — **one frame per click**, never a beacon;
  *  - the guards added to every keying of the rig while the module is on.
  *
  * **Nothing transmits by itself.** Each over starts from an operator's
- * click on the page (through the one TX controller); the beacon sends only
- * inside the pass it was armed for, at most once a minute and a few times,
- * and only while the page says it is there. The demonstration simulates:
+ * click on the page (through the one TX controller); no APRS beacon exists
+ * (a frame is one click), and a position is joined to a frame only when the
+ * operator chose it for that frame (none by default). The demonstration simulates:
  * the audio is made and counted, the rig never keyed. Every guard of the
  * rig's PTT still applies (link, network authorisation, time-out, power
  * cap, QO-100's rules): this goes through it, never around it.
@@ -57,9 +57,13 @@ class TraficLeoPc(
     private val situation: () -> Situation,
     private val moi: () -> String,
     private val locator: () -> String,
-    /** The sender of APRS frames (callsign and SSID), and where the station is (lat, lon), approximate when chosen. */
+    /**
+     * The sender of APRS frames (callsign and SSID), and where the station is
+     * (lat, lon) for the choice made for one frame ("aucune", "floue",
+     * "exacte"); null for none or when unknown.
+     */
     private val sourceAprs: () -> String = moi,
-    private val positionAprs: () -> Pair<Double, Double>? = { null },
+    private val positionAprs: (String?) -> Pair<Double, Double>? = { null },
     /** A frame sent: kept in the APRS tab as sent. */
     private val aprsEmis: (Trame, Long) -> Unit = { _, _ -> },
     /** The Doppler loop: told to arm again (a new tone), and the tone it armed with how many armings so far. */
@@ -160,9 +164,11 @@ class TraficLeoPc(
     @Volatile var erreur = ""; private set
     @Volatile private var vieMs = 0L
     @Volatile private var derniereAprsMs = 0L
+    private val numeroAprs = java.util.concurrent.atomic.AtomicInteger(0)
+    /** The next message number, 1 to 999 (a few digits: the frame stays short). */
+    private fun prochainNumero(): String = (numeroAprs.incrementAndGet() % 999 + 1).toString()
     @Volatile var envois = 0; private set
 
-    val balise = TraficSatellite.Balise()
 
     /** Something of ours keys the rig now (or is about to). */
     val emet: Boolean get() = lecture != null || armement != null
@@ -226,9 +232,9 @@ class TraficLeoPc(
         return joue("CW : $t", pcmCw(t))
     }
 
-    /** [texte] keyed at [wpm] on [tonCw], raised-cosine edges, 100 ms of silence after. */
+    /** [texte] keyed at [wpm] on [tonCw], raised-cosine edges and weight as set in the CW tab, 100 ms of silence after. */
     fun pcmCw(texte: String): ShortArray {
-        val m = ManipulateurCw(cadence, wpm, tonCw.toDouble(), amplitude())
+        val m = ManipulateurCw(cadence, wpm, tonCw.toDouble(), amplitude(), CwEmissionPc.rampeSon(stockage), CwEmissionPc.poidsSon(stockage))
         m.envoie(texte)
         val out = java.io.ByteArrayOutputStream()
         val bloc = ShortArray(960)
@@ -323,6 +329,9 @@ class TraficLeoPc(
 
     // ------------------------------------------------------------ APRS
 
+    /** The path of a frame through the satellite named so ([CheminsAprsPc]); « ARISS » until told otherwise. */
+    @Volatile var cheminAprs: (String) -> List<String> = { TraficSatellite.CHEMIN_SATELLITE }
+
     /** Why no APRS frame through the satellite followed now (beyond the rig's guards), or null. */
     fun refusAprs(s: Situation): String? {
         if (!TraficSatellite.aprsPossible(s.transpondeur)) return "l'émetteur choisi n'est pas un digipeater APRS sur 145,825 MHz (choisir l'émetteur APRS du satellite)"
@@ -341,69 +350,107 @@ class TraficLeoPc(
         return ShortArray(pcm.size + 2 * blanc).also { System.arraycopy(pcm, 0, it, blanc, pcm.size) }
     }
 
-    /** « position », « message » (to [dest]) or « statut », through ARISS; null when started. */
-    fun envoieAprs(type: String, dest: String, texte: String): String? {
+    /**
+     * « position », « message » (to [dest]) or « statut », through ARISS, one
+     * frame; null when started. [position]: the position joined to this frame
+     * ("aucune" by default, "floue", "exacte"); a « position » frame without a
+     * choice is refused.
+     */
+    fun envoieAprs(type: String, dest: String, texte: String, position: String? = null, numero: Boolean = false): String? {
+        // « Direct (sans satellite) »: nothing goes through a satellite, by a click or by an automatism (the ISS's automatic APRS, the OTA bot).
+        if (direct()) return "mode direct : pas d'APRS par satellite (quitte le mode direct, ou envoie la trame terrestre de l'onglet APRS)"
         val s = runCatching { situation() }.getOrNull() ?: return "aucun satellite suivi"
         refusAprs(s)?.let { return it }
         val t = horloge()
         if (t - derniereAprsMs < TraficSatellite.ECART_MANUEL_MS)
             return "une trame toutes les " + TraficSatellite.ECART_MANUEL_MS / 1000 + " s au plus (le digipeater est partagé)"
-        val info = when (type) {
-            "message" -> {
-                if (dest.isBlank()) return "à qui ? (son indicatif)"
-                if (texte.isBlank()) return "le message est vide"
-                AprsEmission.message(dest, texte, null)
-            }
-            "position" -> positionInfo(texte) ?: return "position inconnue (locator dans Réglages)"
-            "statut" -> { if (texte.isBlank()) return "le statut est vide"; AprsEmission.statut(texte) }
-            else -> return "quoi émettre ?"
-        }
-        val trame = AprsEmission.trame(sourceAprs(), TraficSatellite.CHEMIN_SATELLITE, info)
+        val (info, pourquoi) = infoAprs(type, dest, texte, position, numero)
+        if (info == null) return pourquoi
+        val trame = AprsEmission.trame(sourceAprs(), cheminAprs(s.nom).ifEmpty { TraficSatellite.CHEMIN_SATELLITE }, info)
         val r = joue("APRS : " + info.take(40), pcmAprs(trame)) { aprsEmis(trame, horloge()) }
         if (r == null) derniereAprsMs = t
         return r
     }
 
-    private fun positionInfo(commentaire: String): String? {
-        val (la, lo) = positionAprs() ?: return null
-        return AprsEmission.position(la, lo, "/-", commentaire.ifBlank { "SatMe " + locator().take(4) })
-    }
-
-    /** The beacon armed for the pass under way (or about to start); null when armed. */
-    fun armeBalise(intervalleS: Int?, max: Int?): String? {
-        val s = runCatching { situation() }.getOrNull() ?: return "aucun satellite suivi"
-        if (!actif()) return "module « Trafic satellite » désactivé (Réglages › Modules)"
-        if (!TraficSatellite.aprsPossible(s.transpondeur)) return "l'émetteur choisi n'est pas un digipeater APRS sur 145,825 MHz"
-        val aos = s.aosMs; val los = s.losMs
-        if (s.catnum == null || aos == null || los == null) return "passage inconnu"
-        intervalleS?.let { balise.intervalleMs = it * 1000L }
-        max?.let { balise.max = it }
-        return balise.arme(s.catnum, aos, los, horloge())
-    }
-
-    private fun suitBalise(t: Long) {
-        val s = runCatching { situation() }.getOrNull()
-        if (balise.expire(t, s?.catnum)) { raison = "balise désarmée : fin du passage"; return }
-        if (!balise.armee || s == null || emet) return
-        // The page gone quiet: an unattended beacon is not ours to send.
-        if (!pageLa(BALISE_VIE_MS)) { balise.desarme(); raison = "balise désarmée : page fermée ou injoignable"; return }
-        if (!actif()) { balise.desarme(); return }
-        if (!balise.due(t, s.elevationDeg, preset(s.catnum).elevationMin)) return
-        if (refusAprs(s) != null || refus() != null) return
-        val info = positionInfo("") ?: return
-        val trame = AprsEmission.trame(sourceAprs(), TraficSatellite.CHEMIN_SATELLITE, info)
-        if (joue("balise APRS " + (balise.envoyees + 1) + "/" + balise.max, pcmAprs(trame)) { aprsEmis(trame, horloge()) } == null) {
-            balise.emise(t); derniereAprsMs = t
+    /** The information field of one frame (« position », « message » to [dest], « statut »): (field, null), or (null, why not). */
+    private fun infoAprs(type: String, dest: String, texte: String, position: String?, numero: Boolean): Pair<String?, String?> = when (type) {
+        "message" -> when {
+            dest.isBlank() -> null to "à qui ? (son indicatif)"
+            texte.isBlank() -> null to "le message est vide"
+            // Numbered: the addressee answers « ack<n> » (ANSRVR, APRSPH…), which the APRS tab matches to this message.
+            else -> AprsEmission.message(dest, texte, if (numero) prochainNumero() else null) to null
         }
+        "position" -> positionInfo(texte, position)?.let { it to null }
+            ?: (null to if (position != "floue" && position != "exacte") "choisir la position à joindre à cette trame : floue (moins de 500 m) ou exacte ; « aucune » = rien à envoyer"
+                else "position inconnue (locator dans Réglages)")
+        "statut" -> if (texte.isBlank()) null to "le statut est vide" else AprsEmission.statut(texte) to null
+        else -> null to "quoi émettre ?"
+    }
+
+    // ------------------------------------------------------------ APRS on the ground (« Direct (sans satellite) »)
+
+    /** The direct mode is on, and the rig's dial (Hz) and mode as read then (set by Main). */
+    @Volatile var direct: () -> Boolean = { false }
+    @Volatile var posteDirect: () -> Pair<Long?, String?> = { null to null }
+
+    /** The path of a frame on the ground, as the operator set it ([fr.f4ioz.satcombo.station.ModeDirect.CHEMIN_DEFAUT] until then; may be empty). */
+    val cheminDirect: String get() = stockage.getString("pc_aprs_direct_chemin", null) ?: fr.f4ioz.satcombo.station.ModeDirect.CHEMIN_DEFAUT
+
+    /** The path typed kept ([fr.f4ioz.satcombo.station.ModeDirect.chemin]); null when kept, else why not. */
+    fun regleCheminDirect(saisi: String): String? {
+        val (l, pourquoi) = fr.f4ioz.satcombo.station.ModeDirect.chemin(saisi)
+        if (l == null) return pourquoi
+        stockage.edit().putString("pc_aprs_direct_chemin", l.joinToString(",")).apply()
+        return null
+    }
+
+    /** Why no APRS frame on the ground now (beyond the rig's guards), or null: the direct mode, the rig in FM, never the satellites' frequency. */
+    fun refusAprsDirect(): String? {
+        if (!direct()) return "hors du mode direct : l'APRS terrestre se fait en mode direct"
+        val (hz, mode) = posteDirect()
+        if (!simule()) {
+            if (hz == null) return "fréquence du poste inconnue (CAT connecté ?) : rien n'est émis"
+            if (mode == null || !mode.uppercase().startsWith("FM")) return "le poste est en " + (mode ?: "mode inconnu") + " : l'APRS part en FM (raccourci « APRS 2 m », ou le cadran)"
+        }
+        if (hz != null && hz in AprsEmission.FENETRES[0])
+            return "145,825 MHz est la fréquence APRS des satellites : pas de trame terrestre ici"
+        val src = sourceAprs()
+        if (src.isBlank() || src.uppercase().startsWith("N0CALL")) return "indicatif de la station manquant (Réglages › Station)"
+        return null
+    }
+
+    /**
+     * One APRS frame **on the ground**, on the rig's own frequency, by the path set ([cheminDirect]): « position », « message »
+     * (to [dest]) or « statut ». One frame per click, never a beacon, the same pace and the same guards of the rig's PTT as
+     * through a satellite; null when started, else why not.
+     */
+    fun envoieAprsDirect(type: String, dest: String, texte: String, position: String? = null, numero: Boolean = false): String? {
+        refusAprsDirect()?.let { return it }
+        val t = horloge()
+        if (t - derniereAprsMs < TraficSatellite.ECART_MANUEL_MS)
+            return "une trame toutes les " + TraficSatellite.ECART_MANUEL_MS / 1000 + " s au plus (la fréquence est partagée)"
+        val (chemin, refusChemin) = fr.f4ioz.satcombo.station.ModeDirect.chemin(cheminDirect)
+        if (chemin == null) return refusChemin
+        val (info, pourquoi) = infoAprs(type, dest, texte, position, numero)
+        if (info == null) return pourquoi
+        val trame = AprsEmission.trame(sourceAprs(), chemin, info)
+        val r = joue("APRS terrestre : " + info.take(40), pcmAprs(trame)) { aprsEmis(trame, horloge()) }
+        if (r == null) derniereAprsMs = t
+        return r
+    }
+
+    private fun positionInfo(commentaire: String, choix: String?): String? {
+        val (la, lo) = positionAprs(choix) ?: return null
+        return AprsEmission.position(la, lo, "/-", commentaire.ifBlank { "SatMe " + locator().take(4) })
     }
 
     // ------------------------------------------------------------ the loop
 
-    /** Often (every 20 ms): the audio paced to the rig, the guards, SO-50's arming, the beacon. */
+    /** Often (every 20 ms): the audio paced to the rig, the guards, SO-50's arming. */
     @Synchronized fun tic(t: Long = horloge()) {
         if (armement != null) { suitArmement(t); return }
         val l = lecture
-        if (l == null) { runCatching { suitBalise(t) }; return }
+        if (l == null) return
         if (!l.simule) {
             val p = poste!!
             p.vie(CLIENT)
@@ -460,7 +507,7 @@ class TraficLeoPc(
             .put("genre", g.name).put("montee", s.monteeHz ?: JSONObject.NULL)
             .put("emetteur", s.transpondeur?.description ?: "")
             .put("aos", s.aosMs ?: JSONObject.NULL).put("los", s.losMs ?: JSONObject.NULL).put("elMax", s.elevationMaxDeg ?: JSONObject.NULL)
-            .put("aprs", TraficSatellite.aprsPossible(s.transpondeur))
+            .put("aprs", TraficSatellite.aprsPossible(s.transpondeur)).put("chemin", cheminAprs(s.nom).joinToString(","))
             .put("armement", TraficSatellite.tonArmement(s.catnum, s.nom) ?: JSONObject.NULL)
         o.put("sat", sat)
         o.put("preset", JSONObject().put("ctcss", p.ctcss).put("el", p.elevationMin).put("p", p.puissancePct))
@@ -470,9 +517,6 @@ class TraficLeoPc(
             .put("rendu", TraficSatellite.texteCw(TraficSatellite.macro(cw(n), moi(), locator(), lui, s.nom))) }))
             .put("wpm", wpm).put("ton", tonCw).put("niveau", niveauDb)
         o.put("voix", JSONArray((1..NB_VOIX).map { n -> JSONObject().put("n", n).put("nom", nomVoix(n)).put("dureeS", dureeVoix(n) ?: JSONObject.NULL) }))
-        o.put("balise", JSONObject().put("armee", balise.armee).put("envoyees", balise.envoyees).put("max", balise.max)
-            .put("intervalleS", balise.intervalleMs / 1000).put("los", if (balise.armee) balise.los else JSONObject.NULL)
-            .put("prochaineS", if (balise.armee && balise.derniereMs > 0) ((balise.derniereMs + balise.intervalleMs - t) / 1000).coerceAtLeast(0) else JSONObject.NULL))
         o.put("conseils", JSONArray(TraficSatellite.conseils(g)))
             .put("echange", TraficSatellite.echange(g, moi(), locator(), lui))
         return o
@@ -481,7 +525,7 @@ class TraficLeoPc(
     /**
      * The page's settings (POST, no transmission): the preset of the
      * satellite followed, the CW memories and keyer, the other station's
-     * callsign, a voice memory's name or removal, the beacon disarmed.
+     * callsign, a voice memory's name or removal.
      */
     @Synchronized fun reglage(q: Map<String, String>): JSONObject {
         val s = runCatching { situation() }.getOrNull() ?: Situation()
@@ -505,7 +549,6 @@ class TraficLeoPc(
         q["niveau"]?.toIntOrNull()?.let { niveauDb = it }
         q["voixNom"]?.let { v -> q["n"]?.toIntOrNull()?.takeIf { it in 1..NB_VOIX }?.let { n -> stockage.edit().putString("pc_trafic_voix_nom_$n", v.trim().take(40)).apply() } }
         q["voixEfface"]?.toIntOrNull()?.takeIf { it in 1..NB_VOIX }?.let { effaceVoix(it) }
-        if (q["balise"] == "0") { balise.desarme(); raison = "balise désarmée" }
         return json()
     }
 
@@ -513,9 +556,9 @@ class TraficLeoPc(
     fun action(q: Map<String, String>): String? = when {
         q["cw"] != null -> envoieCw(q["cw"]?.toIntOrNull(), q["texte"]?.takeIf { q["cw"] == "texte" })
         q["voix"] != null -> joueVoix(q["voix"]?.toIntOrNull() ?: 0)
-        q["aprs"] != null -> envoieAprs(q["aprs"].orEmpty(), q["dest"].orEmpty(), q["texte"].orEmpty())
+        q["aprsDirect"] != null -> envoieAprsDirect(q["aprsDirect"].orEmpty(), q["dest"].orEmpty(), q["texte"].orEmpty(), q["pos"], q["numero"] == "1")
+        q["aprs"] != null -> envoieAprs(q["aprs"].orEmpty(), q["dest"].orEmpty(), q["texte"].orEmpty(), q["pos"], q["numero"] == "1")
         q["so50"] == "1" -> armeSo50()
-        q["balise"] == "1" -> armeBalise(q["intervalle"]?.toIntOrNull(), q["max"]?.toIntOrNull())
         else -> "quoi émettre ?"
     }
 
@@ -535,8 +578,6 @@ class TraficLeoPc(
         const val BLOC = 960
         /** The page silent longer than this: the over stops. */
         const val VIE_MS = 5_000L
-        /** The page silent longer than this: the beacon is disarmed. */
-        const val BALISE_VIE_MS = 15_000L
 
         /** A 16-bit mono WAV of [pcm] at [taux]. */
         fun wav(pcm: ShortArray, taux: Int): ByteArray {
@@ -551,6 +592,8 @@ class TraficLeoPc(
         /** Where the satellite followed is, from the station. */
         fun situation(station: StationPc): Situation {
             val e = station.etat.value
+            // « Direct (sans satellite) »: no satellite is worked, none of its guards (elevation, uplink in the passband) applies.
+            if (e.direct) return Situation()
             val sat = e.suivi ?: return Situation()
             val geo = sat.catalogNumber == 43700 || runCatching { station.qo100.etat.value.auPoste }.getOrDefault(false)
             val p = e.passage

@@ -30,6 +30,9 @@ class AprsStation(
 ) {
     /** What the last transmit or test gave, for the APRS page (not in `UiState`). */
     val envoi = kotlinx.coroutines.flow.MutableStateFlow("")
+    /** The arming of the session, shared by every way of transmitting (audio, KISS, beacon): off at every start. */
+    val garde = fr.f4ioz.satcombo.aprs.GardeAprs(fr.f4ioz.satcombo.station.ArmementSession({ settings.callsign }, manuel = false))
+
     /** The last frame sent (any way): the rate limit is shared. */
     var derniereMs = 0L
 
@@ -177,21 +180,24 @@ class AprsStation(
      * itself. SatMe cannot read its frequency in KISS mode: the operator
      * confirms it; the rest of the checks are the same as for the IC-9700.
      */
-    fun emetKiss(trame: fr.f4ioz.satcombo.aprs.Trame, frequenceConfirmee: Boolean) {
+    fun emetKiss(trame: fr.f4ioz.satcombo.aprs.Trame, frequenceConfirmee: Boolean, origine: String = "") {
         scope.launch {
-            if (!fr.f4ioz.satcombo.aprs.TncKiss.etat.value.connecte) {
-                envoi.value = t("aprs_kiss_non_connecte"); return@launch
+            // The arming first (refused and journaled when not armed), then the way's own checks.
+            val r = garde.emet("KISS", origine, trame.tnc2()) {
+                if (!fr.f4ioz.satcombo.aprs.TncKiss.etat.value.connecte)
+                    return@emet fr.f4ioz.satcombo.aprs.GardeAprs.Resultat(false, t("aprs_kiss_non_connecte"))
+                // Its frequency (read by SatMe, else vouched for), then the rules of any transmission: the engine's.
+                val k = fr.f4ioz.satcombo.aprs.TncKiss.etat.value
+                fr.f4ioz.satcombo.aprs.EmissionKiss.refus(k, frequenceConfirmee, trame.source.indicatif, derniereMs, System.currentTimeMillis())?.let {
+                    return@emet fr.f4ioz.satcombo.aprs.GardeAprs.Resultat(false, fr.f4ioz.satcombo.aprs.EmissionKiss.texte(it, k))
+                }
+                if (fr.f4ioz.satcombo.aprs.TncKiss.envoie(trame)) {
+                    derniereMs = System.currentTimeMillis()
+                    fr.f4ioz.satcombo.aprs.AprsHub.ajouteEmis(app, trame)
+                    fr.f4ioz.satcombo.aprs.GardeAprs.Resultat(true, t("aprs_kiss_ok"))
+                } else fr.f4ioz.satcombo.aprs.GardeAprs.Resultat(false, t("aprs_kiss_echec"))
             }
-            // Its frequency (read by SatMe, else vouched for), then the rules of any transmission: the engine's.
-            val k = fr.f4ioz.satcombo.aprs.TncKiss.etat.value
-            fr.f4ioz.satcombo.aprs.EmissionKiss.refus(k, frequenceConfirmee, trame.source.indicatif, derniereMs, System.currentTimeMillis())?.let {
-                envoi.value = fr.f4ioz.satcombo.aprs.EmissionKiss.texte(it, k); return@launch
-            }
-            if (fr.f4ioz.satcombo.aprs.TncKiss.envoie(trame)) {
-                derniereMs = System.currentTimeMillis()
-                fr.f4ioz.satcombo.aprs.AprsHub.ajouteEmis(app, trame)
-                envoi.value = t("aprs_kiss_ok")
-            } else envoi.value = t("aprs_kiss_echec")
+            envoi.value = r.texte
         }
     }
 

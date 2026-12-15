@@ -15,7 +15,7 @@ import org.json.JSONObject
  * SatMe-PC's appearance, as TellusMe's: put into [PagePc.HTML]; no `$` in the
  * script (a Kotlin template).
  *
- * - **Two interfaces**: simple (what a pass needs: the satellite, its passes,
+ * - **Three interfaces**: easy (FacilePagePc: a view of its own, big buttons, six tabs), simple (what a pass needs: the satellite, its passes,
  *   the rig, the rotor, the sound, what is decoded) and complete (everything).
  *   `html[data-ui="simple"]` hides what is marked `ui-c` (complete only) and
  *   shows what is marked `ui-s` (simple only); each tab's tiles have their own
@@ -37,7 +37,7 @@ object ApparencePagePc {
     val THEMES_NOMS = listOf("sombre", "clair", "aurore", "phosphore", "sable", "auto")
     val FORMES = listOf("arrondi", "carre", "galet")
     val DENSITES = listOf("compacte", "normale", "aeree")
-    val INTERFACES = listOf("simple", "complete")
+    val INTERFACES = listOf("simple", "complete", "facile")
 
     /**
      * The tabs of the complete interface only: the simple one keeps what a pass needs (Suivi, Agenda, the decoders' tabs,
@@ -47,7 +47,7 @@ object ApparencePagePc {
 
     /** Each setting, its values (the first is the default). */
     val CHOIX: Map<String, List<String>> = mapOf("theme" to THEMES_NOMS, "forme" to FORMES, "densite" to listOf("normale", "compacte", "aeree"),
-        "interface" to listOf("complete", "simple"))
+        "interface" to listOf("complete", "simple", "facile"))
 
     /** The default of setting [cle]. */
     fun defaut(cle: String): String = CHOIX.getValue(cle).first()
@@ -177,6 +177,10 @@ object ApparencePagePc {
   [data-ui="simple"] #v-station .val { font-size:20px; }
   .ui-bascule { display:inline-flex; border:1px solid var(--ligne-forte); border-radius:999px; overflow:hidden; background:var(--s2); flex:none; }
   .ui-bascule button { border:0; border-radius:0; background:transparent; padding:3px 10px; font-size:var(--fs-xs); font-weight:700; color:var(--texte-2); letter-spacing:.3px; }
+  .ui-menu { position:relative; flex:none; }
+  .h-ui-b { cursor:pointer; color:var(--texte); font-weight:600; }
+  .ui-pop[hidden] { display:none; }
+  .ui-pop { position:absolute; top:calc(100% + 6px); right:0; z-index:70; box-shadow:var(--ombre-pop); }
   .ui-bascule button.actif { background:var(--rx); color:var(--sur-vif); }
   .ui-bascule button:not(.actif):hover { color:var(--texte); background:var(--s3); }
   @media (max-width:1300px) { .ui-bascule button { padding:3px 7px; } }
@@ -232,7 +236,7 @@ object ApparencePagePc {
   h.dataset.forme = a.forme || 'arrondi'; h.dataset.densite = a.densite || 'normale'; h.dataset.ui = a.interface || 'complete'; })(); } catch (x) {}</script>"""
 
     /** In the header: simple or complete. */
-    const val ENTETE = """<span class="ui-bascule" id="h-ui" role="group" aria-label="Interface"><button type="button" data-ui="simple" data-apt="ap_simple" title="Interface simple : l'essentiel d'un passage">Simple</button><button type="button" data-ui="complete" data-apt="ap_complete" title="Interface complète : tout">Complète</button></span>"""
+    const val ENTETE = """<span class="ui-menu" id="h-ui" role="group" aria-label="Interface"><button type="button" id="h-ui-b" class="h-puce h-ui-b" onclick="uiMenu()" aria-haspopup="true" aria-expanded="false" title="Affichage : Simple (l'essentiel d'un passage), Complète (tout) ou Facile (gros boutons, réception seulement)"><span id="h-ui-n">Complète</span> ▾</button><span class="ui-bascule ui-pop" id="h-ui-pop" hidden><button type="button" data-ui="simple" data-apt="ap_simple" title="Interface simple : l'essentiel d'un passage">Simple</button><button type="button" data-ui="complete" data-apt="ap_complete" title="Interface complète : tout">Complète</button><button type="button" data-ui="facile" data-apt="ap_facile" title="Interface facile : gros boutons, six onglets, réception seulement">Facile</button></span></span>"""
 
     /** At the rail's foot: the next theme. */
     val RAIL = "<button id=\"rail-theme\" type=\"button\" onclick=\"apThemeSuivant()\" title=\"Thème : le suivant (tous les réglages : Réglages › Aide et affichage)\" aria-label=\"Thème\"><svg class=\"ico\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path fill=\"currentColor\" d=\"M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 2v16a8 8 0 0 1 0-16z\"/></svg><span>Thème</span></button>"
@@ -243,28 +247,23 @@ object ApparencePagePc {
       <div class="t">Apparence</div>
       <div class="ap-l"><b data-apt="ap_interface">Interface</b><div class="ap-seg" id="ap-ui" role="group" aria-label="Interface">
         <button type="button" data-v="simple"><span data-apt="ap_simple">Simple</span><small data-apt="ap_simple_d">l'essentiel d'un passage</small></button>
-        <button type="button" data-v="complete"><span data-apt="ap_complete">Complète</span><small data-apt="ap_complete_d">tous les onglets, toutes les tuiles</small></button></div></div>
+        <button type="button" data-v="complete"><span data-apt="ap_complete">Complète</span><small data-apt="ap_complete_d">tous les onglets, toutes les tuiles</small></button>
+        <button type="button" data-v="facile"><span data-apt="ap_facile">Facile</span><small data-apt="ap_facile_d">gros boutons, six onglets, réception seulement</small></button></div></div>
       <div class="ap-l"><b data-apt="ap_theme">Thème</b><div class="ap-themes" id="ap-themes" role="group" aria-label="Thème"></div></div>
       <div class="ap-l"><b data-apt="ap_forme">Coins</b><div class="ap-seg" id="ap-forme" role="group" aria-label="Coins">
         <button type="button" data-v="arrondi" data-apt="ap_arrondi">Arrondis</button><button type="button" data-v="carre" data-apt="ap_carre">Carrés</button><button type="button" data-v="galet" data-apt="ap_galet">Galets</button></div></div>
       <div class="ap-l"><b data-apt="ap_densite">Densité</b><div class="ap-seg" id="ap-densite" role="group" aria-label="Densité">
         <button type="button" data-v="compacte" data-apt="ap_compacte">Compacte</button><button type="button" data-v="normale" data-apt="ap_normale">Normale</button><button type="button" data-v="aeree" data-apt="ap_aeree">Aérée</button></div></div>
+      <div class="ligne" id="ap-chute-l" hidden><label class="petit"><input type="checkbox" id="ap-chute" onchange="caRegle(this.checked)"> <span data-apt="ap_chute">Chute d’eau audio (SSTV, APRS, télémesure, CW, Facile › Décoder), dans ce navigateur</span></label></div>
+      <div class="ligne"><label class="petit"><span data-apt="ap_avis">Fenêtre du poste</span> <input type="number" id="ap-avis" min="0" max="10" step="1" value="2" style="width:4.5em" onchange="apAvisRegle(this.value)"> s</label><span class="petit aide-texte" data-apt="ap_avis_d">quand SatMe-PC change la fréquence ou le mode du poste (FT4, CW…) ; 0 : jamais ; un avertissement reste plus longtemps</span></div>
       <div class="ligne"><button type="button" id="ap-defaut" onclick="apDispositionDefaut()" data-apt="ap_defaut">Disposition par défaut</button><span class="petit aide-texte" data-apt="ap_defaut_d">Toutes les tuiles des onglets reprennent leur place, dans les deux interfaces.</span></div>
       <div class="petit aide-texte" style="margin-top:6px" data-apt="ap_aide">Les tuiles se déplacent par leur poignée ⠿ (souris, doigt ou flèches du clavier) ; « ⊞ Disposition » en bas d'un onglet les retire ou les ajoute. L'émission reste rouge-orangé dans tous les thèmes. Gardé par SatMe-PC.</div>
       <div class="etat" id="ap-msg" aria-live="polite"></div>
     </div>
 """
 
-    /** The Suivi tab's « À l'écoute » tile: the decoders' source, its level, the decoders listening (receive only). */
-    const val TUILE_ECOUTE = """
-    <div class="carte" id="st-ecoute" data-tuile="ecoute" data-pli="ecoute" data-pli-nom="À l'écoute : son et décodeurs">
-      <div class="t" data-apt="ap_ecoute">À l'écoute</div>
-      <div class="ste-l"><span class="ste-src" id="ste-src">—</span><span class="ste-vu" aria-hidden="true"><i id="ste-vu"></i></span>
-        <button type="button" class="discret" onclick="hsBascule()" title="Changer la source, démarrer, enregistrer — touche S" data-apt="ap_ecoute_changer">Changer…</button></div>
-      <div class="ste-decs" id="ste-decs" role="group" aria-label="Décodeurs"></div>
-      <div class="petit" id="ste-msg"></div>
-    </div>
-"""
+    /** The Suivi tab's « À l'écoute » tile: written once in [SonEcoutePagePc], shared with the Son tab. */
+    const val TUILE_ECOUTE = SonEcoutePagePc.TUILE_SUIVI
 
     const val JS = """
 // ------------------------------------------------------------------ appearance: theme, corners, density, simple or complete, tiles (ApparencePagePc)
@@ -281,13 +280,21 @@ function apGardeIci() {
   try { localStorage.setItem('satme.apparence', JSON.stringify({ theme: d.theme, forme: d.forme, densite: d.densite, interface: d.interface })); } catch (x) {}
 }
 /** Everything as APP.d says: the html's marks, the buttons, the tabs' layouts of this interface. */
+// The header's « Affichage » menu: the three interfaces in one small popover.
+function uiMenuFerme() { const p = g('h-ui-pop'); if (p) { p.hidden = true; const b = g('h-ui-b'); if (b) b.setAttribute('aria-expanded', 'false'); } }
+function uiMenu() { const p = g('h-ui-pop'); if (!p) return; const ouvre = p.hidden; p.hidden = !ouvre; g('h-ui-b').setAttribute('aria-expanded', String(ouvre)); }
+document.addEventListener('click', ev => { if (!ev.target.closest('#h-ui')) uiMenuFerme(); });
+document.addEventListener('keydown', ev => { if (ev.key === 'Escape') uiMenuFerme(); });
 function apApplique() {
   const h = document.documentElement, d = APP.d, avant = h.dataset.ui;
   h.dataset.theme = apEffectif(d.theme); h.dataset.forme = d.forme; h.dataset.densite = d.densite; h.dataset.ui = d.interface;
+  if (typeof fcInterface === 'function') fcInterface(d.interface === 'facile');
   const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = getComputedStyle(h).getPropertyValue('--s1').trim() || '#0F161D';
   document.querySelectorAll('#h-ui [data-ui]').forEach(b => { b.classList.toggle('actif', b.dataset.ui === d.interface); b.setAttribute('aria-pressed', b.dataset.ui === d.interface); });
+  { const nm = g('h-ui-n'); if (nm) nm.textContent = ({ simple: 'Simple', complete: 'Complète', facile: 'Facile' })[d.interface] || ''; }
   const seg = (id, v) => document.querySelectorAll('#' + id + ' [data-v]').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === v));
   seg('ap-ui', d.interface); seg('ap-themes', d.theme); seg('ap-forme', d.forme); seg('ap-densite', d.densite);
+  if (typeof caActif === 'function' && g('ap-chute')) { g('ap-chute-l').hidden = false; g('ap-chute').checked = caActif(); }
   g('rail-theme').title = APT('ap_theme_suivant', 'Thème : le suivant') + ' — ' + APT('ap_th_' + d.theme, d.theme);
   APP.plis.forEach(P => pliMode(P));
   if (avant && avant !== d.interface) {
@@ -332,6 +339,7 @@ function apNuancier() {
 function apTextes() {
   document.querySelectorAll('[data-apt]').forEach(e => { const t = APP.textes[e.dataset.apt]; if (t) e.textContent = t; });
   apNuancier();
+  if (typeof fcTextes === 'function') fcTextes();
 }
 async function apparenceCharge() {
   if (window.SATME_TELEPHONE) { g('h-ui').hidden = true; g('rail-theme').hidden = true; return; }
@@ -354,30 +362,13 @@ async function apparenceCharge() {
   try { const a = JSON.parse(localStorage.getItem('satme.apparence') || 'null'); if (a) ['theme', 'forme', 'densite', 'interface'].forEach(k => { if (a[k]) APP.d[k] = a[k]; }); } catch (x) {}
   if (!h.dataset.ui) h.dataset.ui = APP.d.interface;
   apNuancier();
-  document.querySelectorAll('#h-ui [data-ui]').forEach(b => b.onclick = () => apRegle('interface', b.dataset.ui));
+  document.querySelectorAll('#h-ui [data-ui]').forEach(b => b.onclick = () => { apRegle('interface', b.dataset.ui); uiMenuFerme(); });
   g('ap-ui').onclick = ev => { const b = ev.target.closest('[data-v]'); if (b) apRegle('interface', b.dataset.v); };
   g('ap-themes').onclick = ev => { const b = ev.target.closest('[data-v]'); if (b) apRegle('theme', b.dataset.v); };
   g('ap-forme').onclick = ev => { const b = ev.target.closest('[data-v]'); if (b) apRegle('forme', b.dataset.v); };
   g('ap-densite').onclick = ev => { const b = ev.target.closest('[data-v]'); if (b) apRegle('densite', b.dataset.v); };
 })();
 
-// ------------------------------------------------------------------ the Suivi tab's « À l'écoute » tile (receive only: it shows, the header's Son changes)
-const STE_DEC = [['SSTV', 'SSTV', 'sstv'], ['APRS', 'APRS', 'aprs'], ['FT8', 'FT8/FT4', 'ft8'], ['CW', 'CW', ''], ['Phonie', 'Phonie', '']];
-function steRend() {
-  const s = S;
-  if (!s || !s.present) { txt('ste-src', APT('ap_ecoute_absent', 'Pas de son ici')); return; }
-  const ec = (s.ecoutent || []).map(d => (HS_DEC[d] || d));
-  txt('ste-src', s.actif ? hsLib(s.appareil || s.carte) : APT('ap_ecoute_arret', 'Son arrêté'));
-  g('ste-vu').style.width = (s.actif ? Math.round(Math.min(1, s.niveau || 0) * 100) : 0) + '%';
-  g('ste-vu').style.background = s.niveau > 0.9 ? 'var(--danger)' : s.niveau < 0.003 ? 'var(--warn)' : 'var(--ok)';
-  const ph = g('ph-carte');
-  const h = STE_DEC.filter(x => x[0] !== 'Phonie' || (ph && !ph.hidden)).map(x => '<button type="button" data-d="' + x[0] + '" data-o="' + x[2] + '" class="' + (ec.includes(x[0]) ? 'on' : '') + '" title="' +
-    escA((ec.includes(x[0]) ? APT('ap_ecoute_on', 'À l’écoute') : APT('ap_ecoute_off', 'Pas à l’écoute')) + (x[2] ? ' — ' + APT('ap_ecoute_ouvrir', 'clic : son onglet') : '')) + '">' + esc(x[1]) + '</button>').join('');
-  if (g('ste-decs').innerHTML !== h) g('ste-decs').innerHTML = h;
-  txt('ste-msg', s.conseil ? s.conseil.texte : s.enregistrement ? '● ' + APT('ap_ecoute_enr', 'Enregistrement du son en cours') : '');
-}
-g('ste-decs').onclick = ev => { const b = ev.target.closest('[data-d]'); if (!b) return; if (b.dataset.o) vue(b.dataset.o); else hsBascule(); };
-setInterval(() => { if (!g('v-station').hidden) steRend(); }, 1000);
 apparenceCharge();
 """
 }

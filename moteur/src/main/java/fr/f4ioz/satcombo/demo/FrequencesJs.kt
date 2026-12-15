@@ -27,7 +27,7 @@ object FrequencesJs {
       <div class="ligne" style="flex-wrap:wrap">
         <span class="petit">Importer</span>
         <input type="file" id="fq-fichier" multiple accept=".sqf,.SQF,.trsp,.txt" onchange="fqImporte(this)" style="flex:1;min-width:0">
-        <button class="discret" onclick="if (confirm('Oublier toutes les fréquences importées ?')) post('api/frequences/oublie').then(fqLit)">Oublier</button>
+        <button class="discret" onclick="msgSiOui('Oublier toutes les fréquences importées ?', () => post('api/frequences/oublie').then(fqLit))">Oublier</button>
       </div>
       <div class="petit" id="fq-etat"></div>
       <div class="petit" id="fq-res"></div>
@@ -46,7 +46,7 @@ async function fqImporte(inp) {
   const l = [];
   for (const f of inp.files) {
     let j; try { j = await (await fetch('api/frequences/import?nom=' + encodeURIComponent(f.name), { method: 'POST', body: f })).json(); } catch (x) { j = { ok: false, erreur: 'pas de réponse' }; }
-    if (!j.ok) { l.push('<div>' + esc(f.name) + ' : ' + esc(j.erreur || 'refusé') + '</div>'); continue; }
+    if (!j.ok) { l.push('<div>' + esc(f.name) + ' : ' + escmsgRaison(j) + '</div>'); continue; }
     let h = '<div><b>' + esc(f.name) + '</b> : ' + j.n + ' fréquence' + (j.n > 1 ? 's' : '') + (j.satellites.length ? ' pour ' + j.satellites.map(s => esc(s.nom)).join(', ') : '');
     if (j.inconnus.length) h += ' · <span style="color:var(--ambre)">sans satellite trouvé : ' + j.inconnus.map(x => esc(x.nom) + (x.lignes > 1 ? ' (' + x.lignes + ')' : '')).join(', ') + '</span>';
     if (j.illisibles.length) h += ' · <span style="color:var(--ambre)">lignes illisibles : ' + j.illisibles.map(x => x.ligne).join(', ') + '</span>';

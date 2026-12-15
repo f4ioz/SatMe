@@ -44,9 +44,11 @@ object PagePc {
         Onglet("carres", "Locators", "grid_on", "Les locators couverts par un passage"),
         Onglet("frise", "Frise", "timeline", "Les passages des prochaines heures sur une frise"),
         Onglet("sked", "Sked", "handshake", "Les fenêtres communes avec un correspondant"),
+        Onglet("planning", "Planning", "calendar_month", "Tous les passages visibles entre deux dates, pour préparer une démonstration ou une sortie : à copier, enregistrer ou imprimer"),
         Onglet("qo100", "QO-100", "satellite_alt", "Le cockpit du transpondeur étroit"),
         Onglet("datv", "DATV", "tv", "Réception et émission de télévision numérique"),
         Onglet("montage", "Montage", "montage", "La chaîne de la station : antennes, convertisseurs, postes, câbles, ce qui reçoit et ce qui émet"),
+        Onglet("poste", "Poste", "radio", "Les réglages du poste lus et écrits en CAT : filtres, traitement du son, puissance, mémoires, mesures"),
         Onglet("sdr", "SDR", "settings_input_antenna", "Le récepteur SDR : écoute, spectre, cascade"),
         Onglet("sondes", "Sondes", "air", "Les radiosondes"),
         Onglet("carte", "Carte", "map", "La carte commune : satellites, APRS, sondes, avions, DATV, locators, jour et nuit"),
@@ -62,6 +64,9 @@ object PagePc {
         Onglet("planche", "Planche", "view_quilt", "La planche SSTV : les images sur un modèle, à télécharger"),
         Onglet("aprs", "APRS", "place", "Les trames APRS entendues, la carte, les trophées"),
         Onglet("ft8", "FT8/FT4", "graphic_eq", "FT8 et FT4 : décodage, émission, messages, radar"),
+        Onglet("hamdrm", "HamDRM", "photo_library", "HamDRM : les images numériques en 2,3 ou 2,5 kHz, réception seule (QO-100 bande étroite)"),
+        Onglet("cw", "CW", "cw", "CW : décodage (IA, skimmer), émission gardée et armée, carnet"),
+        Onglet("eme", "EME", "lune", "EME : le suivi de la Lune, ses fenêtres, la dégradation, le Doppler de l'écho"),
         Onglet("tlm", "Télémesure", "settings_input_antenna", "Télémesure : paquets 1200 à 9600 bit/s, SSDV, FUNcube, balise QO-100"),
         Onglet("journal", "Journal", "history", "Les passages enregistrés, rejoués"),
         Onglet("reglages", "Réglages", "settings", "Toute la station : réglages par catégorie"))
@@ -72,12 +77,12 @@ object PagePc {
      * Keys 1 to 6 open them; each keeps the last tab seen.
      */
     private val ESPACES = listOf(
-        Triple("ciel", "Ciel", "public") to listOf("station", "agenda", "frise", "sked", "carres", "carte", "orbites", "avions", "ais", "espace", "meteor", "sondes"),
+        Triple("ciel", "Ciel", "public") to listOf("station", "agenda", "frise", "sked", "planning", "carres", "carte", "orbites", "avions", "ais", "espace", "meteor", "sondes"),
         Triple("qo", "QO-100", "satellite_alt") to listOf("qo100"),
         Triple("tv", "DATV", "tv") to listOf("datv"),
-        Triple("modes", "Modes", "graphic_eq") to listOf("sstv", "aprs", "ft8", "tlm"),
+        Triple("modes", "Modes", "graphic_eq") to listOf("sstv", "hamdrm", "aprs", "ft8", "cw", "eme", "tlm"),
         Triple("log", "Carnet", "menu_book") to listOf("carnet", "journal", "images", "planche"),
-        Triple("poste", "Station", "radio") to listOf("montage", "sdr", "son", "noeud", "reglages"))
+        Triple("poste", "Station", "radio") to listOf("montage", "poste", "sdr", "son", "noeud", "reglages"))
 
     /** Every tab's id: what a server offering all of them answers to `api/capacites`. */
     val TOUS: List<String> get() = ONGLETS.map { it.id }
@@ -112,13 +117,15 @@ object PagePc {
                     val cache = if (id in FonctionsNonSat.ONGLETS) " hidden" else ""
                     // The simple interface keeps the tabs a pass needs.
                     val ui = if (id in ApparencePagePc.ONGLETS_COMPLETS) "ui-c" else ""
+                    // A rare tab: folded behind the group's « +n » until the operator stars it (RailPagePc).
+                    val rare = if (id in RailPagePc.EPINGLES) "" else " data-r"
                     when {
-                        id == ici -> "<a class=\"actif $ui\" aria-current=\"page\" href=\"$id\" title=\"$titre\">$c</a>"
-                        id in PAGES -> "<a class=\"$ui\" href=\"$id\" title=\"$titre\">$c</a>"
-                        ici != null -> "<a class=\"$ui\" href=\"pc#$id\" data-v=\"$id\" title=\"$titre\"$cache>$c</a>"
-                        else -> "<button data-v=\"$id\" title=\"$titre\" class=\"" + (if (id == "station") "actif" else ui) + "\"$cache>$c</button>"
+                        id == ici -> "<a class=\"actif $ui\" aria-current=\"page\" href=\"$id\" title=\"$titre\"$rare>$c</a>"
+                        id in PAGES -> "<a class=\"$ui\" href=\"$id\" title=\"$titre\"$rare>$c</a>"
+                        ici != null -> "<a class=\"$ui\" href=\"pc#$id\" data-v=\"$id\" title=\"$titre\"$rare$cache>$c</a>"
+                        else -> "<button data-v=\"$id\" title=\"$titre\" class=\"" + (if (id == "station") "actif" else ui) + "\"$rare$cache>$c</button>"
                     }
-                } + "</div></div>"
+                } + "</div>" + RailPagePc.plus(nom) + "</div>"
         } +
         "<div class=\"rail-pied\">" + (if (ici == null) ApparencePagePc.RAIL else "") + "<button id=\"rail-k\" title=\"Commandes et recherche (Ctrl+K)\">${IconesPc.svg("search")}<span>Commandes</span></button>" +
         "<button id=\"rail-aide\" title=\"Raccourcis clavier (?)\"><b class=\"ico-q\">?</b><span>Raccourcis</span></button></div></nav>"
@@ -205,6 +212,23 @@ object PagePc {
   #tete h1 { font-size:16px; margin:0 4px 0 0; letter-spacing:.4px; font-weight:800; white-space:nowrap; }
   #tete .g { color:var(--texte-2); font-size:var(--fs-s); white-space:nowrap; }
   .h-esp { flex:1; }
+  /* « Ne rien suivre »: readable, a plain outlined button (not an alarm), in the header and in the Suivi card. */
+  .h-rien, .h-rien-c { cursor:pointer; color:var(--texte); background:var(--s3); border:1px solid var(--ligne-forte); font-weight:600; white-space:nowrap; }
+  .h-rien-c { border-radius:var(--r4); padding:3px 10px; font-size:var(--fs-s); min-height:30px; }
+  .h-rien:hover, .h-rien-c:hover { border-color:var(--rose); color:var(--rose); }
+  .h-rien[hidden], .h-rien-c[hidden] { display:none; }
+  /* The help menu: the tab's tour first, the tours, the shortcuts. */
+  .h-aide-menu { position:relative; flex:none; }
+  .h-aide-pop { position:absolute; top:calc(100% + 6px); right:0; z-index:70; min-width:230px; display:flex; flex-direction:column; gap:4px; padding:6px; }
+  .h-aide-pop[hidden] { display:none; }
+  .h-aide-pop .h-guide { justify-content:flex-start; }
+  .h-aide-pop .h-guide[hidden] { display:none; }
+  .h-aide-i { text-align:left; padding:4px 10px; border-radius:var(--r4); background:var(--s2); border:1px solid var(--ligne); color:var(--texte); font-size:var(--fs-s); }
+  .h-aide-i:hover { border-color:var(--cyan); }
+  #h-aide.gd-neuf { box-shadow:0 0 0 2px var(--gd-c, var(--sat)); }
+  /* A narrower window: the labels fold into their icons (the titles keep the words). */
+  @media (max-width:1500px) { #h-ap-t, .h-cmd span, #md-txt { display:none; } }
+  @media (max-width:1180px) { .h-rien span { display:none; } }
   .h-puce { display:inline-flex; align-items:baseline; gap:6px; padding:3px 10px; border-radius:var(--r4); background:var(--s2); border:1px solid var(--ligne);
     font-size:var(--fs-s); font-weight:500; color:var(--texte-2); white-space:nowrap; }
   .h-puce b { color:var(--rx); font-size:var(--fs-xs); letter-spacing:.6px; }
@@ -219,6 +243,7 @@ object PagePc {
   .ann-dites { margin:4px 0 0; padding:0; list-style:none; font-size:var(--fs-xs); color:var(--texte-2); max-height:5.4em; overflow:hidden; }
   .mol-touches { display:grid; grid-template-columns:auto auto 1fr; gap:3px 8px; align-items:center; margin:6px 0 4px; font-size:var(--fs-s); }
   .mol-touches .ligne { margin:0; }
+${EditeurBoitierJs.CSS}
   #h-pass.encours { border-color:color-mix(in srgb, var(--ok) 55%, transparent); } #h-pass.encours .h-f { color:var(--ok); }
   #h-pass.proche { border-color:color-mix(in srgb, var(--warn) 55%, transparent); } #h-pass.proche .h-f { color:var(--warn); }
   .h-tx { display:inline-flex; align-items:center; gap:8px; padding:3px 10px; border-radius:var(--r4); background:var(--tx); color:#fff; border:1px solid var(--tx);
@@ -257,6 +282,10 @@ object PagePc {
   .hs-pop { left:0; right:auto; width:400px; }
   .hs-niv { display:flex; align-items:center; gap:8px; margin:2px 0 8px; }
   .hs-niv-g { flex:1; height:8px; border-radius:var(--r1); background:var(--creux); overflow:hidden; } .hs-niv-g > i { display:block; height:100%; width:0; background:var(--ok); }
+  .hs-cur { display:flex; align-items:baseline; gap:8px; padding:4px 2px; } .hs-cur small { margin-left:auto; color:var(--texte-3); font-size:var(--fs-xs); }
+  .hs-reg { padding:2px 2px 4px; }
+  .sp-2 { display:grid; grid-template-columns:1fr 1fr; gap:6px 14px; margin:6px 0; } .sp-col { display:flex; flex-direction:column; gap:4px; min-width:0; } .sp-col select { width:100%; }
+  @media (max-width:760px) { .sp-2 { grid-template-columns:1fr; } }
   .hs-src { display:flex; flex-direction:column; gap:3px; }
   .hs-src button { display:flex; align-items:center; gap:8px; text-align:left; padding:5px 9px; background:var(--s1); border:1px solid var(--ligne); }
   .hs-src button[aria-pressed="true"] { border-color:var(--rx); background:color-mix(in srgb, var(--rx) 10%, transparent); color:var(--texte); }
@@ -309,13 +338,13 @@ object PagePc {
     #onglets .ws-l button, #onglets .ws-l a { height:40px; }
     #sb { display:none; }
     header#tete { padding:5px 8px; gap:6px; }
-    #h-pass .h-f, .h-cmd span, .h-cmd kbd, #h-aide, #tete .g, .h-utc { display:none; }
+    #h-pass .h-f, .h-cmd span, .h-cmd kbd, #tete .g, .h-utc, .h-rien span { display:none; }
     #h-pass { max-width:120px; overflow:hidden; text-overflow:ellipsis; }
     #heure { font-size:var(--fs-s); padding:0; }
     #v-station .col2 .paire { flex-wrap:wrap !important; }
     #tete h1 { font-size:15px; }
   }
-"""
+${RailPagePc.STYLE}"""
 
     /**
      * The frame's look on the journal's and the sheet's pages: the tokens,
@@ -360,11 +389,11 @@ object PagePc {
     if (garde !== false) try { localStorage.setItem('rail', o ? '1' : '0'); } catch (x) {}
   }
   const r0 = lit('rail'); railRegle(r0 === null ? innerWidth >= 1800 : r0 === '1', false);
-  /** A workspace: its last tab seen on the station's page, else its first. */
+  /** A workspace: its last tab seen on the station's page, else its first kept one. */
   function wsVa(w) {
     let dernier = {}; try { dernier = JSON.parse(lit('ws-dernier') || '{}') || {}; } catch (x) {}
     const l = [...w.querySelectorAll('.ws-l > a')].filter(a => !a.hidden);
-    const a = l.find(x => x.dataset.v && x.dataset.v === dernier[w.dataset.ws]) || l.find(x => x.dataset.v) || l[0];
+    const a = l.find(x => x.dataset.v && x.dataset.v === dernier[w.dataset.ws]) || l.find(x => x.dataset.v && !x.hasAttribute('data-r')) || l.find(x => x.dataset.v) || l[0];
     if (a && !a.classList.contains('actif')) location.href = a.getAttribute('href');
   }
   document.querySelectorAll('#onglets .ws-t').forEach(t => t.onclick = () => {
@@ -409,6 +438,7 @@ object PagePc {
   async function radio() {
     if (document.hidden) return;
     [S, D, X.dtx, X.stx, X.iq, X.ptx, X.btx, X.f8] = await Promise.all([json('api/sdr'), json('api/datv'), json('api/datv/emission'), json('api/sstv/emission'), json('api/iq'), json('api/poste/emission'), json('api/be/emission'), json('api/ft8/tx')]);
+    try { phonieAlerte(X.f8); } catch (x) { /* nothing */ }
     sb('sb-sdr', S && !S.absent ? (S.actif ? (S.erreur ? 'warn' : 'ok') : (S.erreur ? 'danger' : '')) : '',
       S && !S.absent ? (S.actif ? (S.tuner || S.recepteur || 'réception') : (S.datvTient ? 'prêtée à la DATV' : 'arrêtée')) : '—');
     sb('sb-datv', D && D.actif ? (D.verrouille ? 'ok' : 'info') : '', D && D.ok !== false ? (D.actif ? D.libelle : 'arrêtée') : '—');
@@ -426,7 +456,7 @@ object PagePc {
   }
   // The light: only stops (never starts anything).
   const htx = g('h-tx');
-  if (htx) htx.onclick = () => Promise.all(['api/ft8/tx?arret=1', 'api/trafic-sat?arret=1', 'api/datv/emission/arrete', 'api/sstv/emission/arrete', 'api/mire/stop', 'api/iq/arrete', 'api/poste/emission/arrete', 'api/be/emission/arrete']
+  if (htx) htx.onclick = () => Promise.all(['api/ft8/tx?arret=1', 'api/trafic-sat?arret=1', 'api/datv/emission/arrete', 'api/sstv/emission/arrete', 'api/mire/stop', 'api/iq/arrete', 'api/poste/emission/arrete', 'api/be/emission/arrete', 'api/cw/tx/stop', 'api/aprs/auto?arret=1']
     .map(u => fetch(u, { method: 'POST' }).catch(() => null))).then(radio);
   heure(); setInterval(heure, 1000); etat(); setInterval(etat, 15000); radio(); setInterval(radio, 3000);
   // The tabs the server offers (the phone some of them): the others hidden, an empty workspace too.
@@ -440,7 +470,8 @@ object PagePc {
     const ici = document.querySelector('#onglets a.actif');
     if (ici && !j.onglets.includes(ici.getAttribute('href'))) location.replace('pc#' + ici.getAttribute('href'));
   });
-})();"""
+})();
+${RailPagePc.SCRIPT}"""
 
     /**
      * The sound cleaning's row (noise blanker, notches, noise reduction, AGC),
@@ -685,14 +716,24 @@ ${ApparencePagePc.THEMES}
   .f8-tete .ligne { margin-top:0; gap:4px 6px; }
   .f8-tete .ligne + .ligne { margin-top:4px; }
   .f8-titre { font-size:15px; white-space:nowrap; }
-  .f8-anneau { width:52px; height:52px; flex:none; }
+  .f8-anneau { width:44px; height:44px; flex:none; }
+  .f8 .f8-tete { padding:5px 10px; gap:10px; }
+  /* The tab header on one row: the secondary controls sit in the « Options » popover, the counters take what is left. */
+  /* The counters that do not fit go to a second row that is not shown: never a counter cut in half (all of them in the tooltip). */
+  .f8-tete .ligne > .f8-puces { flex:0 1 auto; min-width:0; flex-wrap:wrap; max-height:24px; overflow:hidden; }
+  .f8-tete .ligne > .pq { flex:0 1 auto; min-width:0; margin:0; padding:1px 8px; font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .f8-tete-opts > .f8-op-filtres { min-width:430px; }
+  .f8-tete-opts > .f8-op-filtres .ligne { flex-wrap:nowrap; align-items:center; }
+  @media (min-width:1101px) { .f8-tete .ligne { flex-wrap:nowrap; } .f8-tete .ligne > * { flex-shrink:0; } .f8-tete .ligne > .f8-puces, .f8-tete .ligne > .pq { flex-shrink:1; } }
+  .f8-legende { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .f8-horloge-boite { display:flex; flex-direction:column; align-items:center; gap:1px; flex:none; }
   .f8-horloge { font-size:11px; font-weight:700; white-space:nowrap; cursor:help; color:var(--gris); }
-  .f8-diag { display:flex; gap:10px; align-items:center; padding:9px 14px; border-radius:var(--r3); font-size:13px;
+  .f8-diag { display:flex; gap:10px; align-items:center; padding:4px 12px; border-radius:var(--r3); font-size:12px; line-height:1.3;
     background:color-mix(in srgb, var(--danger) 12%, transparent); border:1px solid color-mix(in srgb, var(--danger) 55%, transparent); }
   .f8-diag.ambre { background:color-mix(in srgb, var(--warn) 12%, transparent); border-color:color-mix(in srgb, var(--warn) 50%, transparent); }
   .f8-diag b { color:var(--rose); } .f8-diag.ambre b { color:var(--ambre); }
-  .f8-diag .ico { font-size:20px; }
+  .f8-diag .ico { font-size:16px; }
+  .f8-diag.fait { background:color-mix(in srgb, var(--ok) 10%, transparent); border-color:color-mix(in srgb, var(--ok) 45%, transparent); } .f8-diag.fait b { color:var(--ok); }
   tr.f8-guettee td { background:color-mix(in srgb, var(--rx) 10%, transparent); } tr.f8-guettee td:first-child { box-shadow:inset 3px 0 0 var(--cyan); }
   .m8-bulle.guettee { box-shadow:0 0 0 2px color-mix(in srgb, var(--rx) 55%, transparent); }
   .f8-puce.guet { color:var(--cyan); border-color:color-mix(in srgb, var(--rx) 55%, transparent); }
@@ -702,10 +743,10 @@ ${ApparencePagePc.THEMES}
   .f8-puce b { color:var(--clair); font-size:13px; }
   .f8-grille { display:flex; flex-direction:column; gap:8px; }
   .f8-gauche, .f8-droite { display:contents; }
-  .f8-cascade-boite { order:1; } .f8tx { order:2; } .f8-bas { order:3; } .f8-radar-boite { order:4; }
-  .f8-cascade { width:100%; height:clamp(180px, 42vh, 420px); display:block; border-radius:var(--r2); background:#05070D; cursor:crosshair; }
+  .ftv-seq { order:0; } .f8-cascade-boite { order:1; } .f8tx { order:2; } .f8-bas { order:3; } .f8-radar-boite { order:4; }
+  .f8-cascade { width:100%; height:clamp(180px, 42vh, 420px); display:block; border-radius:var(--r2); background:var(--creux); cursor:crosshair; }
   .f8-spectre { width:100%; height:40px; display:block; margin-top:2px; }
-  .f8-radar { width:100%; height:clamp(220px, 80vw, 420px); display:block; border-radius:var(--r2); background:radial-gradient(circle closest-side,#0B1A24 0%,#05070D 100%); }
+  .f8-radar { width:100%; height:clamp(220px, 80vw, 420px); display:block; border-radius:var(--r2); background:var(--creux); }
   .f8-tableau { display:flex; flex-direction:column; gap:8px; min-width:0; }
   .f8-tableau[hidden] { display:none; }
   .f8-liste-defile { max-height:60vh; min-height:160px; overflow:auto; }
@@ -717,18 +758,28 @@ ${ApparencePagePc.THEMES}
   /* A computer's screen: everything in the window, the long lists scroll in their own box. */
   @media (min-width:1101px) and (min-height:600px) {
     .f8 { height:100%; box-sizing:border-box; }
-    .f8 .f8-grille { flex:1; min-height:0; display:grid; grid-template-columns:minmax(0,1fr) clamp(360px, 28vw, 520px); }
-    .f8 .f8-gauche, .f8 .f8-droite { display:flex; flex-direction:column; gap:8px; min-height:0; min-width:0; }
-    .f8 .f8-cascade { height:clamp(120px, calc(100vh - 560px), 480px); }
-    .f8 .f8-bas { flex:1; min-height:0; display:flex; }
-    .f8 .f8-tableau { flex:1; min-height:0; display:grid; grid-template-columns:minmax(0,1fr) clamp(220px, 19vw, 330px); }
-    .f8 .f8-liste-boite { display:flex; flex-direction:column; min-height:0; }
+    /* Three columns: the waterfall and the stations' list on the left, the transmit card the whole height in the middle (its TX1…TX6 in sight), the radar or map and « Qui appeler » on the right. */
+    .f8 .f8-grille { flex:1; min-height:0; display:grid; gap:8px;
+      grid-template-columns:minmax(0,1fr) clamp(340px, 27vw, 470px) clamp(250px, 20vw, 330px); grid-template-rows:auto minmax(0,1fr) auto; }
+    .f8 .f8-gauche, .f8 .f8-bas, .f8 .f8-tableau, .f8 .f8-droite { display:contents; }
+    .f8 .f8-tableau[hidden] { display:none; }
+    .f8 .f8-cascade { height:clamp(110px, calc(100vh - 630px), 440px); }
+    .f8 .f8-cascade-boite { grid-column:1; grid-row:1; min-width:0; }
+    .f8 .ftv-seq { grid-column:1; grid-row:3; min-width:0; }
+    .f8 .f8-liste-boite, .f8 .m8 { grid-column:1; grid-row:2; min-height:0; min-width:0; }
+    .f8 .f8-liste-boite { display:flex; flex-direction:column; }
     .f8 .f8-liste-defile { flex:1; max-height:none; min-height:0; }
-    .f8 .f8-opport-boite { display:flex; flex-direction:column; min-height:0; }
-    .f8 .f8-opport { flex:1; min-height:0; max-height:none; }
-    .f8 .f8tx { flex:0 1 auto; min-height:0; overflow:auto; }
-    .f8 .f8-radar-boite { flex:1 1 0; min-height:180px; display:flex; flex-direction:column; }
+    .f8 .f8tx { grid-column:2; grid-row:1 / 4; min-height:0; min-width:0; overflow:hidden; display:flex; flex-direction:column; }
+    .f8 .f8tx > :not(.f8tx-corps) { flex:none; }
+    .f8 .f8tx .f8tx-corps { flex:1 1 0; min-height:0; overflow:auto; }
+    .f8 .f8-radar-boite { grid-column:3; grid-row:1; min-width:0; display:flex; flex-direction:column; }
     .f8 .f8-radar { flex:1 1 0; min-height:0; height:auto; }
+    .f8 .f8-opport-boite { grid-column:3; grid-row:2; display:flex; flex-direction:column; min-height:0; min-width:0; }
+    .f8 .f8-opport { flex:1; min-height:0; max-height:none; }
+    /* The site's passes share the « Qui appeler » cell: a tab, shown only when the site has passes to send. */
+    .f8 .f8-site-boite { grid-column:3; grid-row:2; min-width:0; min-height:0; overflow:auto; }
+    .f8.f8-droite-site .f8-opport-boite { display:none; }
+    .f8:not(.f8-droite-site) .f8-site-boite { display:none !important; }
     .f8 .m8 { flex:1; min-height:0; flex-direction:row; gap:8px; }
     .f8 .m8 > .carte:first-child { width:clamp(220px, 22vw, 330px); flex:none; display:flex; flex-direction:column; min-height:0; }
     .f8 .m8-convs { flex:1; min-height:0; max-height:none; }
@@ -737,6 +788,41 @@ ${ApparencePagePc.THEMES}
   }
   .f8-op { display:flex; gap:10px; align-items:center; padding:7px 8px; border-radius:var(--r3); cursor:pointer; border:1px solid transparent; }
   .f8-op:hover { border-color:var(--cyan); background:color-mix(in srgb, var(--rx) 6%, transparent); }
+  .f8-reste { flex:none; min-width:58px; text-align:center; font-weight:800; font-size:15px; padding:4px 7px; border-radius:var(--r3); border:2px solid; line-height:1.15; }
+  .f8-reste small { display:block; font-size:9px; font-weight:600; opacity:.85; }
+  .f8-reste.urg { background:color-mix(in srgb, var(--rose) 28%, transparent); }
+  .f8-survol { position:absolute; top:0; bottom:0; border:1px dashed var(--ok); background:color-mix(in srgb, var(--ok) 16%, transparent); pointer-events:none; font-size:11px; font-weight:700; color:var(--ok); white-space:nowrap; padding-left:3px; z-index:2; }
+  .f8-survol.occupe { border-color:var(--warn); background:color-mix(in srgb, var(--warn) 18%, transparent); color:var(--warn); }
+  .f8-radar-boite .aq-seg { flex:none; }
+  .f8-radar-boite .aq-seg button { padding:4px 12px; font-size:13px; font-weight:600; white-space:nowrap; }
+  #8-carte { cursor:grab; touch-action:none; }
+  #8-libre.f8-libre-clic { cursor:pointer; text-decoration:underline dotted; }
+  .f8-op-filtres { display:flex; flex-wrap:wrap; gap:2px 12px; margin:0 0 4px; }
+  .f8-passage { text-decoration:underline; text-decoration-color:var(--ok); text-decoration-thickness:2px; text-underline-offset:3px; }
+  /* « Qui appeler maintenant », compact: the filters in a menu, small lines, the stations first. */
+  .f8-opport-boite .paire.f8-t { gap:6px; margin:0 0 2px; }
+  .f8-op-fl { position:relative; flex:none; }
+  .f8-op-fl summary { cursor:pointer; list-style:none; font-size:12px; padding:2px 8px; border:1px solid var(--bord, #2a3a48); border-radius:var(--r3); white-space:nowrap; }
+  .f8-op-fl summary::-webkit-details-marker { display:none; }
+  .f8-op-fl > .f8-op-filtres { position:absolute; right:0; top:calc(100% + 3px); z-index:6; flex-direction:column; flex-wrap:nowrap; gap:5px; min-width:190px; margin:0; padding:8px 10px; background:var(--s2, #121C26); border:1px solid var(--bord, #2a3a48); border-radius:var(--r3); box-shadow:0 6px 18px rgba(0,0,0,.45); }
+  .f8-op-sat { font-size:11px; margin:0 0 2px; color:var(--gris); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .f8 .f8-op { padding:3px 5px; gap:6px; }
+  /* Compact FT4/FT8 tab (desktop): smaller type and margins so more lines fit without scrolling the page. */
+  @media (min-width:1101px) and (min-height:600px) {
+    .f8 { padding:4px 8px; gap:5px; font-size:12px; }
+    .f8 .carte { padding:4px 7px; }
+    .f8 .f8-tete { padding:3px 8px; }
+    .f8 .f8-cascade { height:clamp(90px, calc(100vh - 670px), 330px); }
+    .f8 button, .f8 select, .f8 input:not([type=checkbox]):not([type=radio]) { font-size:11.5px; padding-top:2px; padding-bottom:2px; }
+    .f8 .petit, .f8 label { font-size:11px; }
+    .f8-titre { font-size:13px; }
+    .f8-anneau { width:34px; height:34px; }
+    .f8 .f8-liste-defile td, .f8 .f8-liste-defile th { font-size:11px; padding:1px 4px; line-height:1.25; }
+  }
+  .f8-op .f8-call { font-size:13px; letter-spacing:.2px; } .f8-op .petit { font-size:11px; line-height:1.2; }
+  .f8-op .f8-tag { font-size:9px; margin:1px 3px 0 0; padding:0 4px; } .f8-op .f8-dr { font-size:16px; }
+  .f8-op .f8-reste { min-width:48px; padding:2px 5px; font-size:14px; } .f8-op .f8-reste small { font-size:8px; }
+  .f8-op .f8-score { width:32px; height:32px; font-size:11px; }
   .f8-dr { font-size:22px; line-height:1; }
   .f8-call { font-size:15px; letter-spacing:.5px; }
   .f8-tag { display:inline-block; font-size:10px; font-weight:700; padding:0 6px; border:1px solid; border-radius:var(--r3); margin:3px 4px 0 0; }
@@ -761,7 +847,7 @@ ${ApparencePagePc.THEMES}
   .m8-ligne { display:flex; margin:3px 0; }
   .m8-ligne.droite { justify-content:flex-end; }
   .m8-bulle { max-width:78%; padding:7px 11px; border-radius:16px 16px 16px 4px; background:var(--s3); border:1px solid var(--bord); }
-  .m8-bulle.droite { border-radius:16px 16px 4px 16px; background:#12302D; border-color:color-mix(in srgb, var(--rx) 35%, transparent); }
+  .m8-bulle.droite { border-radius:16px 16px 4px 16px; background:color-mix(in srgb, var(--rx) 16%, var(--s2)); border-color:color-mix(in srgb, var(--rx) 35%, transparent); }
   .m8-bulle.moi { border-color:var(--rose); }
   .m8-qui { font-size:12px; margin-bottom:2px; }
   .m8-txt { font-family:ui-monospace,Consolas,monospace; font-size:15px; }
@@ -778,6 +864,7 @@ ${ApparencePagePc.THEMES}
   td { padding:4px; border-bottom:1px solid var(--ligne); }
   tbody tr:hover > td { background:rgba(255,255,255,.018); }
   tr.p { cursor:pointer; } tr.p:hover > td { background:var(--s3); }
+  tr.lune-l > td { color:var(--texte-2); font-style:italic; } tr.lune-l.encours > td { color:var(--texte); }
   tr.encours td { color:var(--vert); font-weight:700; }
   tr.choisi td:first-child { box-shadow:inset 3px 0 0 var(--cyan); }
   td.rosace { padding:2px 4px; width:1px; }
@@ -799,6 +886,8 @@ ${ApparencePagePc.THEMES}
   .amsat-boite .amsat-pt { width:8px; height:8px; border-radius:50%; flex:none; background:var(--gris); }
   .amsat-boite .amsat-bt { padding:0 6px; font-size:11px; line-height:18px; border-radius:999px; }
   .amsat-boite .petit { font-size:11px; }
+  .tle-vieux { font-size:11px; color:var(--ambre); white-space:nowrap; cursor:help; }
+  .tle-vieux.tres { color:var(--rouge, #ff6b6b); font-weight:700; }
   .materiel { cursor:pointer; }
   .materiel b { font-size:14px; }
   .coche { font-weight:800; }
@@ -906,6 +995,7 @@ ${ApparencePagePc.THEMES}
   .ap-tab { max-height:calc(50vh - 120px); overflow:auto; }
   #ap-liste { max-height:calc(100vh - 470px); min-height:60px; overflow:auto; }
   .ap-bot { font-size:13px; }
+  .perso { display:inline-block; margin-left:6px; padding:0 7px; border:1px solid var(--cyan); border-radius:20px; color:var(--cyan); font-size:var(--fs-s); font-weight:600; cursor:pointer; vertical-align:middle; }
   /* The auto-pilot's mark beside a pass or a satellite, wherever they are listed: dimmed when skipped, pulsing while it runs. */
   .ap-m { display:inline-block; font-size:12px; line-height:1; margin-left:3px; vertical-align:baseline; cursor:help; font-family:Drapeaux,system-ui; }
   td:has(> .ap-m) { white-space:nowrap; }
@@ -955,6 +1045,10 @@ ${DiplomesJs.CSS}${CalendrierJs.CSS}  .st-nav button .ac-n[hidden] { display:non
   .ap-bandeau span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .ap-bandeau button { flex:none; }
   .ap-bandeau a { color:var(--texte-2); font-size:var(--fs-s); flex:none; }
+  .al-son { top:84px; border-color:var(--warn); }
+  .al-son b { color:var(--warn); }
+  .al-son span { white-space:normal; overflow:visible; }
+  .lect-incertaine { color:var(--ambre); font-weight:700; }
   .tl-st > .st-pan > .grille2 { padding:0; }
   .tl-st > .st-pan > .carte { margin:0; }
   .tp-derniere img { display:block; width:100%; max-width:400px; margin-top:4px; border-radius:var(--r1); background:#7f7f7f; cursor:pointer; }
@@ -1050,6 +1144,7 @@ ${VisuSignalJs.CSS}  .tlm-b.ax { background:color-mix(in srgb, var(--rx) 14%, tr
   @media (max-width:760px) { .pli-dispo { bottom:66px; } }
   @media (pointer:coarse) { .pli-b { min-width:36px; min-height:32px; font-size:14px; } .pli-sep-h { height:20px; } .pli-sep::before { inset:0 -8px; } .pli-sep-h::before { inset:-6px 0; } .pli-menu label { min-height:40px; } }
 ${OngletSked.CSS}
+${OngletPlanning.CSS}
   .o-freq { font-family:ui-monospace,Consolas,monospace; font-size:34px; font-weight:800; color:var(--cyan); cursor:ns-resize; user-select:none; }
   .o-balise { font-size:13px; }
   .o-leila { display:inline-block; margin:4px 0 2px; padding:2px 10px; border-radius:var(--r1); background:#FF5A5A; color:#fff; font-weight:800; letter-spacing:2px; animation:o-leila 1s ease-in-out infinite alternate; }
@@ -1064,6 +1159,10 @@ ${OngletSked.CSS}
   .ph-tr { font-style:italic; color:#BFD8E4; font-size:14px; line-height:1.4; margin-top:2px; word-break:break-word; }
   .ph-ch { display:inline-block; margin:4px 4px 0 0; padding:2px 8px; border-radius:var(--r3); border:1px solid var(--cyan); color:var(--cyan); font-weight:700; font-size:13px; cursor:pointer; background:none; }
   .ph-ch.connu { background:color-mix(in srgb, var(--rx) 16%, transparent); }
+  .ph-i.incertain { color:inherit; font-weight:700; text-decoration:underline dotted; text-underline-offset:3px; }
+  .ph-verif { margin-left:2px; font-size:11px; color:var(--ambre); cursor:help; } .ph-ch.verif { border-style:dashed; }
+  .ph-cert { margin-left:1px; font-weight:800; font-size:12px; color:var(--ambre); vertical-align:2px; } .ph-cert.sur { color:var(--vert); }
+  .ph-prop { font-size:13px; color:var(--gris); }
   .ph-i { color:var(--cyan); font-weight:800; } .ph-c { color:var(--ambre); font-weight:700; } .ph-r { color:var(--vert); font-weight:700; }
   .o-puces button { padding:4px 9px; font-size:12px; font-weight:600; }
   .o-puces button.ici { background:var(--cyan); color:var(--sur-vif); border-color:var(--cyan); }
@@ -1360,8 +1459,16 @@ ${OngletOrbites.CSS}
   .nt .nt-etat { flex-basis:100%; color:var(--texte-3); min-height:0; }
   .nt .nt-etat:empty { display:none; }
   .nt-fin { margin-top:4px; } .nt-fin summary { cursor:pointer; }
-  .tq-pano { width:100%; height:clamp(220px, 34vh, 400px); display:block; margin-top:6px; cursor:crosshair; }
+  .tq-pano { width:100%; height:clamp(220px, 34vh, 400px); display:block; margin-top:6px; cursor:crosshair; touch-action:pan-y; }
+  .tq-bulle { position:fixed; z-index:70; pointer-events:none; max-width:340px; padding:4px 8px; border-radius:6px; font-size:12px; line-height:1.35; background:var(--s1); color:var(--texte); border:1px solid var(--ligne-forte); box-shadow:0 4px 14px rgba(0,0,0,.3); }
+  .tq-bulle[hidden] { display:none; }
+  .tq-tout-ligne { display:flex; gap:10px; align-items:center; flex-wrap:wrap; flex:none; margin:0 0 3px; } .tq-tout-ligne:empty { display:none; }
+  .tq-spots { max-height:150px; overflow-y:auto; margin-top:4px; font-size:var(--fs-s, 13px); }
+  .tq-spots table { width:100%; border-collapse:collapse; } .tq-spots td { padding:1px 6px 1px 0; white-space:nowrap; }
+  .tq-spots .tq-spot-l { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:280px; } .tq-spots .tq-cq { color:var(--vert); }
+  .tq-spots .tq-spot-c { font-weight:700; }
   .tq-legende { display:flex; flex-wrap:wrap; gap:4px 12px; margin-top:6px; font-size:11.5px; color:var(--gris); }
+  .vara-signal { box-shadow:0 0 0 2px #FFA94D; transition:box-shadow .4s; }
   .tq-legende i { display:inline-block; width:10px; height:10px; border-radius:3px; margin-right:4px; vertical-align:-1px; }
   .tq-signaux { display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; }
   .tq-signaux button { padding:3px 9px; font-size:12px; border-width:1px; border-style:solid; background:transparent; }
@@ -1372,7 +1479,18 @@ ${OngletOrbites.CSS}
   .tq-onglets button.auto-choisi { box-shadow:inset 0 -2px 0 var(--cyan); color:var(--clair); }
   .tq-ft8 { max-height:250px; overflow:auto; margin-top:6px; }
 ${Ft8EmissionJs.CSS}
+${FtVisuelJs.CSS}
+${MoteursIaJs.CSS}
 ${AprsCarteJs.CSS}
+${AprsSecondeChanceJs.CSS}
+${AprsPassageJs.CSS}
+${AprsDefisJs.CSS}
+${LieuxJs.CSS}
+${CarnetVuesJs.CSS}
+${AprsAlbumJs.CSS}
+${AprsTelemesureJs.CSS}
+${AprsCheminsJs.CSS}
+${AprsEmissionJs.CSS}${AprsOtaJs.CSS}${CarnetCwJs.CSS}
 ${MessagesAprsJs.CSS}
 ${TraficLeoJs.CSS}  .ck-l select, .ck-l input[type=number] { flex:none; padding:2px 4px; font-size:12px; }
   .ck-l button { padding:2px 7px !important; }
@@ -1434,6 +1552,8 @@ ${TraficLeoJs.CSS}  .ck-l select, .ck-l input[type=number] { flex:none; padding:
   .btx-bandeau.sim { color:var(--cyan); border-color:var(--cyan); background:rgba(0,200,255,.08); }
   .btx-mem { display:flex; flex-wrap:wrap; gap:4px; margin-top:4px; }
   .btx-mem button { padding:3px 8px; font-size:var(--fs-xs); }
+  .btx-tampon { font-family:var(--mono); font-size:14px; letter-spacing:1px; margin-top:3px; padding:2px 6px; border-radius:6px; background:var(--creux); max-height:44px; overflow-y:auto; word-break:break-all; }
+  .btx-t-parti { color:var(--texte-3); } .btx-t-reste { color:var(--texte); font-weight:700; }
   .bxo-jr { width:100%; border-collapse:collapse; font-size:var(--fs-xs); }
   .bxo-jr td, .bxo-jr th { padding:2px 4px; border-bottom:1px solid var(--bord, var(--ligne)); text-align:left; white-space:nowrap; }
   .bxo-jr td.fin { white-space:normal; }
@@ -1485,7 +1605,7 @@ ${TraficLeoJs.CSS}  .ck-l select, .ck-l input[type=number] { flex:none; padding:
   .sx-tx { padding-top:6px; border-top:1px solid var(--bord); }
   #v-sstv button.emettre, #v-sstv button.arret-tx { font-size:14px; padding:6px 16px; }
   #v-sstv .sx-tx button.emettre, #v-sstv .sx-tx button.arret-tx { font-size:13px; padding:5px 12px; }
-${EncartSstvJs.CSS}  #i-galerie .petit { font-size:11px; line-height:1.3; }
+${fr.f4ioz.satcombo.cw.skimmer.SkimmerCommun.CSS}${SkimmerPagePc.CSS}${OngletCwPc.CSS}${FicheCwPc.CSS}${FenetreCwPc.CSS}${OngletEmePc.CSS}${OngletHamDrmPc.CSS}${EncartSstvJs.CSS}${DirectTlmJs.CSS}  #i-galerie .petit { font-size:11px; line-height:1.3; }
   #i-groupes .cl-gr { border:1px solid var(--bord); border-radius:var(--r2); padding:6px 8px; margin-top:8px; }
   #i-groupes .cl-tete { cursor:pointer; display:flex; gap:8px; align-items:baseline; flex-wrap:wrap; font-size:13px; }
   #i-groupes .cl-tete .petit { font-size:11px; }
@@ -1555,6 +1675,8 @@ ${EncartSstvJs.CSS}  #i-galerie .petit { font-size:11px; line-height:1.3; }
   #v-qo100 .tq-reglette { height:80px; }
   #v-qo100 .tq-loupe { height:58px; }
   #v-qo100 .tq-legende, #v-qo100 .tq-signaux { margin-top:4px; }
+  #v-qo100 .tq-signaux { flex:none; max-height:56px; overflow-y:auto; }
+  #v-qo100 .tq-spots { flex:none; max-height:96px; }
   #v-qo100 #c-saisie #c-call { font-size:20px; padding:5px 9px; }
   #v-qo100 #c-saisie .c-props { min-height:0; }
   #v-qo100 #c-saisie .c-quiligne { min-height:0; }
@@ -1883,6 +2005,7 @@ ${EncartSstvJs.CSS}  #i-galerie .petit { font-size:11px; line-height:1.3; }
   .mt-va { color:var(--info); cursor:pointer; white-space:nowrap; font-size:var(--fs-s); background:none; border:0; padding:2px 4px; }
   .mt-va:hover { text-decoration:underline; }
   .mt-besoins { margin-top:6px; display:flex; flex-direction:column; gap:3px; max-height:120px; overflow:auto; }
+  .mt-ecart { background:color-mix(in srgb, var(--warn) 8%, transparent); }
   .mt-besoin { display:flex; align-items:center; gap:8px; font-size:var(--fs-s); color:var(--texte-2); padding:2px 4px; border-left:2px solid var(--warn); }
   .mt-besoin span { flex:1; }
   .mt-vue-tete { display:flex; align-items:center; gap:10px; font-size:var(--fs-s); color:var(--texte-2); margin-bottom:4px; }
@@ -2110,31 +2233,70 @@ ${ConversionPagePc.CSS}
   @keyframes vue-in { from { opacity:.4; } to { opacity:1; } }
 ${DemarragePagePc.CSS}
 ${GuidePagePc.CSS}
+${MissionJs.CSS}
 ${ApparencePagePc.CSS}
+${FacilePagePc.CSS}
+${FacileDecodeurPc.CSS}${FacileCwEmissionPc.CSS}
+${ChuteAudioJs.STYLE}
+${BandeauEtatJs.STYLE}
+${PuissancePosteJs.CSS}
+${AssistantSonJs.CSS}
+${PageStationJs.CSS}
+${PhonieFlottanteJs.CSS}
+${FonctionsPosteJs.CSS}
+${CadranPostePagePc.STYLE}
+${ModeDirectJs.STYLE}
+  /* Réglages › Poste (CAT): one coloured card per rig, the form below shows the one chosen only */
+  .cat-cartes { margin:0 0 4px; }
+  .cat-grille { display:grid; grid-template-columns:repeat(auto-fill, minmax(9.8rem, 1fr)); gap:8px; }
+  .cat-c { --c:var(--rx); position:relative; display:grid; grid-template-columns:38px minmax(0, 1fr); grid-template-rows:auto auto auto; align-items:center; column-gap:8px; row-gap:1px; min-height:76px; padding:8px 8px 8px 10px;
+    border-radius:var(--r3); background:var(--s1); border:1px solid var(--ligne); border-top:4px solid var(--c); text-align:left; font:inherit; color:var(--texte); cursor:pointer; }
+  .cat-c:hover { background:color-mix(in srgb, var(--c) 8%, var(--s1)); }
+  .cat-i { grid-row:1 / 4; width:38px; height:38px; color:var(--c); fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; }
+  .cat-c b { font-size:var(--fs-m); line-height:1.2; }
+  .cat-c small { font-size:var(--fs-xs); color:var(--texte-2); font-weight:400; line-height:1.25; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
+  .cat-p { justify-self:start; min-height:1.3em; font-style:normal; font-size:var(--fs-xs); font-weight:700; padding:0 8px; border-radius:20px; border:1.5px solid transparent; }
+  .cat-p:empty { visibility:hidden; }
+  .cat-p.ok { color:var(--ok); border-color:var(--ok); background:color-mix(in srgb, var(--ok) 12%, transparent); }
+  .cat-p.mem { color:var(--info); border-color:var(--info); background:color-mix(in srgb, var(--info) 12%, transparent); }
+  .cat-p.warn { color:var(--warn); border-color:var(--warn); background:color-mix(in srgb, var(--warn) 12%, transparent); }
+  .cat-c.actif { border-color:var(--c); border-top-width:4px; background:color-mix(in srgb, var(--c) 16%, var(--s1)); box-shadow:0 0 0 1px var(--c) inset; }
+  .cat-c:focus-visible { outline:2px solid var(--info); outline-offset:2px; }
+  .cat-sim { margin-top:8px; } .cat-sim > summary { cursor:pointer; font-size:var(--fs-s); font-weight:700; color:var(--texte-2); margin-bottom:8px; }
+  .cat-sim .cat-c { min-height:62px; border-top-style:dashed; grid-template-columns:36px minmax(0, 1fr); } .cat-sim .cat-i { width:36px; height:36px; }
+  @media (max-width:560px) { .cat-grille { grid-template-columns:repeat(2, minmax(0, 1fr)); } .cat-c, .cat-sim .cat-c { grid-template-columns:34px minmax(0, 1fr); column-gap:8px; padding:6px 8px; min-height:68px; } .cat-i, .cat-sim .cat-i { width:34px; height:34px; } }
+  #cat-choisi:empty { display:none; } #cat-choisi { margin-left:6px; background:color-mix(in srgb, var(--info) 14%, transparent); color:var(--info); }
+  .sp-pied { margin-top:6px; } .sp-pied summary { cursor:pointer; color:var(--texte-2); }
+  .ca-liste-i { display:inline-flex; gap:4px; align-items:center; margin-right:10px; white-space:nowrap; }
+  #sp-carte.sp-mem .sp-vu, #sp-carte.sp-mem #sp-meme-l, #sp-carte.sp-mem .sp-act, #sp-carte.sp-mem #sp-regle, #sp-carte.sp-mem #sp-menus-poste, #sp-carte.sp-mem #cat-fi-ligne { display:none !important; }
+  #sb .bd { margin:0 4px 0 6px; padding:0 8px; height:20px; border-left:1px solid var(--ligne); cursor:pointer; overflow:hidden; text-overflow:ellipsis; }
+  @media (max-width:1899px) { #sb .sb-k { display:none; } }
+  #tete > .bd-tete { display:none; }
+  @media (max-width:760px) { #tete > .bd-tete { display:inline-flex; order:9; flex-basis:100%; justify-content:flex-start; overflow:hidden; } #tete > .bd-tete .bd-et { display:inline; } }
 ${FenetreTxPc.CSS}
 ${IssDirectJs.CSS}
 ${IssOeilNuJs.CSS}
 ${RembobinageJs.STYLE}
-</style></head>
+${TelephonePagePc.CSS}${MessagesJs.STYLE}</style></head>
 <body>
-${rail()}
+${rail()}<script id="rail-groupes">${RailPagePc.SCRIPT}</script>
 <header id="tete">
   <h1>SatMe-<span class="cyan">PC</span></h1>
   <span class="g" id="info-station"></span>
   <span class="g" id="cat-statut-court"></span>
+  <span class="bd bd-tete" id="h-radio" hidden></span>
   <button id="ctx-chip" class="ctx-chip" hidden onclick="ctxPop(this)"></button>
   <button id="h-rx" class="h-puce" onclick="vue(this.dataset.v || 'sdr')" title="Le récepteur actif : sa fréquence et son mode"><b>RX</b><span class="h-f" id="h-rx-f">—</span><span class="h-m" id="h-rx-m"></span></button>
   <span id="hs-boite" class="hs-boite" hidden>
-    <button id="h-son" class="h-puce" onclick="hsBascule()" aria-expanded="false" aria-controls="hs-pop" title="Ce qu'entendent les décodeurs (SSTV, FT8, CW, APRS, phonie) : changer de source, démarrer, enregistrer — touche S">${IconesPc.svg("mic")}<span class="h-m" id="h-son-t">Son</span><i class="hs-vu" aria-hidden="true"><i id="h-son-vu"></i></i><span class="hs-dec" id="h-son-d"></span></button>
-    <div id="hs-pop" class="pop-carte hs-pop" hidden role="dialog" aria-label="La source audio des décodeurs">
+    <button id="h-son" class="h-puce" onclick="hsBascule()" aria-expanded="false" aria-controls="hs-pop" title="Ce qu'entendent les décodeurs (SSTV, FT8, CW, APRS, phonie) : la source en cours, démarrer, enregistrer — touche S ; la carte se règle dans Réglages › Poste › Son du poste">${IconesPc.svg("mic")}<span class="h-m" id="h-son-t">Son</span><i class="hs-vu" aria-hidden="true"><i id="h-son-vu"></i></i><span class="hs-dec" id="h-son-d"></span></button>
+    <div id="hs-pop" class="pop-carte hs-pop" hidden role="dialog" aria-label="Le son des décodeurs">
       <div class="t sp-pop-t">Ce qu'entendent les décodeurs<span class="h-esp"></span><button type="button" class="discret" onclick="hsFerme()" aria-label="Fermer">✕</button></div>
       <div class="hs-niv"><div class="hs-niv-g"><i id="hs-vu"></i></div><span class="petit" id="hs-etat"></span></div>
-      <div class="hs-src" id="hs-src" role="group" aria-label="Source audio"></div>
+      <div class="hs-src" id="hs-src" role="group" aria-label="Source en cours"></div>
       <div class="avert hs-conseil" id="hs-conseil" hidden></div>
       <div class="petit hs-st">Décodeurs à l'écoute</div>
-      <div class="niv-seg hs-decs" id="hs-decs" role="group" aria-label="Décodeurs"><button type="button" data-d="SSTV" aria-pressed="false">SSTV</button><button type="button" data-d="FT8" aria-pressed="false">FT8/FT4</button><button type="button" data-d="CW" aria-pressed="false">CW</button><button type="button" data-d="APRS" aria-pressed="false">APRS</button><button type="button" data-d="Phonie" aria-pressed="false" hidden title="Phonie → texte (sa source se règle dans sa carte)">Phonie</button></div>
+      <div class="hs-decs" id="hs-decs"><span id="hs-qui">—</span> <a href="#" class="petit" onclick="event.preventDefault(); hsFerme(); vue('son')" title="Les décodeurs se lancent et s'arrêtent à un seul endroit : la tuile « À l'écoute » (onglets Suivi et Son)" data-apt="hs_vers_ecoute">Lancer ou arrêter : tuile « À l'écoute »</a></div>
       <div class="ligne rec-l"><button class="rouge rec-b" onclick="enregistre()" title="Touche E">● Enregistrer le son</button><span class="val rec-d"></span><span class="petit rec-m"></span></div>
-      <div class="ligne rec-los-l" style="margin-top:2px"><label class="petit"><input type="checkbox" class="rec-los" onchange="coupeLos(this.checked)"> couper à la fin du passage</label></div>
       <div class="ligne"><button id="hs-passage" onclick="preparePassage()" title="Le satellite suivi : sa source, ses décodeurs, son enregistrement (réception seulement) — touche P">⚡ Préparer le passage</button>
         <button id="hs-ec" onclick="hsEcoute()" title="Le même son, joué par ce navigateur">🔈 Écouter ici</button>
         <a href="#" class="petit" style="margin-left:auto" onclick="event.preventDefault(); hsFerme(); vue('son')">Onglet Son</a></div>
@@ -2147,6 +2309,7 @@ ${rail()}
   <button id="h-tx" class="h-tx" hidden onclick="arretEmissions()" title="Une émission est en cours. Clic ou Échap : tout arrêter"><b>TX</b><span id="h-tx-q"></span><span class="h-tx-x">■ Échap</span></button>
   ${FenetreTxPc.ENTETE}
   <button id="h-pass" class="h-puce" onclick="vue('station')" title="Le prochain passage du satellite suivi"><span id="h-pass-n">—</span><span id="h-pass-ap"></span><span class="h-f" id="h-pass-t"></span></button>
+  <button id="h-rien" class="h-puce h-rien" hidden onclick="neRienSuivre()" title="Ne plus suivre aucun satellite : ni Doppler, ni accord, ni rotor — le poste et le rotor restent où ils sont. Les passages programmés prennent toujours la main à leur heure ; choisir un satellite le suit de nouveau">✕ <span>Ne rien suivre</span></button>
   <span id="rec" class="pastille" style="display:none;background:rgba(229,72,77,.2);color:var(--rose)"></span>
   <span class="h-esp"></span>
   <button id="h-k" class="h-cmd" onclick="palette()" title="Aller à un onglet, accorder, suivre un satellite, chercher un indicatif">${IconesPc.svg("search")}<span>Commandes</span><kbd>Ctrl K</kbd></button>
@@ -2175,12 +2338,18 @@ ${rail()}
   </span>
   ${ApparencePagePc.ENTETE}
   ${DemarragePagePc.ENTETE}
-  ${GuidePagePc.ENTETE}
-  <button id="h-aide" class="h-rond" onclick="aideClavier()" title="Raccourcis clavier (?)">?</button>
-  <span id="heure"></span><span id="h-utc" class="h-utc" title="Temps universel"></span>
+  <span id="h-aide-menu" class="h-aide-menu"><button id="h-aide" class="h-rond" onclick="aideMenu()" aria-haspopup="true" aria-expanded="false" title="Aide : la visite guidée de l'onglet, toutes les visites, les raccourcis clavier">?</button>
+    <span id="h-aide-pop" class="pop-carte h-aide-pop" hidden role="menu">${GuidePagePc.ENTETE}
+      <button type="button" class="h-aide-i" role="menuitem" onclick="aideMenuFerme(); gdCentre()">Toutes les visites guidées</button>
+      <button type="button" class="h-aide-i" role="menuitem" onclick="aideMenuFerme(); aideClavier()">Raccourcis clavier <kbd>?</kbd></button>
+    </span></span>
+  <span class="h-heures"><span id="heure"></span><span id="h-utc" class="h-utc" title="Temps universel"></span></span>
 </header>
 <div id="ap-bandeau" class="ap-bandeau" hidden role="status" aria-live="polite"><b id="ap-b-poignee" title="Glisser pour déplacer le bandeau (double-clic : le remettre en place)">🤖 Auto-pilote :</b><span id="ap-b-t"></span>
   <a href="#" onclick="event.preventDefault(); apOuvre()">Voir</a><button class="arret" onclick="apStop()" title="Arrêter ce passage : l'enregistrement s'arrête, la réception est remise comme avant">■ STOP</button></div>
+<div id="son-alerte" class="ap-bandeau al-son" hidden role="alert" aria-live="polite"><b>🔇</b><span id="son-alerte-t"></span>
+  <button type="button" class="discret" onclick="sonAlerteFerme()" title="Cacher jusqu'à ce que le son revienne puis se taise à nouveau">Fermer</button>
+  <a href="#" onclick="event.preventDefault(); post('api/son/options?alerteMuette=0').then(() => { g('son-alerte').hidden = true; })" title="Réglages › Son : « Prévenir si la carte son est muette »">Ne plus prévenir</a></div>
 <div id="mu-pop" class="sp-pop" hidden role="dialog" aria-label="Décodeurs multiples">
   <div class="t sp-pop-t">Décodeurs multiples<span class="h-esp"></span><button type="button" class="discret" onclick="g('mu-pop').hidden = true" aria-label="Fermer">✕</button></div>
   <label style="display:block"><input type="checkbox" id="mu-on" onchange="muPost('option?on=' + (this.checked ? 1 : 0))"> <b>Plusieurs décodeurs à la fois</b></label>
@@ -2356,18 +2525,21 @@ ${rail()}
   <div class="aide">Un faux récepteur, sans matériel : du bruit et des signaux d'essai autour de la fréquence écoutée (« Sinon (MHz) », ou QO-100 quand son onglet a le récepteur). « Écouter » règle le mode et le décalage pour l'entendre : CW à 700 Hz en USB, BLU en USB, FM et SSTV en FM étroite, FT8 dans les tranches paires (indicatif d'essai, jamais envoyé à PSK Reporter). S/B mesuré dans 3 kHz. Rien n'est émis : le générateur ne nourrit que la réception.</div>
 </div>
 <div class="vue" id="v-station">
-<div class="grille">
+<style>${SuiviPagePc.STYLE}</style><div class="grille">
   <!-- Passes -->
   <div class="col1" data-pli-col="c1" data-pli-nom="Prochains passages">
-    <div class="carte" data-tuile="passages" data-pli="passages" data-pli-nom="Prochains passages (24 h)">
-      <div class="t">Prochains passages (24 h)${IssOeilNuJs.CHIP}</div>
+    <div class="carte" data-tuile="passages" data-pli="passages" data-pli-nom="Prochains passages">
+      <div class="t">Prochains passages${IssOeilNuJs.CHIP}</div>
       <div class="ligne" style="margin-top:0">
         <input id="filtre" placeholder="Filtrer : ISS, SO-50, RS-44…">
+        ${SuiviPagePc.DUREE}
         <label class="petit"><input type="checkbox" id="utc"> UTC</label>
       </div>
       <div class="ligne"><label class="petit"><input type="checkbox" id="f-fav"> ★ favoris seulement</label>
+        ${SuiviPagePc.GROUPE}
         <label class="petit ui-c"><input type="checkbox" id="f-actifs"> entendus ces jours-ci (AMSAT)</label>
-        <a class="bouton ui-c" id="ics-liste" href="api/passages.ics" download title="Les passages de la liste (avec ses filtres) dans un fichier d'agenda : Google Agenda, Outlook, Thunderbird…" style="margin-left:auto">⤓ Agenda (.ics)</a></div>
+        <label class="petit" id="p-lune-l" title="Le lever, le maximum et le coucher de la Lune parmi les passages (module EME) : des lignes d’information, jamais dans les rappels, l’agenda ni le suivi. L’élévation minimale de la Lune se règle à côté."><input type="checkbox" id="f-lune"> 🌙 Lune ≥ <input id="f-lune-el" type="number" min="-2" max="60" step="1" value="0" style="width:44px" aria-label="Élévation minimale de la Lune (degrés)">°</label>
+        <a class="bouton ui-c" id="ics-liste" href="api/passages.ics" download title="Les passages de la liste (ses filtres, sa durée) dans un fichier d'agenda : Google Agenda, Outlook, Thunderbird…" style="margin-left:auto">⤓ Agenda (.ics)</a></div>
       <div class="etat" id="calcul"></div>
       <div id="liste"><table><thead><tr><th></th><th></th><th></th><th>Début</th><th>Satellite</th><th>El max</th><th>Durée</th><th></th></tr></thead><tbody id="passages"></tbody></table></div>
     </div>
@@ -2382,7 +2554,7 @@ ${rail()}
         <datalist id="tous"></datalist>
         <button onclick="choisitParNom()">Suivre</button>
       </div>
-      <div class="paire" style="flex-wrap:nowrap;align-items:center"><span class="gros" id="nom" style="white-space:nowrap">—</span><span id="nom-ap"></span><button id="fav" class="discret" title="Favori" onclick="basculeFavori()" style="font-size:20px;padding:2px 8px">☆</button><button id="rien-suivre" class="discret" hidden onclick="neRienSuivre()" title="Ne plus suivre aucun satellite : ni Doppler, ni accord, ni rotor — le poste et le rotor restent où ils sont. Les passages programmés (agenda, auto-pilote, mode automatique) prennent toujours la main à leur heure ; choisir un satellite le suit de nouveau" style="white-space:nowrap">✕ Ne rien suivre</button><span id="compte" class="val ambre" style="white-space:nowrap"></span>
+      <div class="paire suv-nom" style="align-items:center"><span class="gros" id="nom" style="white-space:nowrap">—</span><span id="nom-ap"></span><span id="nom-perso"></span><button id="fav" class="discret" title="Favori" onclick="basculeFavori()" style="font-size:20px;padding:2px 8px">☆</button><button id="rien-suivre" class="h-rien-c" hidden onclick="neRienSuivre()" title="Ne plus suivre aucun satellite : ni Doppler, ni accord, ni rotor — le poste et le rotor restent où ils sont. Les passages programmés (agenda, auto-pilote, mode automatique) prennent toujours la main à leur heure ; choisir un satellite le suit de nouveau" style="white-space:nowrap">✕ Ne rien suivre</button><span id="compte" class="val ambre" style="white-space:nowrap"></span>
 </div>
       <div class="amsat-boite ui-c" title="AMSAT Live OSCAR Status : ce que les stations entendent, et tes rapports"><svg class="amsat-logo" viewBox="0 0 24 24" role="img" aria-label="AMSAT"><path d="M12,6.7 a5.3,5.3 0 1,0 0,10.6 a5.3,5.3 0 1,0 0,-10.6" fill="#EA0303"/><path d="M6.9,12 L17.1,12 M12,6.9 L12,17.1 M7.6,9.1 Q12,7.3 16.4,9.1 M7.6,14.9 Q12,16.7 16.4,14.9" stroke="#fff" stroke-width=".9" fill="none"/><path d="M14.4,20.3 A8.6,8.6 0 1,0 5.92,5.92" stroke="#EA0303" stroke-width="2.1" fill="none"/><path d="M3.7,8.14 L7.27,7.27 L4.5,4.5 Z" fill="#EA0303"/></svg>
         <span class="amsat-pt" id="amsat-pt"></span><span class="petit" id="amsat"></span>
@@ -2401,12 +2573,13 @@ ${rail()}
         <canvas id="st-carte" hidden title="Glisser pour déplacer, molette pour zoomer, double-clic pour revoir le monde"></canvas>
         <canvas id="st-globe" hidden title="Glisser pour tourner, molette pour zoomer"></canvas>
         <select id="st-globe-styles" class="st-globe-styles ob-style-choix" hidden aria-label="Rendu du globe" onchange="Orbites.style(this.value)"><option value="cartoon">Dessin animé</option><option value="realiste">Réaliste</option><option value="holo">Hologramme</option><option value="points">Globe à points</option><option value="radar">Radar rétro</option><option value="vintage">Carte ancienne</option><option value="bleunuit">Bleu nuit</option></select>
+        ${SuiviPagePc.APERCU}
       </div>
       <div class="petit" id="infos-passage" style="text-align:center;margin-top:4px"></div>
       <div class="petit" id="ciel-plan" style="text-align:center" title="Le plan du rotor pour ce passage. Violet : le rotor prévu ; ambre : retourné (par-dessus le zénith) ; rouge : un changement (retournement, déroulement) et son heure ; gris : les zones cachées"></div>
       <div class="ligne rec-l"><button class="rouge rec-b" onclick="enregistre()">● Enregistrer le son</button><span class="val rec-d"></span><span class="petit rec-m"></span>
-        <button class="st-passage" onclick="preparePassage()" title="Ce satellite : la source qui l'entend, les décodeurs de son émetteur, l'enregistrement du passage (réception seulement) — touche P">⚡ Préparer le passage</button>
-        <label class="petit rec-los-l" style="margin-left:auto"><input type="checkbox" class="rec-los" onchange="coupeLos(this.checked)"> couper à la fin du passage</label></div>
+        <button class="st-passage" onclick="preparePassage()" title="Ce satellite : la source qui l'entend, les décodeurs de son émetteur, l'enregistrement du passage (réception seulement) — touche P">⚡ Préparer le passage</button></div>
+      ${SuiviPagePc.PRET}
       <div class="t" style="margin-top:10px" data-pli-sous="suivants" data-pli-cible="suivants-boite" data-pli-nom="Ses prochains passages">Ses prochains passages <a class="petit" id="ics-suivi" href="api/passages.ics" download title="Ses prochains passages dans un fichier d'agenda" style="color:var(--cyan);font-weight:normal">⤓ .ics</a></div>
       <div id="suivants-boite"><table><tbody id="suivants"></tbody></table></div>
     </div>
@@ -2416,7 +2589,7 @@ ${rail()}
   <div class="col3" data-pli-col="c3" data-pli-nom="Fréquences, poste et rotor">
     <div class="carte" data-tuile="frequences" data-pli="frequences" data-pli-compact data-pli-nom="Fréquences (Doppler)">
       <div class="t">Fréquences (Doppler)</div>
-      <select id="emetteur" style="width:100%" title="Les émetteurs actifs du satellite (SatNOGS DB), quel que soit leur mode, et « Autre fréquence… » pour en taper une"></select>
+      <div class="ligne" style="margin:0"><select id="emetteur" style="flex:1;min-width:0" title="Les émetteurs actifs du satellite (SatNOGS DB), quel que soit leur mode, et « Autre fréquence… » pour en taper une"></select><button id="emetteur-modif" class="discret" hidden onclick="preModifieEmetteur()" title="Modifier ce préréglage FT4/FT8 (fréquences, montée, mode)">modifier</button></div>
       <div class="ligne" id="perso-l" hidden style="flex-wrap:wrap;gap:4px">
         <span class="petit">Descente</span><input id="perso-dl" placeholder="436,875" style="width:90px" title="La fréquence du satellite (sans Doppler), en MHz">
         <span class="petit">Montée</span><input id="perso-ul" placeholder="facultative" style="width:90px" title="Facultative, en MHz : SatMe n'émet jamais de lui-même">
@@ -2440,7 +2613,7 @@ ${rail()}
       <div class="ligne ui-c"><button onclick="post('api/sat/reglage?memorise=1')" title="Garder ces deux valeurs comme celles qui marchent pour ce satellite">Mémoriser</button>
         <button id="r-retour" onclick="post('api/sat/reglage?retour=1')">Revenir à la référence</button>
         <button onclick="alOuvre()" title="Aligner pas à pas : la descente sur la balise, puis la montée avec des points (tu émets toi-même)">Aligner…</button><span class="petit" id="r-ref"></span></div>
-      <div class="ligne"><label class="petit"><input type="checkbox" id="maintien" onchange="post('api/maintien?on='+(this.checked?1:0))"> Doppler en pause</label></div>
+      <div class="ligne"><label class="petit"><input type="checkbox" id="maintien" onchange="post('api/maintien?on='+(this.checked?1:0))"> Doppler en pause</label>${ModeDirectJs.BOUTON}</div>
       <div class="ligne" id="repos-ligne" style="display:none">
         <span class="petit">Dans le transpondeur</span>
         <div class="bouton-gr">
@@ -2476,7 +2649,7 @@ ${ApparencePagePc.TUILE_ECOUTE}
     </div>
 
     <div id="ptx-slot-st" data-tuile="ptx" data-pli-nom="Émission IC-9700"><div class="carte ptx" id="ptx" hidden tabindex="0" aria-label="Émission IC-9700 : maintenir PTT, ou la barre d’espace le panneau sélectionné">
-      <div class="t">Émission IC-9700 <span class="ptx-etat" id="ptx-etat">—</span><span class="petit" id="ptx-qui"></span></div>
+      <div class="t">Émission IC-9700 <span class="ptx-etat" id="ptx-etat">—</span><span class="petit" id="ptx-qui"></span><span class="pw-aff"></span></div>
       <div class="ptx-l">
         <button type="button" class="ptx-ptt" id="ptx-ptt" title="Maintenir pour émettre (ou la barre d’espace, le panneau sélectionné) ; relâcher : réception">PTT</button>
         <div class="ptx-mic">
@@ -2521,7 +2694,7 @@ ${TraficLeoJs.HTML}
 </div>
 <div class="vue" id="v-carnet" hidden>
 <div class="grille3c">
-  <div>
+  <div id="csa-col">
     <div id="c-saisie-slot"><div class="carte" id="c-saisie">
       <div class="t">Nouveau contact <span class="petit" id="c-sat"></span></div>
       <div class="ligne" id="c-satligne" style="margin-top:0;margin-bottom:6px"><span class="petit">Satellite</span>
@@ -2540,8 +2713,7 @@ ${TraficLeoJs.HTML}
         <span class="petit">↓</span><input id="c-rr" value="59" style="max-width:60px">
       </div>
       <div class="ligne"><input id="c-note" placeholder="Note"></div>
-      <div class="ligne rec-l"><button class="rouge rec-b" onclick="enregistre()">● Enregistrer le son</button><span class="val rec-d"></span><span class="petit rec-m"></span>
-        <label class="petit rec-los-l" style="margin-left:auto"><input type="checkbox" class="rec-los" onchange="coupeLos(this.checked)"> couper à la fin du passage</label></div>
+      <div class="ligne rec-l"><button class="rouge rec-b" onclick="enregistre()">● Enregistrer le son</button><span class="val rec-d"></span><span class="petit rec-m"></span></div>
       <label class="petit" style="display:block;margin-top:8px"><input type="checkbox" id="ca-on" onchange="apresBascule()"> Après le passage : un passage déjà fini, à son heure</label>
       <div id="ca" hidden style="margin-top:4px">
         <div class="ligne" style="margin-top:0"><select id="ca-sat" onchange="apresPassages()" style="flex:1"></select>
@@ -2549,9 +2721,34 @@ ${TraficLeoJs.HTML}
         <div class="ligne"><select id="ca-pas" onchange="apresPassage()" style="flex:1"></select></div>
         <div class="ligne"><input id="ca-heure" type="datetime-local" step="60"><span class="petit" id="ca-utc"></span></div>
       </div>
-      <div class="ligne"><button class="primaire" onclick="enregistreContact()">Enregistrer (Entrée)</button><span class="petit" id="c-etat"></span></div>
+      <div class="ligne"><button class="primaire" onclick="enregistreContact()">Enregistrer (Entrée)</button><span class="petit" id="c-etat"></span><span class="petit csa-touches" title="Dans l'indicatif, le locator et les reports, la barre d'espace passe au champ suivant ; Entrée enregistre depuis n'importe quel champ. Une ligne collée dans l'indicatif (« F4XYZ JN18 57 55 ») est répartie dans les champs.">Espace : champ suivant</span></div>
       <div class="petit" style="margin-top:6px" id="c-aide">Daté à l'enregistrement, sur le satellite suivi, avec son az/el, ton locator, le mode et les fréquences au repos.</div>
     </div></div>
+    <div class="carte" aria-label="Carnet">
+      <div class="paire"><span><span class="val" id="c-nb">0</span> <span class="petit">contacts</span></span>
+        <span><span class="val" id="c-carres">0</span> <span class="petit">locators</span></span>
+        <span><span class="val ambre" id="c-attente">0</span> <span class="petit">à déposer</span></span>
+        <span id="c-modifies-b" hidden title="Modifiés dans SatMe après leur envoi : à mettre à jour dans Wavelog (bouton « modifié » de chaque ligne)"><span class="val ambre" id="c-modifies">0</span> <span class="petit">modifiés depuis l'envoi</span></span></div>
+      <div class="ligne csa-exports"><a href="carnet.adi" download><button title="Tout le carnet en ADIF (Wavelog, LoTW, un autre carnet)">Exporter en ADIF</button></a>
+        <button type="button" onclick="csaCabrillo()" title="Le fichier d'un concours : les contacts cochés, sinon tout le carnet">Cabrillo…</button>
+        <button onclick="depose()">Déposer au carnet en ligne</button></div>
+      <div class="petit" id="c-auto"></div>
+      <div class="etat" id="c-depot"></div>
+      <details class="c-ctrl" id="c-ctrl" hidden>
+        <summary title="Ce que LoTW, eQSL ou Wavelog refuseraient, et ce qui semble faux, contact par contact"><b>Contrôle ADIF</b> <span id="c-ctrl-res"></span></summary>
+        <div class="petit aide">Bloquant : le contact serait refusé par LoTW, eQSL ou Wavelog. Avertissement : exporté, mais à vérifier (ou corrigé tout seul à l'export). Cliquez une ligne pour ouvrir le contact.</div>
+        <div id="c-ctrl-liste" class="c-ctrl-liste"></div>
+      </details>
+    </div>
+    <div class="csa-outils" id="csa-outils" role="group" aria-label="Outils du carnet" hidden>
+      <button type="button" data-o="cw" aria-pressed="false" onclick="csaOutil('cw')" title="Le décodeur CW : sa fenêtre sous la saisie (point vert : il décode, fenêtre repliée)" hidden><i hidden></i>Décodeur CW</button>
+      <button type="button" data-o="cwtx" aria-pressed="false" onclick="csaOutil('cwtx')" title="Les mémoires d'émission CW du contact en cours" hidden>✉ Émettre CW</button>
+      <button type="button" data-o="ph" aria-pressed="false" onclick="csaOutil('ph')" title="La voix entendue écrite : sa fenêtre sous la saisie (point vert : elle transcrit, fenêtre repliée)" hidden><i hidden></i>Phonie → texte</button>
+      <button type="button" data-o="qsl" aria-pressed="false" onclick="csaOutil('qsl')" title="Les confirmations lues au carnet en ligne (LoTW, eQSL, papier)" hidden>QSL reçues</button>
+      <button type="button" data-o="lieux" aria-pressed="false" onclick="csaOutil('lieux')" title="D'où trafique la station : la maison, un sommet, un carré de vacances" hidden>📍 Lieux</button>
+      <button type="button" data-o="import" aria-pressed="false" onclick="csaOutil('import')" title="Faire entrer des contacts : carnet en ligne, fichier ADIF, SatMe sur le téléphone" hidden>Importer</button>
+    </div>
+    <div class="csa-o" data-o="cw" hidden>
     <div id="cw-slot-carnet"><div class="carte" id="cw-carte" hidden>
       <div class="ligne" style="margin:0"><label><input type="checkbox" id="cw-on" onchange="post('api/cw?on=' + (this.checked ? 1 : 0)).then(ticCw)"> <b>Décodeur CW</b></label>
         <span id="cw-led" title="Manipulateur baissé" style="width:12px;height:12px;border-radius:6px;background:#22303C;display:inline-block"></span>
@@ -2559,11 +2756,16 @@ ${TraficLeoJs.HTML}
         <button class="primaire repare" id="cw-repare" hidden onclick="hsRepare()"></button>
         <button style="margin-left:auto;padding:3px 9px" onclick="post('api/cw?efface=1').then(ticCw)" title="Effacer le texte">✕</button></div>
       <div id="cw-corps" hidden>
+        <div class="ca-slot" data-ca-mode="cw"></div>
         <div id="cw-texte" style="margin-top:8px;height:96px;overflow-y:auto;padding:6px 8px;border-radius:8px;background:#0E1720;font-family:ui-monospace,Consolas,monospace;font-size:15px;line-height:1.45;letter-spacing:1px;word-break:break-word"></div>
         <div class="ligne"><span class="petit">Note</span><select id="cw-ton" style="flex:none" onchange="post('api/cw?ton=' + this.value).then(ticCw)"><option value="0">trouvée seule</option><option>500</option><option>600</option><option>650</option><option>700</option><option>750</option><option>800</option><option>900</option></select>
           <span class="petit aide-texte">Un indicatif décodé : un clic le met dans la saisie.</span></div>
-      </div>
+${SkimmerPagePc.HTML}      </div>
     </div></div>
+    </div>
+    <div class="csa-o" data-o="cwtx" hidden>
+${CarnetCwJs.HTML}    </div>
+    <div class="csa-o" data-o="ph" hidden>
     <div id="ph-slot-carnet"><div class="carte" id="ph-carte" hidden>
       <div class="ligne" style="margin:0"><label><input type="checkbox" id="ph-on" onchange="phRegle('on=' + (this.checked ? 1 : 0))"> <b>Phonie → texte</b></label>
         <span id="ph-led" title="Voix entendue" style="width:12px;height:12px;border-radius:6px;background:#22303C;display:inline-block"></span>
@@ -2578,7 +2780,7 @@ ${TraficLeoJs.HTML}
           <select id="ph-cible" style="flex:none" onchange="phRegle('cible=' + this.value)"><option value="fr">français</option><option value="en">anglais</option><option value="de">allemand</option><option value="es">espagnol</option><option value="it">italien</option><option value="nl">néerlandais</option><option value="pl">polonais</option><option value="pt">portugais</option><option value="whisper">anglais par Whisper (modèle large-v3)</option></select></div>
         <div class="ligne" id="ph-pa" hidden><label class="petit"><input type="checkbox" id="ph-pa-on" onchange="paRegle('on=' + (this.checked ? 1 : 0))"> 🔊 Traduction parlée</label>
           <span class="petit" style="color:var(--ambre)">voix de synthèse</span>
-          <div class="aide">La traduction de chaque passage dite par une <b>voix de synthèse</b> (Piper, sur ce PC), sur le haut-parleur du PC (le son reçu baissé pendant ce temps) ou dans ce navigateur. Réception seulement : cette voix n'est jamais émise. Intonation « proche » : vitesse, hauteur moyenne, montées et descentes de chaque phrase et volume mesurés sur la voix entendue, appliqués doucement à la voix de synthèse ; « voix clonée » : son timbre en plus (à installer, lourd). Deux passages au plus en attente ; un passage entendu il y a plus de 30 s n'est plus dit. Voix et installation : Réglages › Phonie → texte.</div>
+          <div class="aide">La traduction de chaque passage dite par une <b>voix de synthèse</b> (Piper, sur ce PC), sur le haut-parleur du PC (le son reçu baissé pendant ce temps) ou dans ce navigateur. Réception seulement : cette voix n'est jamais émise. Intonation « proche » : vitesse, hauteur moyenne, montées et descentes de chaque phrase et volume mesurés sur la voix entendue, appliqués doucement à la voix de synthèse ; « voix clonée » : son timbre en plus (à installer, lourd). Chaque phrase est dite dès qu'elle est prête (découpée à sa fin, traduite pendant que la suivante est transcrite) ; un passage entendu il y a plus de 30 s n'est plus dit. Filtrage : rien n'est dit pour le bruit, les porteuses, la CW ou le FT8, ni les phrases inventées par le moteur ; une phrase répétée n'est dite qu'une fois. Voix et installation : Réglages › Phonie → texte.</div>
           <button id="ph-pa-plus" style="padding:3px 9px" title="Voix, intonation, sortie, volume" onclick="paPlus()">⚙</button>
           <span id="ph-pa-corps" style="display:none">
           <select id="ph-pa-voix" style="flex:none" onchange="paRegle('voix=' + enc(this.value))"></select>
@@ -2586,28 +2788,15 @@ ${TraficLeoJs.HTML}
           <select id="ph-pa-sortie" style="flex:none" onchange="paRegle('sortie=' + this.value)"><option value="pc">haut-parleur du PC</option><option value="navigateur">ce navigateur</option><option value="deux">PC et navigateur</option></select>
           <input type="range" id="ph-pa-vol" min="0" max="100" value="80" style="width:70px;flex:none;min-width:0" title="Volume de la voix" onchange="paRegle('volume=' + this.value)">
           <label class="petit"><input type="checkbox" id="ph-pa-etr" onchange="paRegle('etrangere=' + (this.checked ? 1 : 0))"> langues étrangères seulement</label>
+          <select id="ph-pa-filtre" style="flex:none" title="Ce qui n'est pas dit : phrases inventées sur le bruit, mots peu sûrs ou trop courts, la même phrase deux fois. Léger garde la parole faible, strict seulement ce dont le moteur est sûr." onchange="paRegle('filtrage=' + this.value)"><option value="leger">filtrage léger</option><option value="normal">filtrage normal</option><option value="strict">filtrage strict</option></select>
           <button style="padding:3px 9px" onclick="paRegle('essai=1')" title="Une phrase dans la voix choisie">Essayer</button></span>
           <span class="petit" id="ph-pa-etat" style="flex-basis:100%" hidden></span></div>
         <div id="ph-fil" class="ph-fil"></div>
         <div class="petit aide" style="margin-top:4px">Un indicatif trouvé : un clic prépare le contact dans le carnet, avec le locator et le report entendus. Plus le texte est pâle, moins le moteur est sûr.</div>
       </div>
     </div></div>
-    <div class="carte">
-      <div class="t">Carnet</div>
-      <div class="paire"><span><span class="val" id="c-nb">0</span> <span class="petit">contacts</span></span>
-        <span><span class="val" id="c-carres">0</span> <span class="petit">locators</span></span>
-        <span><span class="val ambre" id="c-attente">0</span> <span class="petit">à déposer</span></span>
-        <span id="c-modifies-b" hidden title="Modifiés dans SatMe après leur envoi : à mettre à jour dans Wavelog (bouton « modifié » de chaque ligne)"><span class="val ambre" id="c-modifies">0</span> <span class="petit">modifiés depuis l'envoi</span></span></div>
-      <div class="ligne"><a href="carnet.adi" download><button>Exporter en ADIF</button></a>
-        <button onclick="depose()">Déposer au carnet en ligne</button></div>
-      <div class="petit" id="c-auto"></div>
-      <div class="etat" id="c-depot"></div>
-      <details class="c-ctrl" id="c-ctrl" hidden>
-        <summary title="Ce que LoTW, eQSL ou Wavelog refuseraient, et ce qui semble faux, contact par contact"><b>Contrôle ADIF</b> <span id="c-ctrl-res"></span></summary>
-        <div class="petit aide">Bloquant : le contact serait refusé par LoTW, eQSL ou Wavelog. Avertissement : exporté, mais à vérifier (ou corrigé tout seul à l'export). Cliquez une ligne pour ouvrir le contact.</div>
-        <div id="c-ctrl-liste" class="c-ctrl-liste"></div>
-      </details>
     </div>
+    <div class="csa-o" data-o="qsl" hidden>
     <div class="carte" id="c-qsl" hidden>
       <div class="t">QSL reçues <span class="petit" id="c-qsl-quand"></span></div>
       <div id="c-qsl-res" class="c-qsl-res"></div>
@@ -2618,7 +2807,12 @@ ${TraficLeoJs.HTML}
       <div class="etat" id="c-qsl-etat"></div>
       <div class="petit aide">Lu dans Wavelog (eQSL, LoTW, cartes papier), en lecture seule. Wavelog n'apprend une confirmation qu'après sa propre synchronisation LoTW/eQSL : lancez-la (ou attendez sa tâche planifiée) avant de relever ici.</div>
     </div>
-    <details class="carte">
+    </div>
+    <div class="csa-o" data-o="lieux" hidden>
+${LieuxJs.HTML}
+    </div>
+    <div class="csa-o" data-o="import" hidden>
+    <details class="carte" id="csa-import">
       <summary class="t" style="cursor:pointer;margin:0">Importer</summary>
       <div class="ligne"><button onclick="profilsWavelog()">Depuis le carnet en ligne (Wavelog)…</button></div>
       <div id="w-profils" class="petit"></div>
@@ -2634,6 +2828,7 @@ ${TraficLeoJs.HTML}
       <input type="file" id="t-zip" accept=".zip" multiple style="width:100%;margin-top:4px" onchange="importeZips(this)">
       <div class="etat" id="t-etat"></div>
     </details>
+    </div>
   </div>
   <div>
     <div class="carte" id="c-station">
@@ -2659,8 +2854,9 @@ ${TraficLeoJs.HTML}
   </div>
   <div>
     <div class="carte">
-      <div class="bascule-c"><button id="cv-station" onclick="vueCarnet('station')">Station en direct</button><button id="cv-contacts" onclick="vueCarnet('contacts')">Contacts</button><button id="cv-records" onclick="vueCarnet('records')">🏆 Records</button></div>
+      <div class="bascule-c"><button id="cv-station" onclick="vueCarnet('station')">Station en direct</button><button id="cv-contacts" onclick="vueCarnet('contacts')">Contacts</button><button id="cv-records" onclick="vueCarnet('records')">🏆 Records</button>${CarnetVuesJs.BOUTONS}</div>
       <div id="cr-records" hidden></div>
+${CarnetVuesJs.PANNEAUX}
       <div id="cr-station">
         <div class="paire" style="margin-top:8px"><span class="gros" id="cr-sat">—</span><span class="val ambre" id="cr-compte"></span></div>
         <div class="paire"><span>Az <span class="val cyan" id="cr-az">—</span></span><span>El <span class="val cyan" id="cr-el">—</span></span><span class="petit" id="cr-dist"></span></div>
@@ -2688,11 +2884,13 @@ ${TraficLeoJs.HTML}
         <div class="cr-carte" title="Sa trace au sol : glisser, molette, double-clic pour recadrer"><canvas id="cr-carte"></canvas></div>
       </div>
       <div id="cr-contacts" hidden>
+${CarnetVuesJs.BARRE}
       <div class="ligne"><input id="c-filtre" placeholder="Filtrer : indicatif, locator, satellite…">
         <span id="c-sel" hidden style="display:flex;gap:6px;align-items:center">
           <span class="petit" id="c-sel-n"></span>
           <a class="bouton" id="c-sel-adif" href="#" download title="Les contacts cochés en ADIF (Wavelog, LoTW, un autre carnet)">⤓ ADIF</a>
           <a class="bouton" id="c-sel-lot" href="#" download title="Les contacts cochés pour SatMe sur un téléphone : Réglages › Sauvegarde › Fusionner un lot reçu">⤓ Lot pour le téléphone</a>
+          <button type="button" id="c-sel-cab" onclick="csaCabrillo()" title="Les contacts cochés en Cabrillo, pour le robot d'un concours">⤓ Cabrillo</button>
           <button class="rouge" id="c-suppr" onclick="supprimeSelection()">Supprimer</button></span></div>
       <div style="max-height:calc(100vh - 170px);overflow:auto;margin-top:6px">
         <table><thead><tr><th><input type="checkbox" id="c-tout" title="Tout cocher (ce que le filtre montre)" onchange="cocheTout(this.checked)"></th><th>Date (UTC)</th><th>Indicatif</th><th>Locator</th><th>Satellite</th><th>Mode</th><th>RS</th><th></th></tr></thead>
@@ -2702,6 +2900,18 @@ ${TraficLeoJs.HTML}
     </div>
   </div>
 </div>
+<dialog id="pre-dlg" style="background:var(--carte);color:var(--clair);border:1px solid var(--bord);border-radius:12px;width:min(560px,94vw)" aria-labelledby="pre-dlg-t">
+  <div class="t" id="pre-dlg-t">Fréquence FT4/FT8</div>
+  <div class="petit aide">Où mettre le poste pour travailler en FT4 ou FT8 par ce satellite : réception sur la descente, émission sur la montée. Une montée laissée vide est déduite du transpondeur linéaire du satellite (SatNOGS) ; pour un relais FM ou un couple fixe, tapez la montée. Corrigé du Doppler sur les deux voies. Règle seulement les fréquences et les modes : rien n’est émis.</div>
+  <div class="ligne"><span class="petit" style="flex:none;width:96px">Satellite</span><input id="pre-sat" list="tous" placeholder="RS-44, ou un numéro NORAD" style="flex:1" oninput="preSatSaisi()"><input id="pre-norad" type="number" min="1" placeholder="NORAD" style="max-width:100px"></div>
+  <div class="ligne"><span class="petit" style="flex:none;width:96px">Nom affiché</span><input id="pre-nom" maxlength="40" placeholder="RS-44" style="flex:1"><select id="pre-mode"><option>FT4</option><option>FT8</option></select></div>
+  <div class="ligne"><span class="petit" style="flex:none;width:96px">Descente MHz</span><input id="pre-dl" placeholder="435,612" inputmode="decimal" style="flex:1"></div>
+  <div class="ligne"><span class="petit" style="flex:none;width:96px">Montée MHz</span><input id="pre-ul" placeholder="vide : déduite du transpondeur" inputmode="decimal" style="flex:1"><label class="petit" title="Seulement pour une montée tapée : le satellite inverse la bande (USB entendu, LSB émis)"><input type="checkbox" id="pre-inv"> inverseur</label></div>
+  <div class="ligne"><span class="petit" style="flex:none;width:96px">Mode du poste</span><select id="pre-poste"><option>USB-D</option><option>USB</option><option>LSB-D</option><option>LSB</option><option>FM-D</option><option>FM</option><option>CW</option></select><span class="petit">en réception ; en miroir à l’émission si le satellite inverse</span></div>
+  <div class="ligne"><span class="petit" style="flex:none;width:96px">Note</span><input id="pre-note" maxlength="200" style="flex:1"></div>
+  <div class="petit" id="pre-info"></div>
+  <div class="ligne"><button class="primaire" onclick="preEnregistre()">Enregistrer</button><button id="pre-dup" onclick="preAction('duplique')">Dupliquer</button><button id="pre-sup" onclick="preAction('supprime')">Supprimer</button><button id="pre-ret" onclick="preAction('retablis')" hidden title="Remet le préréglage tel qu’il est livré">Rétablir</button><button class="discret" style="margin-left:auto" onclick="g('pre-dlg').close()">Fermer</button><span class="petit" id="pre-msg"></span></div>
+</dialog>
 <dialog id="t-dlg" style="background:var(--carte);color:var(--clair);border:1px solid var(--bord);border-radius:12px;width:min(760px,94vw)">
   <div class="t">SatMe sur le téléphone</div>
   <div id="t-qr-boite" style="display:flex;gap:14px;align-items:flex-start">
@@ -2750,23 +2960,26 @@ ${TraficLeoJs.HTML}
   <div class="ligne"><button class="primaire" id="e-enregistre" onclick="enregistreEdit()">Enregistrer</button><button onclick="g('c-edit').close()">Annuler</button>
     <button class="rouge" onclick="supprimeEdit()" style="margin-left:auto">Supprimer</button></div>
 </dialog>
+${CarnetSaisiePagePc.BLOC}
 </div>
 <div class="vue" id="v-son" hidden>
 <div class="grille2">
   <div data-pli-col="s1" data-pli-nom="Carte son et enregistrement">
     <div class="carte" data-tuile="carte" data-pli="carte" data-pli-nom="Carte son">
-      <div class="t">Carte son (le son du poste)</div>
-      <div class="ligne" style="margin-top:0"><select id="s-carte"></select><button class="primaire" data-marche="son" onclick="carteSon()">Démarrer</button><button class="arret" data-arret="son" hidden onclick="carteSon(true)">Arrêter</button></div>
+      <div class="t">Carte son (le son du poste) <span class="pastille" id="s-pastille"></span></div>
+      <div class="ca-slot" data-ca-mode="son"></div>
+      <div class="ligne" style="margin-top:0"><span class="petit" id="s-carte">Source : <b id="s-source"></b></span><button type="button" id="s-vers-sp" onclick="spOuvre()" title="La carte se connecte, se déconnecte et se choisit à un seul endroit : Réglages › Poste et rotor › Son du poste">Régler dans Son du poste…</button><span id="s-tel" hidden><button class="primaire" data-marche="son" onclick="carteSon()">Démarrer</button><button class="arret" data-arret="son" hidden onclick="carteSon(true)">Arrêter</button></span></div>
       <div style="height:10px;background:#0E1720;border-radius:5px;margin-top:10px;overflow:hidden"><div id="s-niveau" style="height:100%;width:0;background:var(--vert)"></div></div>
       <div class="etat" id="s-etat"></div>
+      <div class="petit" id="s-ou" style="margin-top:6px">Ici, l'état seulement. Connecter, déconnecter, choisir la carte : Réglages › Poste et rotor › Son du poste.</div>
     </div>
-    <div class="carte" data-tuile="enregistrement" data-pli="enregistrement" data-pli-nom="Enregistrement">
+${SonEcoutePagePc.BLOC_SON}    <div class="carte" data-tuile="enregistrement" data-pli="enregistrement" data-pli-nom="Enregistrement">
       <div class="t">Enregistrement</div>
       <div class="ligne" style="margin-top:0"><button class="rouge" id="s-rec" onclick="enregistre()">● Enregistrer</button><span class="val" id="s-duree"></span></div>
       <div class="ligne rec-los-l"><label class="petit" title="Couper l'enregistrement à la fin du passage, même lancé à la main (30 s après le LOS du satellite suivi)"><input type="checkbox" class="rec-los" onchange="coupeLos(this.checked)"> Couper l'enregistrement à la fin du passage <span class="plus" aria-hidden="true">…</span></label></div>
       <div class="ligne" id="s-auto-l"><label class="petit"><input type="checkbox" id="s-auto" onchange="post('api/son/options?auto=' + (this.checked ? 1 : 0))"> Enregistrer chaque passage du satellite suivi (de l'AOS à 30 s après le LOS)</label></div>
-      <div class="ligne"><label class="petit"><input type="checkbox" id="s-aprs" onchange="post('api/son/options?aprs=' + (this.checked ? 1 : 0))"> Décoder l'APRS (AFSK 1200 bauds)</label></div>
-      <div class="ligne"><label class="petit"><input type="checkbox" id="s-sstv" onchange="post('api/son/options?sstv=' + (this.checked ? 1 : 0))"> Décoder la SSTV en direct</label></div>
+      <div id="s-tel-dec" hidden><div class="ligne"><label class="petit"><input type="checkbox" id="s-aprs" onchange="post('api/son/options?aprs=' + (this.checked ? 1 : 0))"> Décoder l'APRS (AFSK 1200 bauds)</label></div>
+      <div class="ligne"><label class="petit"><input type="checkbox" id="s-sstv" onchange="post('api/son/options?sstv=' + (this.checked ? 1 : 0))"> Décoder la SSTV en direct</label></div></div>
       <div class="petit" style="margin-top:6px" id="s-note">WAV 16 bits, à la moitié de la fréquence de la carte (24 ou 22,05 kHz). Même nom que sur le téléphone.</div>
     </div>
   </div>
@@ -2787,11 +3000,13 @@ ${TraficLeoJs.HTML}
 <!-- Live column (picture, decoder, TX state) always in view; the rest in sub-tabs. -->
 <div class="sx">
   <div class="carte sx-direct">
+      <div class="ca-slot" data-ca-mode="sstv"></div>
       <div class="t">Réception SSTV <span class="petit" id="i-mode"></span></div>
       <div class="sx-image"><img id="i-encours" alt=""></div>
       <div style="height:6px;background:#0E1720;border-radius:3px;margin-top:4px;overflow:hidden"><div id="sstv-barre" style="height:100%;width:0;background:var(--vert)"></div></div>
       <div class="pi-compte" id="sstv-prochaine" hidden role="timer" aria-live="off"></div>
       <div class="val" id="sstv-statut" style="font-size:15px"></div>
+      <div class="petit" id="sstv-idfin" hidden title="L’indicatif que la station a envoyé en FSK juste après son image (FSK ID, façon MMSSTV). Il n’a pas de somme de contrôle : à vérifier sur l’image."></div>
       <div class="avert" id="sstv-conseil" hidden></div>
       <div class="pq" id="pq-sstv" data-pq="sstv" hidden></div>
       <div class="ligne" id="sstv-repare-l" hidden style="margin-top:4px"><button class="primaire repare" id="sstv-repare" style="margin-left:0" onclick="hsRepare()"></button></div>
@@ -2816,10 +3031,10 @@ ${EncartSstvJs.HTML}  <div class="st" data-st="sstv">
     <div class="st-pan" id="sx-p-rx">
     <div class="carte">
       <div class="t">Réception</div>
-      <label class="petit" style="display:block;margin-top:0"><input type="checkbox" id="sstv-actif" onchange="post('api/sstv/reglage?actif=' + (this.checked ? 1 : 0))"> Décoder la SSTV en direct</label>
+      <div class="petit" style="margin-top:0"><span data-apt="sstv_direct">Décodage en direct</span> : <b id="sstv-actif">—</b> · <a href="#" id="sstv-vers-ecoute" onclick="event.preventDefault(); vue('son')" title="Le décodeur SSTV se lance et s'arrête dans la tuile « À l'écoute » (onglets Suivi et Son)" data-apt="hs_vers_ecoute">Lancer ou arrêter : tuile « À l'écoute »</a></div>
       <div class="ligne"><span class="petit" id="sstv-source-l">Source</span>
         <select id="sstv-source" style="flex:none;max-width:340px" onchange="sstvSource(this.value)"><option value="auto">Auto : la clé SDR si elle joue, sinon la carte son</option><option value="carte">carte son (onglet Son)</option><option value="sdr">Clé SDR</option></select></div>
-      <div class="ligne"><span class="petit">Mode</span><select id="sstv-force" style="flex:none" onchange="post('api/sstv/reglage?force=' + enc(this.value || 'auto'))"></select>
+${SstvQo100Js.LIGNE_SSTV}      <div class="ligne"><span class="petit">Mode</span><select id="sstv-force" style="flex:none" onchange="post('api/sstv/reglage?force=' + enc(this.value || 'auto'))"></select>
         <button id="sstv-caler" onclick="post('api/sstv/caler')" title="Commencer l'image tout de suite, dans le mode choisi, sans attendre l'en-tête">⚡ Caler maintenant</button>
         <button class="arret" id="sstv-abandon" hidden onclick="post('api/sstv/abandon')" title="Finir l'image en cours (gardée si assez de lignes) et écouter à nouveau">✕ Arrêter l'image</button></div>
       <div class="petit aide">Mode imposé : l'en-tête VIS n'est plus attendu. « Caler maintenant » accroche l'image sur la prochaine impulsion de synchro.</div>
@@ -2834,7 +3049,7 @@ ${EncartSstvJs.HTML}  <div class="st" data-st="sstv">
     </div>
     <div class="st-pan" id="sx-p-tx">
     <div class="carte" id="xs-carte" hidden>
-      <div class="t">Émission SSTV <span id="xs-pastille" class="pastille" style="color:var(--gris)">arrêtée</span></div>
+      <div class="t">Émission SSTV <span id="xs-pastille" class="pastille" style="color:var(--gris)">arrêtée</span><span class="pw-aff"></span></div>
       <div class="petit aide">Une image envoyée en SSTV par l’ADALM-PLUTO ou le bladeRF, en FM étroite ou en BLU, l’indicatif écrit en haut de l’image. Rien n’est émis sans ÉMETTRE puis une confirmation ; l’émission s’arrête seule une fois l’image envoyée.</div>
       <div class="ligne"><span class="petit" style="min-width:86px">Émetteur</span><select id="xs-emetteur" style="max-width:150px" onchange="xsRegle('emetteur', this.value)">
         <option value="pluto">ADALM-PLUTO</option><option value="bladerf">bladeRF 2.0</option></select></div>
@@ -2918,6 +3133,7 @@ ${EncartSstvJs.HTML}  <div class="st" data-st="sstv">
         <select id="i-vue" style="flex:none" onchange="imagesVus = ''; clVu = ''; try { localStorage.setItem('satme-sstv-vue', this.value) } catch (x) {} rendSon()" title="Par diapo : les copies d’une même diapo ensemble, la mieux notée d’abord (note 0–100 : bruit, lignes abîmées, image incomplète, glissements)">
           <option value="diapo">par diapo</option><option value="">par réception</option></select>
         <span class="petit" id="cl-calcul"></span>
+        <span id="cl-therm" class="petit" style="display:none;align-items:center;gap:6px" title="Où en est l’analyse : la mesure des images, puis la lecture des numéros par l’IA locale"><span style="display:inline-block;width:130px;height:8px;border-radius:4px;background:rgba(128,128,128,.3);overflow:hidden"><i id="cl-therm-b" style="display:block;height:100%;width:0;background:#3aa37a;transition:width .6s"></i></span><span id="cl-therm-t"></span></span>
         <button id="cl-relance" onclick="clRelance(event)" title="Mesurer à nouveau chaque image, relire le numéro au bas des diapos et refaire les groupes. Les numéros et groupes donnés à la main sont gardés (Maj+clic : les oublier aussi).">⟳ Relancer l’analyse</button>
         <a class="bouton" id="i-planche" href="planche" style="margin-left:auto" title="La planche SSTV : les images reçues posées sur un modèle, à télécharger (Carnet › Planche SSTV)">${IconesPc.svg("view_quilt", "mt-ico")} Planche SSTV ›</a></div>
       <div class="petit aide" id="gal-aide" hidden>SSDV et Geoscan : les images envoyées en paquets numériques par certains satellites (SO-127, IO-86, Geoscan…), reconstituées au fil des paquets, passage après passage ; elles grandissent ici en direct. Les décodeurs et leurs réglages : onglet Télémesure.</div>
@@ -2932,7 +3148,12 @@ ${EncartSstvJs.HTML}  <div class="st" data-st="sstv">
     <div class="carte">
       <div class="t">Décodage</div>
       <label class="petit" style="display:block;margin-top:0" title="Décodage continu : démarre une image sur ses tops de synchronisation, même sans en-tête (mode reconnu à la durée des lignes)"><input type="checkbox" id="sstv-continu" onchange="post('api/sstv/reglage?continu=' + (this.checked ? 1 : 0))"> Décodage continu <span class="plus" aria-hidden="true">…</span></label>
+      <label class="petit" style="display:block;margin-top:4px" title="Un en-tête (VIS) abîmé avec un seul bit faux est réparé, et gardé seulement si le mode obtenu est un de ceux que ce satellite envoie (tableau ci-dessous). Sans tableau pour le satellite : refusé comme avant."><input type="checkbox" id="sstv-vis" onchange="post('api/sstv/reglage?visCorrection=' + (this.checked ? 1 : 0))"> Réparer un en-tête abîmé si le mode est attendu pour ce satellite</label>
+      <details class="petit" style="margin:2px 0 0 22px"><summary style="cursor:pointer">Modes attendus par satellite</summary><div id="sstv-attendus"></div></details>
+      <div class="petit" id="sstv-vis-note" style="margin-left:22px"></div>
+      <label class="petit" style="display:block;margin-top:4px" title="Si la carte son écoutée reste sous −60 dBFS pendant 10 s, un bandeau prévient (souvent le périphérique par défaut du système, pas l'interface audio de la radio). Il n'empêche rien."><input type="checkbox" id="so-alerte-muette" onchange="post('api/son/options?alerteMuette=' + (this.checked ? 1 : 0))"> Prévenir si la carte son est muette (crête sous −60 dBFS pendant 10 s)</label>
       <label class="petit" style="display:block;margin-top:4px"><input type="checkbox" id="sstv-nettoyage" onchange="post('api/sstv/reglage?nettoyage=' + (this.checked ? 1 : 0))"> Nettoyer les images : répare les lignes et les traits perdus dans le bruit</label>
+      <label class="petit" style="display:block;margin-top:4px" title="Le son est filtré entre 1000 et 2500 Hz avant d’être démodulé : tous les tons SSTV (synchro 1200 Hz à blanc 2300 Hz) y sont, le bruit de part et d’autre (grondement, souffle de la radio) est coupé. Mesuré sur les enregistrements de la station : au re-décodage 194 images, note moyenne 86,0 → 87,1, les images faibles (sous 70) 48 → 53 ; en direct 168 images, 85,6 → 87,2, aucune ne perd plus de 3 points. Ne touche jamais l’image reçue ni les décodeurs SSDV/GENESIS ; décoché, le son est décodé tel quel (un peu plus net sur un signal parfait, plus bruité sur un signal faible)"><input type="checkbox" id="so-bande" onchange="soReglage('bande', this.checked ? 1 : 0)"> Filtre passe-bande du son SSTV <span class="petit aide-texte">(1000–2500 Hz, en direct et au re-décodage ; coché d’origine)</span></label>
       <label class="petit" style="display:block;margin-top:4px" title="À la fin de chaque image, son propre son est décodé à nouveau en entier, en arrière-plan, puis corrigé ; la version corrigée est gardée à côté (corrigees/) seulement si sa note est meilleure, l’image reçue n’est jamais modifiée"><input type="checkbox" id="so-redecode" onchange="soReglage('redecode', this.checked ? 1 : 0)"> Re-décoder chaque image à la fin <span class="petit aide-texte">(version corrigée gardée si meilleure)</span></label>
     </div>
 ${EncartSstvJs.REGLAGE}    <div class="carte" id="so-carte">
@@ -2962,6 +3183,13 @@ ${EncartSstvJs.REGLAGE}    <div class="carte" id="so-carte">
         <label class="petit" title="Noir et blanc étirés quand les deux restent en deçà (jamais plus de ×1,6)"><input type="checkbox" id="so-c_niveaux" onchange="soReglage('c_niveaux', this.checked ? 1 : 0)"> niveaux</label>
         <label class="petit" title="Des couleurs délavées ravivées (jamais plus de ×1,5)"><input type="checkbox" id="so-c_saturation" onchange="soReglage('c_saturation', this.checked ? 1 : 0)"> saturation</label></div>
       <div class="petit aide">Tout est mesuré sur l’image (visionneuse › 📊 Analyse) et corrigé d’une même règle pour tous les pixels : rien n’est inventé, une étape dont la mesure n’est pas nette n’est pas appliquée. Une version à part dans corrigees/ ; le pack ARISS prend toujours l’image reçue.</div>
+      <div class="t" style="margin-top:10px">Numéro des diapos <b class="badge-ia">IA</b> <span class="petit" style="font-weight:400">lecture de secours, locale</span></div>
+      <div class="petit" id="so-lec-etat"></div>
+      <label class="petit" style="display:block;margin-top:6px" title="Quand les gabarits ne lisent pas le numéro d’une diapo, un modèle de vision tourne sur ce poste (Ollama), une image à la fois, en arrière-plan et à basse priorité, jamais pendant le décodage ; sa lecture n’est crue que si elle colle à l’horaire ou à une autre lecture. Rien ne sort de ce poste. S’active tout seul quand Ollama et le modèle sont trouvés."><input type="checkbox" id="so-lec-on" onchange="soLecRegle('coupe=' + (this.checked ? 0 : 1))"> <b>Lecture du numéro par IA locale (Ollama)</b> <span class="petit aide-texte">(automatique si Ollama et le modèle sont là)</span></label>
+      <div class="ligne" style="margin-top:2px"><label class="petit">Adresse <input id="so-lec-url" style="max-width:210px" onchange="soLecRegle('url=' + enc(this.value))"></label> <label class="petit">Modèle <input id="so-lec-mod" style="max-width:140px" onchange="soLecRegle('modele=' + enc(this.value))"></label></div>
+      <div id="so-lec-install"></div>
+      <div class="petit aide-texte">Ollama et le modèle s’installent ci-dessus en un clic (ou à la main : <code>ollama pull qwen2.5vl:7b</code>, reconnu tout seul). Les gabarits de numéros appris par ce poste restent privés ; <a href="#" onclick="soLecOublie(); return false">tout oublier</a>.</div>
+      <div class="ligne"><button onclick="soLecHistorique()" title="D’origine, seules les images des dernières 24 h de la série en cours sont lues par l’IA. Ce bouton y ajoute les images plus anciennes dont le numéro n’est pas lu ; elles ne sont lues que lorsque rien n’est en ondes.">Relire l’historique</button> <span class="petit" id="so-lec-hist"></span></div>
       <div class="t" style="margin-top:10px">Débruitage <b class="badge-ia">IA</b> <span class="petit" style="font-weight:400">facultatif, jamais d’origine</span></div>
       <div class="petit" id="so-ia-etat"></div>
       <div id="so-ia-barre-f" style="height:6px;background:#0E1720;border-radius:3px;margin-top:6px;overflow:hidden" hidden><div id="so-ia-barre" style="height:100%;width:0;background:var(--cyan)"></div></div>
@@ -2971,9 +3199,12 @@ ${EncartSstvJs.REGLAGE}    <div class="carte" id="so-carte">
       <div class="ligne" style="margin-top:2px"><label class="petit" title="Une image propre n’est pas touchée. Le bruit est celui de 📊 Analyse (visionneuse) : l’écart type de la luminance, en niveaux. Sur 215 images de l’ISS : médiane 4 ; sous 5 la note moyenne est de 80 à 85, à partir de 5 de 65."><input type="checkbox" id="so-ia_seuil_on" onchange="soReglage('ia_seuil_on', this.checked ? 1 : 0)"> seulement si le bruit atteint</label>
         <input id="so-ia_seuil" type="number" min="0" max="30" step="0.5" style="max-width:64px" onchange="soReglage('ia_seuil', this.value)"> <span class="petit">niveaux (σ de la luminance, comme 📊 Analyse › Bruit)</span></div>
       <div class="petit" id="so-ia-auto-etat"></div>
+      <label class="petit" style="display:block;margin-top:8px" title="Coché d’origine : une image passée par l’IA porte « IA » sur les planches (légende, coin, texte du traitement). Décoché, les planches exportées (PNG, PDF, planche web, partage) n’écrivent plus « IA » ; le badge « IA » de la galerie et les informations enregistrées de l’image restent, et la mention reste à votre charge."><input type="checkbox" id="so-mention_ia" onchange="soReglage('mention_ia', this.checked ? 1 : 0)"> <b>Mentionner « IA » sur les planches</b> <span class="petit aide-texte">(coché d’origine ; ne change ni la galerie ni les données de l’image)</span></label>
       <div class="ligne" style="margin-top:8px"><span class="petit" title="L’image débruitée mêlée à l’image d’avant : 100 % l’IA seule, 50 % moitié-moitié (un grain plus naturel), 0 % rien">Force</span>
         <input type="range" id="so-ia_force" min="0" max="100" step="5" style="width:140px" oninput="txt('so-ia_force-v', this.value + ' %')" onchange="soReglage('ia_force', this.value)"><span class="petit" id="so-ia_force-v" style="min-width:40px"></span>
         <span class="petit">Ordre</span><select id="so-ia_avant" style="flex:none" onchange="soReglage('ia_avant', this.value)" title="Avec « Couleurs corrigées » : l’IA après (les couleurs mesurées sur l’image reçue), ou avant (mesurées sur l’image débruitée, plus nette)"><option value="0">après les couleurs</option><option value="1">avant les couleurs</option></select></div>
+      <div class="ligne"><span class="petit" title="Le modèle lisse l’image en la débruitant : un masque flou doux (rayon 1 px) redonne du contraste aux bords, après l’IA. 100 % : le masque essayé sur 13 images ; 80 % d’origine ; 0 % : désactivé. L’image reste étiquetée « IA » : c’est une retouche de l’IA, jamais appliquée à l’image reçue. Changer ce réglage refait les versions IA.">Netteté après IA</span>
+        <input type="range" id="so-ia_nettete" min="0" max="150" step="10" style="width:140px" oninput="txt('so-ia_nettete-v', this.value + ' %')" onchange="soReglage('ia_nettete', this.value)"><span class="petit" id="so-ia_nettete-v" style="min-width:40px"></span></div>
       <div class="ligne"><span class="petit" title="Le côté d’une tuile au plus : une image plus grande est découpée. Plus petit : moins de mémoire, plus de temps. 640 : toute image SSTV jusqu’au PD 120 en une seule tuile">Tuiles</span><select id="so-ia_tuile" style="flex:none" onchange="soReglage('ia_tuile', this.value)"></select>
         <span class="petit" title="Le chevauchement des tuiles, fondu : plus large, des raccords moins visibles">recouvrement</span><select id="so-ia_recouvrement" style="flex:none" onchange="soReglage('ia_recouvrement', this.value)"></select>
         <span class="petit" title="Les fils du processeur pour l’IA. Automatique : la moitié, 8 au plus (l’autre moitié pour le reste de la station)">fils de calcul</span><select id="so-ia_fils" style="flex:none" onchange="soReglage('ia_fils', this.value)"></select></div>
@@ -3001,7 +3232,12 @@ ${EncartSstvJs.REGLAGE}    <div class="carte" id="so-carte">
 </div>
 <div class="vue" id="v-aprs" hidden>
 <div class="plein" style="padding:12px 16px">
+<div class="ligne" style="margin-bottom:6px"><button type="button" class="primaire" id="a-ecoute" onclick="aprsEcouteBascule()" title="Démarre ou arrête le décodeur APRS (AFSK 1200 bauds) sur le son du poste">Écouter l’APRS</button><span class="petit" id="a-ecoute-t" role="status">décodeur arrêté</span>${ModeDirectJs.BOUTON}<span class="petit">APRS en terrestre (144,800 MHz), sur le poste, sans satellite</span></div>
+${ModeDirectJs.bandeau("aprs")}
+<div class="ca-slot" data-ca-mode="aprs"></div>
 ${AprsCarteJs.HTML}
+${AprsEmissionJs.HTML}
+${AprsOtaJs.HTML}
   <details class="carte" id="kiss-carte">
     <summary class="t" style="cursor:pointer;margin:0">Radio APRS en KISS (TH-D72, TM-D710, Mobilinkd…) <span id="kiss-pastille" class="pastille coupe">déconnectée</span></summary>
     <div class="ligne"><select id="kiss-port" style="flex:1"></select>
@@ -3014,6 +3250,8 @@ ${AprsCarteJs.HTML}
     <div class="petit" id="kiss-etat" style="margin-top:6px"></div>
     <div class="petit aide" style="margin-top:4px">La radio décode elle-même ; ses trames arrivent ici avec les autres. Elle n'émet que ce qui est demandé ci-dessous. Déconnectée, elle revient comme avant.</div>
     <div class="t" style="margin-top:12px">Émettre par la radio <span class="petit" id="kiss-source"></span></div>
+    <div class="ligne" id="kiss-arme-l" hidden style="margin-top:0">
+      <span class="pastille coupe" id="kiss-arme-p">indicatif manquant</span></div>
     <div class="ligne" style="margin-top:0">
       <select id="kiss-type" style="flex:none" onchange="kType()"><option value="message">Message</option><option value="position">Ma position</option><option value="statut">Statut</option></select>
       <input id="kiss-dest" placeholder="À (indicatif)" style="max-width:130px;text-transform:uppercase">
@@ -3021,14 +3259,14 @@ ${AprsCarteJs.HTML}
     <div class="ligne"><span class="petit">Chemin</span>
       <select id="kiss-chemin" style="flex:none"><option value="">selon l'écoute</option><option value="ARISS">ISS (ARISS)</option><option value="WIDE">au sol (WIDE1-1,WIDE2-1)</option></select>
       <label class="petit" id="kiss-numero-l"><input type="checkbox" id="kiss-numero" checked> numéroté (accusé de réception)</label>
-      <button class="rouge" onclick="kEmet()">Émettre</button></div>
+      <label class="petit" id="kiss-pos-l" hidden title="Position jointe à cette trame seulement. « aucune » par défaut, et remis à « aucune » après chaque envoi.">position
+        <select id="kiss-pos" style="flex:none"><option value="aucune" selected>aucune</option><option value="floue">floue (moins de 500 m)</option><option value="exacte">exacte</option></select></label>
+      <button class="rouge" onclick="kEmet()">Émettre cette trame</button></div>
     <label class="petit" style="display:block;margin-top:6px" id="kiss-confirme-l"><input type="checkbox" id="kiss-confirme"> La radio est sur 145,825 MHz (ISS) ou 144,800 MHz, en FM (SatMe n'a pas pu lire sa fréquence)</label>
     <div class="petit" id="kiss-envoi" style="margin-top:6px"></div>
-    <div class="ligne"><span class="petit">SSID</span><select id="kiss-ssid" style="flex:none" onchange="kPost('reglage?ssid=' + this.value)"></select>
-      <label class="petit"><input type="checkbox" id="kiss-floue" onchange="kPost('reglage?floue=' + (this.checked ? 1 : 0))"> position approchée (à moins de 500 m)</label></div>
-    <label class="petit" style="display:block;margin-top:4px"><input type="checkbox" id="kiss-balise" onchange="kPost('reglage?balise=' + (this.checked ? 1 : 0))">
-      Balise ISS pour ce passage : ma position une fois, l'ISS à 15° — seulement quand SatMe a lu la radio sur 145,825 ; se décoche au LOS</label>
-    <div class="petit aide" style="margin-top:4px">Une trame toutes les 20 s au plus : le digipeater de l'ISS est partagé par tout un continent.</div>
+    <div class="ligne"><span class="petit">SSID</span><select id="kiss-ssid" style="flex:none" onchange="kPost('reglage?ssid=' + this.value)"></select></div>
+    <div class="petit aide" style="margin-top:4px">Un clic, une trame : aucune balise, rien ne part seul. Une trame toutes les 20 s au plus (le digipeater de l'ISS est partagé par tout un continent). Aucune position n'est jointe, sauf choix explicite pour la trame « Ma position ».</div>
+    <div class="petit" id="kiss-journal" style="margin-top:4px"></div>
   </details>
   <details class="carte" id="igate-carte">
     <summary class="t" style="cursor:pointer;margin:0">iGate APRS-IS · réception seule <span id="igate-pastille" class="pastille coupe">coupé</span></summary>
@@ -3036,7 +3274,7 @@ ${AprsCarteJs.HTML}
     <div class="ligne"><span class="petit" style="flex:none;width:70px">Serveur</span><input id="igate-serveur" placeholder="euro.aprs2.net:14580" style="flex:1"></div>
     <div class="ligne"><span class="petit" style="flex:none;width:70px">Indicatif</span><input id="igate-indicatif" placeholder="F4XYZ-10" style="flex:1;text-transform:uppercase">
       <input id="igate-passcode" type="password" autocomplete="off" inputmode="numeric" placeholder="Passcode APRS-IS" style="flex:1"></div>
-    <div class="ligne"><button class="primaire" onclick="igGarde()">Enregistrer</button><button onclick="igPost('passcodeEfface=1')" title="Oublier le passcode enregistré sur ce PC">Oublier le passcode</button><span class="petit" id="igate-reg"></span></div>
+    <div class="ligne"><button class="primaire" onclick="igGarde()">Enregistrer</button><button onclick="igCalcule()" title="Calcule le passcode APRS-IS de l'indicatif ci-dessus (calcul public, sans réseau) et le met dans la case ; Enregistrer le garde">Calculer le passcode</button><button onclick="igPost('passcodeEfface=1')" title="Oublier le passcode enregistré sur ce PC">Oublier le passcode</button><span class="petit" id="igate-reg"></span></div>
     <div class="petit" id="igate-etat" style="margin-top:6px"></div>
     <div class="petit" id="igate-refus" style="margin-top:4px"></div>
     <div class="petit" id="igate-derniers" style="margin-top:4px;font-family:var(--mono, monospace);word-break:break-all"></div>
@@ -3069,6 +3307,7 @@ ${AprsCarteJs.HTML}
     <summary class="t" style="cursor:pointer;margin:0">Trames reçues (7 jours)
       <span class="petit"><span id="a-n">0</span> trames · <span id="a-stations">0</span> stations · <span id="a-iss">0</span> par l'ISS · <span id="a-loin">—</span> km au plus loin</span></summary>
     <div class="ligne"><input id="a-filtre" placeholder="Filtrer : indicatif, message…"><label class="petit"><input type="checkbox" id="a-isss"> par l'ISS seulement</label></div>
+    <div class="petit" id="a-decodeur" title="Le décodeur depuis son démarrage : trames entendues justes, réparées (un ou deux bits retournés, le contrôle retombant juste), reçues en FX.25 ou IL2P"></div>
     <div style="max-height:calc(100vh - 250px);overflow:auto">
       <table><thead><tr><th>Heure</th><th>Station</th><th>Type</th><th>Locator</th><th>km</th><th>Chemin</th><th>Texte</th></tr></thead><tbody id="a-liste"></tbody></table>
     </div>
@@ -3260,16 +3499,20 @@ ${DiplomesJs.HTML}${CalendrierJs.HTML}</div>
 </div>
 </div>
 <div class="vue" id="v-frise" hidden>
-<div style="padding:12px 16px">
+<style>${OngletsCreuxPagePc.STYLE}</style>
+<div class="cx-frise">
   <div class="carte">
     <div class="ligne" style="margin-top:0"><span class="t" style="margin:0">Frise des passages</span>
       <span class="petit aide-texte">les ★ favoris, le satellite suivi et ceux de l'agenda · 🤖 passage de l'auto-pilote SSTV · clic : le suivre</span>
-      <select id="f-h" style="margin-left:auto;max-width:120px" onchange="chargeFrise()"><option value="6">6 h</option><option value="12" selected>12 h</option><option value="24">24 h</option><option value="48">48 h</option></select></div>
-    <canvas id="f-canvas" style="width:100%;display:block;margin-top:8px;cursor:pointer"></canvas>
+      <span class="cx-seg" id="f-durees" role="group" aria-label="Durée de la frise" style="margin-left:auto"><button type="button" data-h="6" onclick="cxDuree(6)">6 h</button><button type="button" data-h="12" onclick="cxDuree(12)">12 h</button><button type="button" data-h="24" onclick="cxDuree(24)">24 h</button><button type="button" data-h="48" onclick="cxDuree(48)">48 h</button></span>
+      <select id="f-h" hidden aria-hidden="true" onchange="chargeFrise()"><option value="6">6 h</option><option value="12" selected>12 h</option><option value="24">24 h</option><option value="48">48 h</option></select></div>
+    <div class="cx-resume" id="f-resume" role="status"></div>
+    <div class="cx-frise-zone" id="f-zone"><canvas id="f-canvas" style="width:100%;display:block;cursor:pointer"></canvas><div class="cx-bulle" id="f-bulle" hidden></div></div>
   </div>
 </div>
 </div>
 ${OngletSked.HTML}
+${OngletPlanning.HTML}
 <div class="vue" id="v-datv" hidden>
 <div id="d-pt" class="d-pt" hidden role="dialog" aria-label="Pointage de la parabole">
   <div class="pt-haut"><span id="pt-etat" class="pt-etat">—</span><span id="pt-freq" class="pt-freq"></span>
@@ -3415,7 +3658,7 @@ ${OngletSked.HTML}
         <span id="d-vu-boite" class="paire" style="gap:6px;align-items:center" hidden><canvas id="d-vu" class="d-vu" width="140" height="18" title="Niveau du son DATV en dB pleine échelle : barre = crête du moment, trait = crête tenue 1,5 s ; « M » quand les deux voies sont identiques"></canvas>
           <input type="range" id="d-vol" min="0" max="200" value="100" style="width:90px;flex:none" title="Volume du son DATV sur ce PC (et vers « Écouter ici »)" oninput="txt('d-vol-v', this.value + ' %')" onchange="dSonLocal('volume=' + this.value)"><span class="petit" id="d-vol-v"></span></span>
         <span class="petit" id="d-vu-etat"></span></div>
-      <details id="d-ua"><summary class="petit" style="cursor:pointer">Accord par UDP</summary>
+      <div class="dq-plus"><details id="d-ua"><summary class="petit" style="cursor:pointer">Accord par UDP</summary>
         <div class="ligne" style="flex-wrap:wrap;gap:4px 10px"><label class="petit" title="Un autre programme peut demander un accord par un datagramme UDP texte, par exemple « FREQ=10494750;SR=1500;OL=9750000 » (kHz, kS/s, kHz ; ENTREE=A ou B en option) ou « [GlobalMsg],Freq=10491500,Offset=9750000,Srate=1500 ». Réception seulement : rien n’est jamais répondu ni émis, l’alimentation du LNB n’est jamais changée, une demande toutes les 2 s au plus."><input type="checkbox" id="d-ua-on" onchange="dAccordUdp()"> Écouter les demandes d’accord sur le port</label>
           <input id="d-ua-port" style="max-width:70px" onchange="dAccordUdp()">
           <label class="petit" id="d-ua-res-l" title="Accepter aussi les machines du réseau local (seulement avec --reseau) ; sinon ce PC seulement"><input type="checkbox" id="d-ua-res" onchange="dAccordUdp()"> réseau local</label></div>
@@ -3427,7 +3670,7 @@ ${OngletSked.HTML}
           <select id="d-lm-attente" style="max-width:230px" onchange="dOption('attente=' + this.value)"><option value="0">auto (5 s ; plus en balayant les bas débits)</option><option value="10000">10 s</option><option value="20000">20 s</option><option value="30000">30 s</option></select></div>
         <label class="petit" style="display:block" title="ffmpeg et ffplay jettent les paquets que le démultiplexeur sait abîmés (+discardcorrupt), ignorent les erreurs au lieu de s’y arrêter (-err_detect ignore_err) et devinent les morceaux d’image perdus d’après le mouvement autour (-ec guess_mvs+deblock). Moins de gris et de blocs sur un signal juste ; pris au redémarrage des lecteurs."><input type="checkbox" id="d-tolerant" onchange="dOption('tolerant=' + (this.checked ? 1 : 0))"> Décodage tolérant (flux abîmés)</label>
         <div class="petit aide">Recherche et attente : pris au prochain « Recevoir », transmis au SatMe-Node (un node plus ancien les ignore). Sources : manuel de LongMynd (BATC).</div>
-      </details>
+      </details></div>
       <div class="ligne"><button class="primaire" data-marche="d" onclick="dDemarre()">Recevoir</button><button class="arret" data-arret="d" hidden onclick="dPost('arrete')">Arrêter</button>
         <button id="d-benr" onclick="dEnregistre()">Enregistrer</button><button onclick="dPhoto()" title="L’image reçue, enregistrée en PNG sur cet ordinateur">Photo</button><button onclick="dPost('vlc')" title="Le même flux dans VLC, pleine qualité">VLC</button></div>
       <div class="etat" id="d-msg"></div>
@@ -3695,7 +3938,7 @@ ${BalisesQo100Js.HTML}    <div class="carte" id="d-chat-carte">
           <span id="o-leila" class="o-leila" hidden title="La sirène LEILA de la station sol : la station écoutée émet plus fort que les balises et doit baisser sa puissance.">⚠ LEILA</span>
         </div>
         <div class="tq-etat" id="tq-etapes"></div>
-        <div class="avert" id="tq-msg"></div>
+${SstvQo100Js.LIGNE_COCKPIT}        <div class="avert" id="tq-msg"></div>
 ${SoleilQo100Js.LIGNE}        <div class="ligne" id="tq-datv-l" hidden style="margin-top:2px"><button class="primaire" id="tq-datv" onclick="tqRendDatv()" title="Arrêter la réception DATV (réception seulement), puis démarrer QO-100 sur ce récepteur">■ Arrêter la DATV, puis QO-100</button></div>
         <div class="tq-urgence" id="tq-urgence" hidden></div>
         <div class="tq-freq">
@@ -3717,6 +3960,7 @@ ${SoleilQo100Js.LIGNE}        <div class="ligne" id="tq-datv-l" hidden style="ma
         <div class="ligne bouton-gr">
           <button onclick="qPas(-1000)">−1 k</button><button onclick="qPas(-100)">−100</button><button onclick="qPas(100)">+100</button><button onclick="qPas(1000)">+1 k</button>
           <button id="o-bbalise" onclick="qPost('balise')">Balise médiane</button><button onclick="qPost('centre')">Centre</button>
+          <button id="o-bcaleft8" onclick="qCaleFt8(this)" title="Se cale sur la balise (jusqu'à 3 mesures), puis règle la réception sur 10 489,540 USB et lance le décodeur FT8. Réception seule.">📡 Caler FT8</button>
           <input id="o-aller" placeholder="10489,688" style="max-width:110px" title="Aller à (MHz ciel)"><button onclick="qAller()">Aller</button></div>
         <div class="ligne tq-son">
           <label class="petit"><input type="checkbox" id="tq-hp" onchange="rRegle('son=' + (this.checked ? 1 : 0)).then(tqTic)"> Haut-parleur du PC</label>
@@ -3758,7 +4002,7 @@ ${SoleilQo100Js.LIGNE}        <div class="ligne" id="tq-datv-l" hidden style="ma
           <div class="aide"><b>PSK31 / RTTY</b> : le son du récepteur principal décodé. PSK31 (BPSK 31,25 Bd, varicode) écouté à 1 000 Hz, RTTY (ITA2, 45,45 Bd et 170 Hz d’écart par défaut ; 50 / 75 Bd, 425 / 850 Hz au choix) centré à 1 500 Hz : là où un clic sur un signal reconnu de la cascade le met. L’AFC suit ±50 Hz ; le silencieux n’écrit rien tant que la qualité de décision est basse (S/B dans la bande du signal, IMD mesurée sur le « idle » PSK31). Chaque ligne porte son heure UTC ; ton indicatif en rose, les autres un clic pour la saisie. Un signal à part se décode aussi sur un canal des « Décodeurs multiples ». Réception seulement.</div>
         </div>
         <div id="tq-d-sstv" hidden>
-          <div class="ligne" style="margin:0"><button onclick="post('api/sstv/caler').then(ticSon)" title="Commencer l'image maintenant, sans attendre son entête">Caler maintenant</button>
+${SstvQo100Js.LIGNE_DOCK}          <div class="ligne" style="margin:0"><button onclick="post('api/sstv/caler').then(ticSon)" title="Commencer l'image maintenant, sans attendre son entête">Caler maintenant</button>
             <span class="petit" id="tq-sstv-etat"></span><button style="margin-left:auto" onclick="vue('sstv')">Onglet SSTV ›</button></div>
           <img id="tq-sstv-img" alt="" class="tq-sstv-img">
         </div>
@@ -3767,14 +4011,19 @@ ${SoleilQo100Js.LIGNE}        <div class="ligne" id="tq-datv-l" hidden style="ma
       <div class="carte tq-chute">
         <div class="t" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><span>Transpondeur à bande étroite</span>
           <span class="petit" id="tq-cl-etat" style="text-transform:none;letter-spacing:0"></span>
-          <span style="margin-left:auto;text-transform:none;letter-spacing:0;display:inline-flex;gap:4px"><button class="sp-b" id="tq-b-aff" onclick="affOuvre(this, 'qo100')" title="Affichage : palette, contraste et luminosité de la cascade, drapeaux des mémoires">${IconesPc.svg("tune")}<span>Affichage</span></button><button class="sp-b" id="tq-b-mem" onclick="memOuvre(this, 'qo100')" title="Les mémoires du récepteur (étiquette « QO-100 » pour celles d'ici)">${IconesPc.svg("save")}<span>Mémoires</span></button><button class="sp-b" id="tq-b-niv" onclick="nivOuvre(this, 'qo100')" title="Niveau dans le temps, balise sur 24 h, bruit solaire">${IconesPc.svg("timeline")}<span>Mesures</span></button></span>
+
+          <span style="margin-left:auto;text-transform:none;letter-spacing:0;display:inline-flex;gap:4px"><button class="sp-b" id="tq-b-aff" onclick="affOuvre(this, 'qo100')" title="Affichage : palette, contraste et luminosité de la cascade, drapeaux des mémoires">${IconesPc.svg("tune")}<span>Affichage</span></button><button class="sp-b" id="tq-b-mem" onclick="memOuvre(this, 'qo100')" title="Les mémoires du récepteur (étiquette « QO-100 » pour celles d'ici)">${IconesPc.svg("save")}<span>Mémoires</span></button><button class="sp-b" id="tq-b-niv" onclick="nivOuvre(this, 'qo100')" title="Niveau dans le temps, balise sur 24 h, bruit solaire">${IconesPc.svg("timeline")}<span>Mesures</span></button><button class="sp-b" id="tq-phf-b" onclick="PHF && !PHF.fermee ? phfFerme() : phfOuvre()" aria-pressed="false" title="La phonie écrite, dans une fenêtre flottante que l’on déplace">🗨<span>Phonie</span></button></span>
           <span style="text-transform:none;letter-spacing:0" class="petit">Largeur
             <select id="tq-zoom" style="flex:none" onchange="tqZoom(+this.value)"><option value="500000">500 kHz</option><option value="200000">200 kHz</option><option value="100000">100 kHz</option><option value="50000">50 kHz</option><option value="20000">20 kHz</option></select></span></div>
+        <div class="tq-tout-ligne"><label class="petit" id="tq-tout-l" hidden title="SatMe place lui-même des canaux de « Décodeurs multiples » sur les signaux reconnus (FT8 d’abord, puis PSK, RTTY, FT4 ; une phonie si la transcription tourne) et lance le skimmer CW sur le segment CW, autant que ce PC le permet. Réception seulement."><input type="checkbox" id="tq-tout" onchange="tqTout(this.checked)"> Décoder tout le transpondeur</label>
+          <span class="petit" id="tq-tout-info"></span></div>
         <canvas id="o-reglette" class="tq-reglette" style="width:100%;display:block;cursor:crosshair" title="Cliquer ou glisser pour s'y poser · molette ±100 Hz"></canvas>
-        <canvas id="o-pano" class="tq-pano" title="Le transpondeur vu par le récepteur : cliquer un signal pour s'y accorder dans son mode"></canvas>
+        <canvas id="o-pano" class="tq-pano" aria-label="Cascade du transpondeur : chaque signal étiqueté ; un clic sur une étiquette y accorde le récepteur, « Décoder » le décode à part ; molette : zoom, glisser : déplacer"></canvas>
+        <div id="o-pano-bulle" class="tq-bulle" hidden></div>
         <div class="petit" id="o-pano-msg"></div>
         <div id="tq-legende" class="tq-legende"></div>
         <div id="tq-signaux" class="tq-signaux"></div>
+        <div id="tq-spots" class="tq-spots" hidden></div>
         <canvas id="o-loupe" class="tq-loupe" style="width:100%;display:block;margin-top:4px;cursor:crosshair" title="± 25 kHz autour de l'accord : cliquer pour s'y poser"></canvas>
         <div class="paire" style="margin-top:8px"><b id="o-seg"></b><span class="petit" id="o-larg"></span><span id="o-interdit" class="rose" style="font-weight:700"></span></div>
         <div class="petit" id="o-avert" style="margin-top:2px"></div>
@@ -3801,7 +4050,7 @@ ${SoleilQo100Js.LIGNE}        <div class="ligne" id="tq-datv-l" hidden style="ma
           <li>La <b>balise médiane</b> est la référence : si l'écart est grand, coche le calage automatique.</li>
         </ol>
       </div>
-      <div id="ptx-slot-qo"></div>
+${VaraSatJs.CARTE}      <div id="ptx-slot-qo"></div>
       <div class="carte ptx" id="btx" hidden tabindex="0" aria-label="Émission bande étroite par le Pluto : maintenir PTT, ou la barre d’espace le panneau sélectionné">
         <div class="t">Émission Pluto · QO-100 <span class="ptx-etat" id="btx-etat">—</span><span class="petit" id="btx-qui"></span>
           <span class="petit" style="margin-left:auto;text-transform:none;letter-spacing:0" id="btx-profil"></span></div>
@@ -3833,6 +4082,7 @@ ${SoleilQo100Js.LIGNE}        <div class="ligne" id="tq-datv-l" hidden style="ma
           <div class="ptx-l2" style="margin-top:2px"><span class="petit">Lui</span><input id="btx-lui" style="width:90px" placeholder="DL1ABC" aria-label="Indicatif du correspondant ({LUI})" title="L’indicatif du correspondant, mis à la place de {LUI} dans les mémoires" onchange="bxRegle('lui=' + enc(this.value))">
             <span class="petit">RST</span><input id="btx-rst" style="width:44px" aria-label="Report envoyé ({RST})" title="Le report envoyé, mis à la place de {RST}" onchange="bxRegle('rst=' + enc(this.value))">
             <label class="petit" title="Chaque touche tapée dans le texte CW part tout de suite (le PTT pris à la première, rendu quand tout est parti) ; Entrée n’est plus nécessaire"><input type="checkbox" id="btx-frappe"> frappe directe</label></div>
+          <div class="btx-tampon" id="btx-tampon" hidden title="Frappe directe : en gris ce qui est déjà parti, en clair ce qui attend (Retour arrière le corrige, Échap vide tout et arrête)"><span class="btx-t-parti" id="btx-t-parti"></span><span class="btx-t-reste" id="btx-t-reste"></span></div>
           <div class="btx-mem" id="btx-mem" role="group" aria-label="Mémoires CW (Alt+1 à Alt+6, le panneau sélectionné)"></div>
         </div>
         <div id="btx-voix" class="btx-mem" hidden role="group" aria-label="Mémoires vocales"></div>
@@ -3999,7 +4249,7 @@ ${SoleilQo100Js.LIGNE}        <div class="ligne" id="tq-datv-l" hidden style="ma
         <details style="margin-top:8px"><summary class="petit" style="cursor:pointer">Mémoires CW</summary>
           <div class="petit aide">Champs : <code>{MOI}</code> ton indicatif, <code>{LUI}</code> le correspondant (case « Lui » du panneau), <code>{LOC}</code> ton locator, <code>{RST}</code> le report. Prosignes : <code>&lt;AR&gt;</code> <code>&lt;SK&gt;</code> <code>&lt;BT&gt;</code> <code>&lt;KN&gt;</code> <code>&lt;BK&gt;</code>. Un clic sur une mémoire du panneau (ou Alt+1 à Alt+6) l’émet, le PTT pris et rendu tout seul.</div>
           <div id="bxo-cw"></div>
-          <div class="ligne"><button onclick="if (confirm('Remettre les six mémoires CW d’origine ?')) bxRegle('cwMemDefaut=1')">Remettre d’origine</button></div>
+          <div class="ligne"><button onclick="msgSiOui('Remettre les six mémoires CW d’origine ?', () => bxRegle('cwMemDefaut=1'))">Remettre d’origine</button></div>
         </details>
         <details style="margin-top:6px"><summary class="petit" style="cursor:pointer">Mémoires vocales</summary>
           <div class="petit aide">Quatre enregistrements de 30 s au plus (un appel CQ, ton indicatif et ton locator), faits avec le micro de ce navigateur. Un clic sur ▶ dans le panneau « Émission Pluto » (en BLU) l’émet : le PTT pris, puis rendu à la fin. Enregistrer n’émet rien.</div>
@@ -4008,7 +4258,7 @@ ${SoleilQo100Js.LIGNE}        <div class="ligne" id="tq-datv-l" hidden style="ma
         </details>
         <details style="margin-top:6px" id="bxo-jd"><summary class="petit" style="cursor:pointer">Journal des émissions <span id="bxo-air"></span></summary>
           <div style="overflow-x:auto"><table class="bxo-jr"><thead><tr><th>Heure</th><th>Durée</th><th>Mode</th><th>Montée</th><th>Vers</th><th>Source</th><th>Gain</th><th>Max / balise</th><th>Fin</th></tr></thead><tbody id="bxo-jr"></tbody></table></div>
-          <div class="ligne"><a href="api/be/journal.csv" download="emissions-qo100.csv"><button>⤓ CSV</button></a><button id="bxo-jr-x" onclick="if (confirm('Effacer le journal des émissions ?')) bxRegle('journalEfface=1')">Effacer</button></div>
+          <div class="ligne"><a href="api/be/journal.csv" download="emissions-qo100.csv"><button>⤓ CSV</button></a><button id="bxo-jr-x" onclick="msgSiOui('Effacer le journal des émissions ?', () => bxRegle('journalEfface=1'))">Effacer</button></div>
         </details>
       </div>
         </div>
@@ -4022,7 +4272,7 @@ ${SoleilQo100Js.TABLEAU}      </div>
     </div>
   </div>
 </div>
-</div>
+${CockpitQoPagePc.BLOC}</div>
 <div class="vue" id="v-montage" hidden>
 <div class="mt">
   <div class="carte mt-palette" id="mt-palette" hidden>
@@ -4150,6 +4400,7 @@ ${SoleilQo100Js.TABLEAU}      </div>
   </div>
 </div>
 </div>
+${FonctionsPosteJs.HTML}
 <div class="vue" id="v-noeud" hidden>
 <div class="nx">
   <div class="nx-sans" id="nx-sans" hidden>
@@ -4423,7 +4674,7 @@ ${SoleilQo100Js.TABLEAU}      </div>
   </div>
   <div class="carte s2-droite">
     <div id="s2-fix" class="petit">Aucune trame encore : démarre la réception sur la fréquence d'une sonde en vol.</div>
-    <div class="ligne"><button onclick="sExporte(0)">GPX</button><button onclick="sExporte(1)">KML</button><button onclick="if (confirm('Oublier ce vol ?')) sPost('oublie')">Oublier le vol</button></div>
+    <div class="ligne"><button onclick="sExporte(0)">GPX</button><button onclick="sExporte(1)">KML</button><button onclick="msgSiOui('Oublier ce vol ?', () => sPost('oublie'))">Oublier le vol</button></div>
     <div class="s2-carte"><canvas id="s2-carte" title="Glisser, molette, double-clic pour recadrer"></canvas></div>
   </div>
 </div>
@@ -4444,6 +4695,7 @@ ${SoleilQo100Js.TABLEAU}      </div>
     <label><input type="checkbox" data-cg="nuit" checked> Jour et nuit</label>
     <label><input type="checkbox" data-cg="aurore" checked> Aurore prévue</label>
     <label><input type="checkbox" data-cg="diff" checked> Diffusion par avions</label>
+    <label id="cg-lune-l" title="Le point sous la Lune, la zone d’où on la voit (centre au-dessus de l’horizon géométrique), et le locator DX de l’onglet EME s’il est saisi"><input type="checkbox" data-cg="lune"> La Lune (EME)</label>
     <label class="cg-l">Cercles <select id="cg-cercles"><option value="0">aucun</option><option value="100">100 km</option><option value="250">250 km</option><option value="500" selected>500 km</option><option value="1000">1000 km</option></select></label>
     <label class="cg-osm"><input type="checkbox" id="cg-osm"> Fond OpenStreetMap (Internet)</label>
     <div class="petit aide">Le fond est le trait de côte que SatMe porte (Natural Earth, domaine public) : la carte marche sans Internet. « Fond OpenStreetMap » charge les tuiles dans ce navigateur, directement depuis tile.openstreetmap.org (rien ne passe par SatMe-PC) ; décoché, aucune requête ne part. Les couches : satellites favoris et suivi (empreinte, trace au sol), stations APRS entendues, la sonde suivie, les avions de l'onglet Avions, les navires de l'onglet Navires, les stations DATV dont la carte ou la fiche QRZ donne le locator, les locators du carnet, la ligne jour/nuit, l'ovale d'aurore prévu (la dernière météo spatiale reçue).</div>
@@ -4471,7 +4723,7 @@ ${OngletOrbites.HTML}
         <span class="petit">port</span><input id="av-port" style="max-width:80px" onchange="avRegle('port=' + enc(this.value))"></div>
       <div class="ligne"><span class="petit" style="min-width:70px">Gain</span><select id="av-gain" onchange="avRegle('gain=' + this.value)"><option value="-1">automatique</option><option value="496">49,6 dB</option><option value="400">40 dB</option><option value="300">30 dB</option><option value="200">20 dB</option></select>
         <label class="petit"><input type="checkbox" id="av-corrige" onchange="avRegle('corrige=' + (this.checked ? 1 : 0))"> réparer 1 bit faux</label></div>
-      <div class="ligne"><button class="primaire" data-marche="av" onclick="avPost('demarre')">Recevoir</button><button id="av-prendre" hidden onclick="if (confirm('Arrêter la réception en cours sur la clé SDR et la prendre pour l\'ADS-B ?')) avPost('demarre?prendre=1')">Prendre la clé</button><button class="arret" data-arret="av" hidden onclick="avPost('arrete')">Arrêter</button>
+      <div class="ligne"><button class="primaire" data-marche="av" onclick="avPost('demarre')">Recevoir</button><button id="av-prendre" hidden onclick="msgSiOui('Arrêter la réception en cours sur la clé SDR et la prendre pour l\'ADS-B ?', () => avPost('demarre?prendre=1'))">Prendre la clé</button><button class="arret" data-arret="av" hidden onclick="avPost('arrete')">Arrêter</button>
         <span class="petit" id="av-info"></span></div>
       <div class="avert" id="av-erreur"></div>
       <div class="petit" id="av-stats"></div>
@@ -4492,7 +4744,8 @@ ${OngletOrbites.HTML}
   </div>
   <div class="carte" style="margin:0;display:flex;flex-direction:column;min-height:0">
     <div class="t">Avions <span class="petit" id="av-n"></span><button style="margin-left:auto" onclick="vue('carte')">Voir sur la carte</button><button onclick="avPost('vide')">Vider</button></div>
-    <div style="flex:1;min-height:0;overflow:auto"><table class="av-table"><thead><tr><th>OACI</th><th>Indicatif</th><th>Alt. ft</th><th>Vit. kt</th><th>Route</th><th>Position</th><th>Dist. / az.</th><th>Vu</th><th>Msg</th><th>RSSI</th></tr></thead><tbody id="av-liste"></tbody></table></div>
+    <div class="cx-resume" id="av-resume"></div>
+    <div style="flex:1;min-height:0;overflow:auto"><div class="cx-vide" id="av-vide" hidden><b data-apt="cx_av_t">Aucun avion reçu</b><span data-apt="cx_av_d">La réception ADS-B est arrêtée. Elle écoute les avions à 1090 MHz avec la clé SDR choisie à gauche : positions, altitudes, et les fenêtres de diffusion par avions vers un correspondant.</span><div class="ligne"><button type="button" class="primaire" data-marche="av" onclick="avPost('demarre')">Recevoir</button><button type="button" onclick="vue('sdr')" data-apt="cx_voir_sdr">Voir la clé SDR</button></div></div><table class="av-table"><thead><tr><th>OACI</th><th>Indicatif</th><th>Alt. ft</th><th>Vit. kt</th><th>Route</th><th>Position</th><th>Dist. / az.</th><th>Vu</th><th>Msg</th><th>RSSI</th></tr></thead><tbody id="av-liste"></tbody></table></div>
   </div>
 </div>
 </div>
@@ -4507,7 +4760,7 @@ ${OngletOrbites.HTML}
         <span class="petit">port</span><input id="ai-port" style="max-width:70px" onchange="aiRegle('port=' + enc(this.value))">
         <span class="petit">ppm</span><input id="ai-ppm" style="max-width:50px" onchange="aiRegle('ppm=' + enc(this.value))"></div>
       <div class="ligne"><span class="petit" style="min-width:70px">Gain</span><select id="ai-gain" onchange="aiRegle('gain=' + this.value)"><option value="-1">automatique</option><option value="496">49,6 dB</option><option value="400">40 dB</option><option value="300">30 dB</option><option value="200">20 dB</option></select></div>
-      <div class="ligne"><button class="primaire" data-marche="ai" onclick="aiPost('demarre')">Recevoir</button><button id="ai-prendre" hidden onclick="if (confirm('Arrêter la réception en cours sur la clé SDR et la prendre pour l\'AIS ?')) aiPost('demarre?prendre=1')">Prendre la clé</button><button class="arret" data-arret="ai" hidden onclick="aiPost('arrete')">Arrêter</button>
+      <div class="ligne"><button class="primaire" data-marche="ai" onclick="aiPost('demarre')">Recevoir</button><button id="ai-prendre" hidden onclick="msgSiOui('Arrêter la réception en cours sur la clé SDR et la prendre pour l\'AIS ?', () => aiPost('demarre?prendre=1'))">Prendre la clé</button><button class="arret" data-arret="ai" hidden onclick="aiPost('arrete')">Arrêter</button>
         <button data-marche="ai" onclick="aiPost('essai')" title="Des navires simulés autour de la station, passés par le vrai démodulateur : aucun récepteur touché">Essai</button>
         <span class="petit" id="ai-info"></span></div>
       <div class="avert" id="ai-erreur"></div>
@@ -4518,7 +4771,8 @@ ${OngletOrbites.HTML}
   </div>
   <div class="carte" style="margin:0;display:flex;flex-direction:column;min-height:0">
     <div class="t">Navires <span class="petit" id="ai-n"></span><button style="margin-left:auto" onclick="vue('carte')">Voir sur la carte</button><button onclick="aiPost('vide')">Vider</button></div>
-    <div style="flex:1;min-height:0;overflow:auto"><table class="av-table"><thead><tr><th>MMSI</th><th>Nom</th><th>Indicatif</th><th>Type</th><th>Position</th><th>Vit. kt</th><th>Route</th><th>Dist. / az.</th><th>Vu</th><th>Voie</th></tr></thead><tbody id="ai-liste"></tbody></table></div>
+    <div class="cx-resume" id="ai-resume"></div>
+    <div style="flex:1;min-height:0;overflow:auto"><div class="cx-vide" id="ai-vide" hidden><b data-apt="cx_ai_t">Aucun navire reçu</b><span data-apt="cx_ai_d">La réception AIS est arrêtée. Elle écoute les deux voies marines (161,975 et 162,025 MHz) avec la clé SDR choisie à gauche. Loin de la mer ou d'un fleuve navigable, « Essai » montre ce que ça donne avec des navires simulés.</span><div class="ligne"><button type="button" class="primaire" data-marche="ai" onclick="aiPost('demarre')">Recevoir</button><button type="button" data-marche="ai" onclick="aiPost('essai')">Essai</button></div></div><table class="av-table"><thead><tr><th>MMSI</th><th>Nom</th><th>Indicatif</th><th>Type</th><th>Position</th><th>Vit. kt</th><th>Route</th><th>Dist. / az.</th><th>Vu</th><th>Voie</th></tr></thead><tbody id="ai-liste"></tbody></table></div>
   </div>
 </div>
 </div>
@@ -4592,13 +4846,15 @@ ${OngletOrbites.HTML}
   </div>
   <div class="carte m-droite">
     <div class="paire"><b id="m-titre">—</b><span class="petit" id="m-note"></span><a id="m-lien" style="margin-left:auto;color:var(--cyan)" download></a></div>
-    <div class="m-image"><img id="m-img" alt=""></div>
+    <div class="m-image"><img id="m-img" alt=""><div class="cx-vide" id="m-vide" hidden><b data-apt="cx_m_t">Aucune image METEOR encore</b><span id="m-vide-quand"></span><div class="ligne"><button type="button" class="primaire" id="m-vide-rx" hidden onclick="mPost('demarrer')" data-apt="cx_m_rx">Recevoir maintenant</button><button type="button" class="primaire" id="m-vide-auto" onclick="mPost('auto?on=1')" title="Coche « Recevoir tout seul » : la clé démarre une minute avant chaque passage METEOR (si elle est libre) et s'arrête après"data-apt="cx_m_seul">Recevoir tout seul le prochain passage</button><button type="button" onclick="g('m-chemin').focus()" data-apt="cx_m_fichier">Décoder un enregistrement…</button></div></div></div>
     <div class="m-galerie" id="m-galerie"></div>
   </div>
 </div>
 </div>
 ${Ft8EmissionJs.BANDEAU}
+<template id="f8cb-modele">${Ft8EmissionJs.BARRE}</template>
 <div class="vue" id="v-ft8" hidden>
+${FtVisuelJs.HTML_OVERLAY}
 <div class="f8">
   <div class="carte f8-tete">
     <div class="f8-horloge-boite">
@@ -4610,30 +4866,34 @@ ${Ft8EmissionJs.BANDEAU}
         <b class="f8-titre">FT8/FT4</b>
         <button class="primaire" id="8-marche" data-marche="8" onclick="ft8Marche()">Écouter</button>
         <button class="arret" data-arret="8" hidden onclick="ft8Marche()">Arrêter</button>
-        <select id="8-mode" onchange="post('api/ft8?mode=' + this.value)" style="max-width:90px" title="Le mode décodé (et émis)"><option>FT8</option><option>FT4</option></select>
+        <span class="ftv-bi" data-ico="ondes" title="Mode FT4 ou FT8"></span>        <select id="8-mode" onchange="post('api/ft8?mode=' + this.value)" style="max-width:90px" title="Le mode décodé (et émis)"><option>FT4</option><option>FT8</option></select>
+        <span id="8-pre-boite"><span class="ftv-bi" data-ico="freq" title="Fréquences du satellite suivi"></span><select id="8-pre-sel" style="max-width:230px" title="Les fréquences FT4/FT8 du satellite suivi (sans satellite suivi : de tous) : réception sur la descente, émission sur la montée"></select><button id="8-pre-go" onclick="prePose()" title="Suit le satellite et règle le poste : réception sur la descente, émission sur la montée (tapée, ou déduite du transpondeur linéaire), Doppler sur les deux voies, le mode du poste en miroir sur la montée d’un satellite inverseur. Réglage seulement : rien n’est émis.">Régler TX+RX</button></span><span class="petit" id="8-pre-etat" style="max-width:380px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>
         <button onclick="post('api/ft8?vide=1').then(() => { f8Lignes = []; f8Total = 0; })">Effacer</button>
-        <input id="8-filtre" placeholder="Filtrer : indicatif, pays, locator…" style="max-width:200px">
-        <label class="petit"><input type="checkbox" id="8-cq"> CQ seulement</label>
-        <label class="petit" id="8-deux-l" title="L’autre mode décodé aussi, dans ses propres créneaux (FT4 en écoutant le FT8, FT8 en écoutant le FT4) : ses lignes rejoignent la liste, le journal du passage et le site. Réception seule."><input type="checkbox" id="8-deux" onchange="post('api/ft8?deux=' + (this.checked ? 1 : 0))"> <span id="8-deux-m">+ FT4</span></label>
+        ${ModeDirectJs.BOUTON}
+        <details class="f8-op-fl f8-tete-opts"><summary title="Les autres réglages de la liste : CQ seulement, ordre, l’autre mode, stations guettées">⚙ Options</summary><div class="f8-op-filtres">
+          <div class="ligne"><input id="8-filtre" placeholder="Filtrer : indicatif, pays, locator…" style="max-width:230px"><button class="discret" onclick="preOuvre(v('8-pre-sel'))" title="Modifier ce préréglage">Modifier…</button><button class="discret" onclick="preOuvre('')" title="Ajouter un préréglage : satellite, descente, montée, mode">Ajouter…</button></div>
+          <label class="petit"><input type="checkbox" id="8-cq"> CQ seulement</label>
+          <label class="petit" title="Ordre de la liste chronologique : les derniers messages décodés en bas (comme WSJT-X) ; sinon en haut"><input type="checkbox" id="8-bas" onchange="f8Bas(this.checked)"> plus récent en bas</label>
+          <label class="petit" id="8-deux-l" title="L’autre mode décodé aussi, dans ses propres créneaux (FT4 en écoutant le FT8, FT8 en écoutant le FT4) : ses lignes rejoignent la liste, le journal du passage et le site. Réception seule."><input type="checkbox" id="8-deux" onchange="post('api/ft8?deux=' + (this.checked ? 1 : 0))"> <span id="8-deux-m">+ FT4</span></label>
+          <div class="ligne"><label class="petit" for="8-guet" title="Une ligne de ces stations est surlignée, et signalée ici. Réception seule : rien n’est émis.">👁 Stations guettées</label><input id="8-guet" placeholder="indicatifs, ex. K1ABC EA8/F4XYZ" style="max-width:240px" onchange="f8Guette(this.value)"></div>
+        </div></details>
+        <div class="f8-puces" id="8-puces"></div>
+        <div class="pq" id="pq-ft8" data-pq="ft8" hidden></div>
+        <span class="f8-puces" id="8-guet-alerte"></span>
         <span class="bascule-c" style="margin-left:auto"><button id="8-b-tableau" class="actif" onclick="f8Montre('tableau')">📊 Tableau</button><button id="8-b-messages" onclick="f8Montre('messages')">💬 Messages</button></span>
         <span class="petit" id="8-etat"></span>
         <button class="primaire repare" id="f8-repare" hidden onclick="hsRepare()"></button>
       </div>
-      <div class="pq" id="pq-ft8" data-pq="ft8" hidden></div>
-      <div class="ligne">
-        <div class="f8-puces" id="8-puces"></div>
-        <label class="petit" for="8-guet" style="margin-left:auto" title="Une ligne de ces stations est surlignée, et signalée ici. Réception seule : rien n’est émis.">👁 Stations guettées</label>
-        <input id="8-guet" placeholder="indicatifs, ex. K1ABC EA8/F4XYZ" style="max-width:240px" onchange="f8Guette(this.value)">
-        <span class="f8-puces" id="8-guet-alerte"></span>
-      </div>
     </div>
   </div>
   <div class="f8-diag" id="8-diag" role="status" hidden></div>
+  <div class="f8-diag ambre" id="8-poste-ft" role="status" hidden></div>
+  ${ModeDirectJs.bandeau("ft")}
   <div class="f8-grille">
     <div class="f8-gauche">
       <div class="carte f8-cascade-boite">
-        <div class="paire f8-t"><b>Cascade</b><span class="petit" id="8-libre"></span></div>
-        <div style="position:relative"><canvas id="8-cascade" class="f8-cascade"></canvas></div>
+        <div class="paire f8-t"><b>Cascade</b><span class="petit f8-libre-clic" id="8-libre" title="Clic : émettre sur cette place libre"></span></div>
+        <div style="position:relative"><canvas id="8-cascade" class="f8-cascade" title="Clic : choisir ici la fréquence d'émission (la bande rouge). Maj+clic : seulement lire la fréquence."></canvas><div id="8-survol" class="f8-survol" hidden></div></div>
         <canvas id="8-spectre" class="f8-spectre"></canvas>
         <div class="petit aide">Les indicatifs décodés écrits à leur fréquence, dans leur créneau. Le son du poste par la carte son (onglet Son), ou la clé SDR. L'horloge du PC doit être juste à la seconde (NTP). Cliquer : la fréquence audio sous la souris.</div>
       </div>
@@ -4644,35 +4904,51 @@ ${Ft8EmissionJs.BANDEAU}
         </div>
         <div id="8-tableau" class="f8-tableau">
           <div class="carte f8-liste-boite">
-            <div class="f8-liste-defile">
-              <table class="f8-table"><thead><tr><th>UTC</th><th></th><th>Station</th><th>dB</th><th>Hz</th><th>Message</th><th>km</th><th></th></tr></thead><tbody id="8-liste"></tbody></table>
+            <div class="paire f8-t"><b>Messages décodés</b>
+              <span class="bascule-c" style="margin-left:auto"><button type="button" id="8-v-chrono" class="actif" onclick="f8Aff('chrono')" title="Les messages dans l'ordre d'arrivée">Chrono</button><button type="button" id="8-v-conv" onclick="f8Aff('conv')" title="Les messages groupés par conversation A ⇄ B, la mienne en haut">Par conversations</button></span>
+              <label class="petit" id="8-miens-l" hidden title="Seulement les conversations où je suis"><input type="checkbox" id="8-miens" onchange="f8Aff('conv')"> Mes QSO seulement</label></div>
+            <div class="f8-liste-defile" id="8-cv-liste" hidden></div>
+            <div class="f8-liste-defile" id="8-cv-chrono">
+              <table class="f8-table"><thead><tr><th>UTC</th><th></th><th>Station</th><th>dB</th><th>Hz</th><th>Message</th><th>km</th><th title="Temps restant avant la perte du satellite suivi pour cette station (rouge moins d’une minute, ambre moins de trois)">LOS</th><th></th></tr></thead><tbody id="8-liste"></tbody></table>
             </div>
           </div>
           <div class="carte f8-opport-boite">
-            <div class="paire f8-t"><b>Qui appeler maintenant</b></div>
-            <div class="petit" style="margin:-2px 0 4px">ce que chaque station apporterait</div>
+            <div class="paire f8-t"><b>Qui appeler maintenant</b><button type="button" id="8-op-site" class="discret" hidden onclick="f8Droite('site')" title="Les passages FT8/FT4 à envoyer vers votre site">🌐 Site</button>
+              <select id="8-op-tri" onchange="f8OpRegle()" style="margin-left:auto;max-width:150px" title="Le classement : ce que chaque station apporterait, le temps qui lui reste pour voir le satellite suivi, son signal, ou la nouveauté">
+                <option value="valeur">Ce que ça apporte</option><option value="reste">Temps restant (LOS)</option><option value="signal">Signal</option><option value="nouveau">Nouveauté</option></select>
+              <details class="f8-op-fl" id="8-op-fl"><summary title="Les filtres de la liste">Filtres ▾</summary>
+            <div class="f8-op-filtres petit">
+              <label title="Les indicatifs jamais contactés (carnet)"><input type="checkbox" id="8-op-neuf" onchange="f8OpRegle()"> pas encore contacté</label>
+              <label title="Un pays (DXCC) sans contact au carnet"><input type="checkbox" id="8-op-pays" onchange="f8OpRegle()"> nouveau pays</label>
+              <label title="Un locator de 4 caractères sans contact au carnet"><input type="checkbox" id="8-op-carre" onchange="f8OpRegle()"> nouveau locator</label>
+              <label id="8-op-vu-l" title="Seulement les stations qui voient le satellite suivi en ce moment" hidden><input type="checkbox" id="8-op-vu" onchange="f8OpRegle()"> vues par le satellite</label>
+            </div></details></div>
+            <div class="petit f8-op-sat" id="8-op-sat"></div>
             <div id="8-opport" class="f8-opport"></div>
           </div>
         </div>
       </div>
     </div>
     <div class="f8-droite">
+${FtVisuelJs.HTML_SEQ}
 ${Ft8EmissionJs.HTML}
       <div class="carte f8-radar-boite">
-        <div class="paire f8-t"><b>Radar</b><span class="petit" id="8-radar-info"></span></div>
+        <div class="paire f8-t"><span class="aq-seg" role="group" aria-label="Radar ou carte"><button type="button" id="8-vue-radar" aria-pressed="true" onclick="f8Affiche(false)">Radar</button><button type="button" id="8-vue-carte" aria-pressed="false" onclick="f8Affiche(true)">Carte</button></span><span class="aq-seg f8-zoom" id="8-zoom" role="group" aria-label="Zoom de la carte" hidden><button type="button" onclick="f8Zoom(1)" title="Zoom avant (ou molette sur la carte)">＋</button><button type="button" onclick="f8Zoom(-1)" title="Zoom arrière">−</button><button type="button" id="8-recadre" class="auto" onclick="ftvRecadre()" title="La carte se cadre toute seule sur ton locator et les stations des dernières minutes."></button></span><span class="petit" id="8-radar-info"></span></div>
         <canvas id="8-radar" class="f8-radar"></canvas>
-        <div class="petit aide">Chaque station à son azimut et sa distance depuis ton QTH. Elle pâlit avec le temps, pulse quand elle vient d'être entendue. <span style="color:#5BD68A">●</span> CQ <span style="color:#FFB454">★</span> nouveau pays <span style="color:#FF5FA2">●</span> m'appelle <span style="color:#6B7C8F">●</span> déjà contacté</div>
+        <canvas id="8-carte" class="f8-radar" hidden></canvas>
+        <div class="petit aide f8-legende" title="Chaque station à son azimut et sa distance depuis ton QTH. Elle pâlit avec le temps, pulse quand elle vient d'être entendue. ● vert : CQ · ★ nouveau pays · ● rose : m'appelle · ● gris : déjà contacté">Chaque station à son azimut et sa distance depuis ton QTH. Elle pâlit avec le temps, pulse quand elle vient d'être entendue. <span style="color:#5BD68A">●</span> CQ <span style="color:#FFB454">★</span> nouveau pays <span style="color:#FF5FA2">●</span> m'appelle <span style="color:#6B7C8F">●</span> déjà contacté</div>
       </div>
 ${Ft8SiteJs.HTML}    </div>
   </div>
 </div>
 </div>
-<div class="vue" id="v-images" hidden><div id="gal-slot-images"></div></div>
+${OngletCwPc.HTML}${FenetreCwPc.HTML}${OngletEmePc.HTML}${OngletHamDrmPc.HTML}<div class="vue" id="v-images" hidden><div id="gal-slot-images"></div></div>
 <dialog id="gal-dlg" class="gal-dlg" aria-label="Image reçue"><div class="ligne" style="margin-top:0"><b id="gal-dlg-t"></b><button class="discret" style="margin-left:auto" onclick="g('gal-dlg').close()" aria-label="Fermer">✕</button></div><div id="gal-dlg-c"></div></dialog>
 <div class="vue" id="v-tlm" hidden>
 <div class="st tl-st" data-st="tlm">
-  <div class="st-nav"><button data-p="tl-p-paq" title="Paquets FSK / GMSK de 1200 à 9600 bit/s (AX.25, G3RUH)">${IconesPc.svg("settings_input_antenna", "st-ico")}<span>Paquets</span></button><button data-p="tl-p-blu" title="SSDV et télémesure en FSK étroite reçue en BLU : SO-127 (HADES-SA), « GENESIS FSK » 800 / 200 bit/s">${IconesPc.svg("radio", "st-ico")}<span>SSDV en BLU</span></button><button data-p="tl-p-ssdv" title="Les images SSDV reconstituées depuis les trames : comment, l’import de paquets ; les images elles-mêmes sont dans l’onglet Images">${IconesPc.svg("grid_on", "st-ico")}<span>Images SSDV</span></button><button data-p="tl-p-bpsk" title="FUNcube à 1200 bit/s, balise QO-100">${IconesPc.svg("graphic_eq", "st-ico")}<span>BPSK</span></button><button data-p="tl-p-sig" title="Le signal du décodeur numérique actif : constellation (BPSK), diagramme de l’œil et tons (FSK, AFSK, GMSK), train binaire avec ses mots de synchro">${IconesPc.svg("nuage", "st-ico")}<span>Signal</span></button></div>
-  <div class="st-pan" id="tl-p-paq">
+  <div class="st-nav"><button data-p="tl-p-direct" title="Le passage en direct : réception, compteurs, images SSDV, télémesure et journal">${IconesPc.svg("graphic_eq", "st-ico")}<span>Direct</span></button><button data-p="tl-p-paq" title="Paquets FSK / GMSK de 1200 à 9600 bit/s (AX.25, G3RUH)">${IconesPc.svg("settings_input_antenna", "st-ico")}<span>Paquets</span></button><button data-p="tl-p-blu" title="SSDV et télémesure en FSK étroite reçue en BLU : SO-127 (HADES-SA), « GENESIS FSK » 800 / 200 bit/s">${IconesPc.svg("radio", "st-ico")}<span>SSDV en BLU</span></button><button data-p="tl-p-ssdv" title="Les images SSDV reconstituées depuis les trames : comment, l’import de paquets ; les images elles-mêmes sont dans l’onglet Images">${IconesPc.svg("grid_on", "st-ico")}<span>Images SSDV</span></button><button data-p="tl-p-bpsk" title="FUNcube à 1200 bit/s, balise QO-100">${IconesPc.svg("graphic_eq", "st-ico")}<span>BPSK</span></button><button data-p="tl-p-sig" title="Le signal du décodeur numérique actif : constellation (BPSK), diagramme de l’œil et tons (FSK, AFSK, GMSK), train binaire avec ses mots de synchro">${IconesPc.svg("nuage", "st-ico")}<span>Signal</span></button></div>
+  <div class="ca-slot" data-ca-mode="tlm"></div>
+${DirectTlmJs.HTML}  <div class="st-pan" id="tl-p-paq">
 <div class="grille2">
   <div class="carte">
     <div class="t">Paquets FSK · GMSK <span id="tp-pastille" class="pastille coupe">coupé</span></div>
@@ -4766,7 +5042,7 @@ ${Ft8SiteJs.HTML}    </div>
 ${VisuSignalJs.HTML}</div>
 </div>
 <div class="vue" id="v-reglages" hidden>
-<div class="reg"><nav class="reg-nav" id="reg-nav"></nav><div class="reg-corps" id="reg-corps"></div></div>
+<style>${ReglagesNavPagePc.STYLE}</style><div class="reg"><nav class="reg-nav" id="reg-nav"></nav><div class="reg-corps" id="reg-corps"></div></div>
 <div class="grille2" id="reg-origine">
   <div>
 ${DemarragePagePc.CARTES}
@@ -4793,17 +5069,25 @@ ${ApparencePagePc.CARTE}${GuidePagePc.CARTE}    <div class="carte" id="af-carte"
       <div class="ligne"><input type="file" id="sv-fichier" accept=".zip,application/zip" onchange="restaureSauvegarde(this)"></div>
       <div class="etat" id="sv-etat"></div>
     </div>
-    <div class="carte">
-      <div class="t">Poste (CAT) <span id="cat-pastille" class="pastille coupe">déconnecté</span></div>
+    <div class="carte" id="ps-choix">
+      <div class="t"><span class="ps-pic" data-ico="choix"></span>Quel poste ? <span id="cat-choisi" class="pastille"></span></div>
+      <div class="ps-aide" title="SatMe-PC reprend son port, sa vitesse et sa carte son si tu les lui avais déjà donnés. Rien n’est connecté tant que tu ne cliques pas sur Connecter.">Clique sur ta radio : les cartes <b>Poste (CAT)</b> et <b>Son du poste</b> ci-dessous règlent CE poste, avec ce que tu lui avais déjà donné. Rien n’est connecté avant <b>Connecter</b>.</div>
+      <div class="cat-cartes" id="cat-cartes" role="group" aria-label="Choisir le poste"></div>
+      <div class="petit aide" id="cat-garde" hidden></div>
+    </div>
+    <div class="carte" id="ps-poste">
+      <div class="t"><span class="ps-pic" data-ico="poste"></span>Poste (CAT)<span id="cat-titre-poste"></span> <span class="ps-pas" data-b="poste">– à faire</span> <span id="cat-pastille" class="pastille coupe">déconnecté</span></div>
+      <div class="ps-aide">La liaison, c’est le câble entre ton PC et la radio. Choisis son port USB (ou son adresse réseau), puis clique <b>Connecter</b> : SatMe-PC lira sa fréquence et la réglera sur le satellite.</div>
+      <details class="ps-av" id="ps-poste-av"><summary>Avancé : vitesse de la liaison</summary>
       <div class="ligne" style="margin-top:0">
-        <select id="cat-modele">
+        <select id="cat-modele" hidden>
           <option value="IC9700">Icom IC-9700</option><option value="IC9100">Icom IC-9100</option>
           <option value="IC910">Icom IC-910H</option><option value="TS2000">Kenwood TS-2000</option>
           <option value="PAIRE">Deux postes (FT-817 / IC-705)</option><option value="THD72">Kenwood TH-D72</option>
           <option value="SIM">IC-9700 simulé (rien n'est ouvert)</option><option value="TS2000SIM">TS-2000 simulé (rien n'est ouvert)</option>
         </select>
         <select id="cat-baud"><option value="0">vitesse du poste</option><option>115200</option><option>57600</option><option>38400</option><option>19200</option><option>9600</option><option>4800</option></select>
-      </div>
+      </div></details>
       <div class="ligne"><span class="petit" id="cat-port-nom" style="min-width:34px"></span><select id="cat-port"></select>
         <select id="cat-rx-type" style="max-width:110px"><option value="0">FT-817</option><option value="1">IC-705</option></select>
         <button onclick="chargePorts()" title="Relire les ports">↻</button></div>
@@ -4826,16 +5110,7 @@ ${ApparencePagePc.CARTE}${GuidePagePc.CARTE}    <div class="carte" id="af-carte"
         <select id="cat-bande"><option value="0">A</option><option value="1">B</option></select></div>
       <div class="ligne" id="cat-liaison-ligne"><span class="petit" style="min-width:34px">Liaison</span>
         <select id="cat-liaison" onchange="irLiaison()"><option value="USB">USB (câble du poste)</option><option value="RESEAU">Réseau (LAN de l'IC-9700)</option></select></div>
-      <div id="cat-fi-ligne" hidden>
-        <div class="ligne"><span class="petit" style="min-width:34px">Son</span>
-          <select id="cat-son-fi" onchange="irFi()" title="Ce que le poste envoie sur sa sortie son (USB ou réseau)"><option value="af">AF — démodulé par le poste</option><option value="fi">FI — démodulé par SatMe</option></select>
-          <button type="button" class="q" id="cat-fi-q" aria-label="Son du poste : AF ou FI">?</button></div>
-        <div class="ligne" id="cat-fi-detail" hidden><select id="cat-fi-transport" onchange="irFi()" title="Par où la FI arrive"><option value="reseau">par le réseau (±3,6 kHz)</option><option value="usb">carte son USB (±7,5 kHz)</option></select>
-          <select id="cat-fi-carte" onchange="irFi()" style="max-width:190px" title="La carte son USB de l'IC-9700" hidden></select>
-          <label class="petit" title="Si les stations montent quand le cadran descend : la FI de ce poste est dans l'autre sens"><input type="checkbox" id="cat-fi-inverse" onchange="irFi()"> sens inversé</label></div>
-        <div class="avert" id="cat-fi-avert"></div>
-        <div id="cat-fi-aide" hidden><b>AF</b> (réglage d'usine) : le poste démodule, SatMe reçoit son son. <b>FI</b> : le poste envoie sa dernière FI, centrée sur 12 kHz, large d'environ 15 kHz ; SatMe la démodule lui-même dans l'onglet SDR, récepteur « IC-9700 FI » (cascade, USB, LSB, CW, FM, AM, nettoyage, décodeurs). Sur le poste : <b>MENU › SET › Connectors › USB AF/IF Output › Output Select : IF</b> (AF pour revenir). Par le réseau, le son à 16 kHz replie la FI : ±3,6 kHz utiles autour du cadran ; par la carte son USB (48 kHz) : toute la FI, ±7,5 kHz. En FI, la source « IC-9700 (réseau) » ne nourrit plus les décodeurs : ils reçoivent le son démodulé par SatMe.</div>
-      </div>
+      <div class="petit" id="cat-son-lecture" hidden></div>
       <div id="ir-panneau" hidden>
         <div class="t" style="margin-top:8px">IC-9700 par le réseau <span id="ir-pastille" class="pastille coupe">hors ligne</span></div>
         <div class="petit aide">Le serveur réseau intégré de l'IC-9700 : trois ports UDP (contrôle 50001, CI-V 50002, audio 50003), une seule session à la fois. SatMe y prend le CI-V (le même pilotage Doppler que par USB) et le son reçu, proposé comme carte son « IC-9700 (réseau) » à l'onglet Son, au SSTV, au FT8, à la phonie et à « Écouter ici ». <b>Réception seulement</b> : aucun son n'est envoyé, la voie d'émission n'est pas demandée et toute commande d'émission CI-V (1C 00 01…) est refusée. À la déconnexion, la session est toujours rendue au poste.</div>
@@ -4926,6 +5201,63 @@ ${ApparencePagePc.CARTE}${GuidePagePc.CARTE}    <div class="carte" id="af-carte"
       <div class="ligne"><button class="primaire" onclick="enregistreSources()">Enregistrer et télécharger</button></div>
       <div class="etat" id="catalogue"></div>
     </div>
+    <div class="carte" id="mes-sat-carte">
+      <div class="t">Mes satellites</div>
+      <div class="petit aide">Un satellite que les catalogues ne connaissent pas encore, ou mal (nouveau lancement, sans nom, sans émetteur dans SatNOGS) : ses éléments (un TLE ou un OMM collé, une adresse, ou son numéro demandé au serveur GP) et ses émetteurs. Pour le même numéro, ils passent avant ceux des catalogues. Le groupe « extra » du serveur GP, coché dans les sources ci-dessus, apporte les mêmes choses à tous les utilisateurs.</div>
+      <div id="ms-liste" style="margin-top:6px"></div>
+      <div class="ligne"><input id="ms-nom" placeholder="Nom (UNNE-1…)" maxlength="40"><input id="ms-norad" type="number" min="1" placeholder="N° NORAD" style="max-width:120px"></div>
+      <div class="ligne"><select id="ms-source" onchange="msSource()" style="flex:1"><option value="elements">Éléments collés (TLE ou OMM)</option><option value="numero">Demander au serveur GP par le numéro</option><option value="url">Adresse d'un fichier TLE ou OMM</option></select></div>
+      <textarea id="ms-texte" rows="4" placeholder="UNNE-1&#10;1 99999U 26001A   26318.50000000  .00000000  00000-0  00000-0 0  9990&#10;2 99999  97.5000 100.0000 0010000  90.0000 270.0000 15.00000000    10" style="width:100%;font-family:var(--mono, monospace);font-size:12px"></textarea>
+      <input id="ms-url" placeholder="https://…/elements.txt" style="width:100%" hidden>
+      <div class="petit" style="margin-top:6px">Émetteurs, un par ligne : <code>nom ; descente MHz ; montée MHz ; mode ; CTCSS ; inverse</code> (montée, mode, CTCSS facultatifs ; une bande <code>435.800-436.000</code> pour un transpondeur)</div>
+      <textarea id="ms-em" rows="3" placeholder="Relais FM ; 436.888 ; 145.925 ; FM ; 67&#10;APRS ; 145.825 ; ; AFSK" style="width:100%;font-family:var(--mono, monospace);font-size:12px"></textarea>
+      <div class="ligne"><button class="primaire" onclick="msAjoute()">Ajouter ou remplacer</button><button onclick="msActualise()" title="Redemande au serveur GP ou à l'adresse les éléments des satellites ajoutés par numéro ou par adresse">Redemander les éléments</button><span class="petit" id="ms-msg"></span></div>
+    </div>
+    <div class="carte" id="pre-carte">
+      <div class="t">Fréquences FT4/FT8</div>
+      <div class="petit aide">Les fréquences où régler le poste (réception et émission) pour travailler en FT4 ou FT8 par un satellite : livrées avec RS-44, à modifier ou à compléter. Elles figurent aussi dans la liste d’émetteurs de leur satellite (Suivi › Fréquences) et en boutons dans l’onglet FT8/FT4. Règle les fréquences seulement : rien n’est émis.</div>
+      <div id="pre-liste" style="margin-top:6px"></div>
+      <div class="ligne"><button class="primaire" onclick="preOuvre('')">Ajouter…</button><span class="petit" id="pre-carte-msg"></span></div>
+    </div>
+    <div class="carte" id="hz-carte">
+      <div class="t">Horloge AWTRIX (Ulanzi TC001)</div>
+      <div class="petit aide">Une horloge de bureau à matrice de LED (32×8) comme afficheur de la station : le prochain passage et son compte à rebours avec Kepler, la fréquence du poste avec Doppler, les contacts du jour, les stations FT4 qui appellent avec Gamma, l'heure UTC, un signe quand on émet. Affichage seul : aucun son, rien n'est envoyé au poste. Elle doit tourner sous AWTRIX 3 sur le réseau local.</div>
+      <label class="petit" style="display:block;margin-top:6px"><input type="checkbox" id="hz-actif" onchange="hzRegle('actif=' + (this.checked ? 1 : 0))"> <b>Activer</b> l'affichage sur l'horloge <span class="petit" id="hz-module"></span></label>
+      <div class="ligne"><span class="petit" style="flex:none;width:70px">Adresse</span><input id="hz-adresse" placeholder="192.168.0.50 ou awtrix.local" style="flex:1">
+        <button onclick="hzRegle('adresse=' + enc(v('hz-adresse')))">Enregistrer</button><button onclick="hzRegle('test=1')" title="Affiche « SatMe » 3 secondes, sans son">Tester</button></div>
+      <div class="petit" id="hz-etat" style="margin-top:4px"></div>
+      <div class="petit" style="margin-top:8px">Écran de l'horloge (en direct)</div>
+      <canvas id="hz-ecran" width="256" height="64" style="display:block;width:100%;max-width:512px;aspect-ratio:4/1;background:#000;border-radius:6px;image-rendering:pixelated" aria-label="Émulation de l'écran de l'horloge"></canvas>
+      <details style="margin-top:6px"><summary class="petit" style="cursor:pointer">Ce qui s'affiche</summary>
+        <div class="ligne" style="flex-wrap:wrap;gap:8px;margin-top:4px"><label class="petit">Style du texte <select id="hz-style" onchange="hzRegle('style=' + this.value)"><option value="normal">Normal</option><option value="degrade">Dégradé</option><option value="arcenciel">Arc-en-ciel</option></select></label>
+          <label class="petit">Défilement <input type="number" id="hz-vitesse" min="50" max="200" step="10" style="width:64px" onchange="hzRegle('vitesse=' + this.value)"> % de la vitesse d'origine</label></div>
+        <div id="hz-options" style="display:grid;grid-template-columns:1fr 1fr;gap:2px 12px;margin-top:4px"></div>
+        <div class="petit" style="margin-top:6px">Durée de chaque application (secondes)</div>
+        <div id="hz-durees" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:2px"></div>
+        <div class="petit" style="margin-top:6px">Aperçu de ce qui est envoyé</div>
+        <div class="petit" id="hz-apercu" style="font-family:var(--mono, monospace)"></div>
+      </details>
+      <details style="margin-top:6px"><summary class="petit" style="cursor:pointer">Mode « dédié station »</summary>
+        <div class="petit aide">Règle l'horloge d'un coup : l'heure, la date, la température, l'humidité et la batterie d'origine masquées (SatMe affiche les siennes), six secondes par application, le buzzer coupé, et les icônes des mascottes installées. Vos réglages d'origine sont sauvegardés d'abord (<code>horloge-awtrix-avant.json</code>) et « Rétablir » les remet. Le masquage des applications natives ne prend effet qu'au prochain redémarrage de l'horloge ; rien ne la redémarre sans votre clic.</div>
+        <div class="ligne"><button class="primaire" onclick="hzRegle('profil=1')">Appliquer le profil station</button><button onclick="hzRegle('retablir=1')" id="hz-retablir">Rétablir les réglages d'origine</button>
+          <button onclick="msgSiOui('Redémarrer l\u2019horloge maintenant ?', () => hzRegle('redemarre=1&confirme=1'))">Redémarrer l'horloge</button></div>
+        <div class="petit" id="hz-profil"></div>
+      </details>
+    </div>
+    <div class="carte" id="yl-carte">
+      <div class="t">Bande LED Yeelight</div>
+      <div class="petit aide">Une bande LED Yeelight Lightstrip (une seule couleur sur toute la bande) comme lumière d'ambiance de la station. Rien n'est allumé tant que la case générale et la case de l'effet ne sont pas cochées. Affichage seul : la bande ne touche ni au poste ni à l'émission, et rien n'attend la bande. Avant le premier effet SatMe lit l'état de la bande (allumée ou éteinte, luminosité, couleur ou blanc) et le remet quand l'effet se termine ou quand vous décochez la case. Il faut activer « Commande par le réseau local » dans l'application Yeelight.
+        Si plusieurs effets veulent la bande en même temps : émission, puis flashs, puis compte à rebours, puis couleur du passage. Les ordres partent au plus un par seconde (la limite de la bande).</div>
+      <label class="petit" style="display:block;margin-top:6px"><input type="checkbox" id="yl-actif" onchange="ylRegle('actif=' + (this.checked ? 1 : 0))"> <b>Activer</b> la bande LED</label>
+      <div class="ligne"><span class="petit" style="flex:none;width:70px">Adresse</span><input id="yl-adresse" placeholder="adresse IP de la bande (réseau local)" style="flex:1">
+        <button onclick="ylRegle('adresse=' + enc(v('yl-adresse')))">Enregistrer</button><button onclick="ylRegle('cherche=1')" id="yl-cherche" title="Cherche les bandes du réseau (SSDP) ; ne change rien sur elles">Chercher</button>
+        <button onclick="ylRegle('essai=1')" title="Un flash de 2 secondes, puis la bande retrouve son état d'avant">Essayer</button></div>
+      <div class="petit" id="yl-etat" style="margin-top:4px"></div>
+      <div class="ligne"><span class="petit" style="flex:none;width:140px">Luminosité maximale</span><input type="number" id="yl-lum" min="1" max="100" style="width:64px" onchange="ylRegle('lummax=' + this.value)"> <span class="petit">% (aucun effet ne demande plus)</span></div>
+      <div class="petit" style="margin-top:8px">Effets (chacun décoché d'origine)</div>
+      <div id="yl-options" style="display:grid;grid-template-columns:1fr;gap:2px 12px;margin-top:4px"></div>
+      <div class="petit aide" style="margin-top:6px">À venir : morse lumineux, S-mètre d'ambiance, FT4 en lumière, SSTV, Doppler visible, ISS levée, météo de l'espace, MER de QO-100.</div>
+    </div>
     <div class="carte" id="lien-carte">
       <div class="t">Lien satellite (WebSocket)</div>
       <label class="petit" style="display:block"><input type="checkbox" id="lien-on" onchange="regleLien('on=' + (this.checked ? 1 : 0))">
@@ -4975,6 +5307,34 @@ ${ApparencePagePc.CARTE}${GuidePagePc.CARTE}    <div class="carte" id="af-carte"
         <div class="petit aide">Comme sur le téléphone : tourner déplace la fréquence d'un pas (10 Hz, 100 Hz ou 1 kHz), l'appui fait l'action choisie, et les touches A, B, C d'un petit clavier choisissent la cible. « Apprendre » puis presser la touche (20 s).</div>
         <div class="petit aide">Auto : l'onglet SDR accorde le récepteur SDR, le cockpit QO-100 la bande étroite ; ailleurs le poste quand il est relié en CAT (QO-100 s'il y est), sinon le SDR en marche. Poste : le VFO du satellite (le repos dans le transpondeur, la montée suit), ou les décalages RX / TX que la boucle CAT écrit.</div>
         <div class="petit aide">Réception seulement : la molette ne passe jamais en émission (PTT) et ne lance rien. Capturer : SatMe seul lit la molette, le volume du bureau ne bouge plus tant que SatMe-PC tourne ; jamais un clavier complet (lecture seule alors).</div>
+      </div>
+    </div>
+    <div class="carte" id="bn3-carte" hidden>
+      <div class="t">Boîtier de touches</div>
+      <div class="petit" id="bn3-nd" hidden>Non disponible sur cette machine (Linux seulement pour l'instant).</div>
+      <div id="bn3-corps">
+        <label class="petit" style="display:block"><input type="checkbox" id="bn3-on" onchange="regleBn3('on=' + (this.checked ? 1 : 0))"> Utiliser le boîtier de touches USB (Mirabox N3)</label>
+        <div class="petit" id="bn3-etat"></div>
+        <div class="petit" id="bn3-udev" hidden>Boîtier illisible : autoriser le groupe plugdev, dans un terminal (puis débrancher et rebrancher) :
+          <div class="ligne"><code id="bn3-udev-c" style="user-select:all;word-break:break-all;font-size:var(--fs-xs)"></code><button onclick="navigator.clipboard && navigator.clipboard.writeText(g('bn3-udev-c').textContent)">Copier</button></div></div>
+        <div class="ligne"><span class="petit">Luminosité</span><input type="range" id="bn3-lum" min="5" max="100" step="5" style="flex:none;width:160px" onchange="regleBn3('lum=' + this.value)"><span class="petit" id="bn3-lum-v"></span>
+          <span class="petit">Molette du milieu</span><select id="bn3-pas" style="flex:none" onchange="regleBn3('pas=' + this.value)"><option value="10">10 Hz par cran</option><option value="50">50 Hz par cran</option></select></div>
+        <label class="petit" style="display:block"><input type="checkbox" id="bn3-tellus" onchange="regleBn3('tellus=' + (this.checked ? 1 : 0))"> Profil TellusMe : quand la page de TellusMe (port 8093) a le focus, le boîtier la pilote (réception seulement)</label>
+        <div class="ligne"><span class="petit">Profil en cours</span><b class="petit" id="bn3-profil"></b><span class="petit">Pas TellusMe (molette du milieu)</span><select id="bn3-pas-t" style="flex:none" onchange="regleBn3('pas_t=' + this.value)"><option value="10">10 Hz</option><option value="100">100 Hz</option><option value="1000">1 kHz</option></select></div>
+        <button class="discret" onclick="bneInit()" id="bn3-prog">Programmer le boîtier…</button>
+        ${EditeurBoitierJs.HTML}
+        <div class="ligne"><label class="petit">Réseaux de confiance pour programmer le boîtier <input id="bn3-reseaux" size="34" placeholder="192.168.20.0/24" title="Préfixes IPv4 séparés par des virgules (8 au plus, de /16 à /32). Ce PC lui-même est toujours accepté."></label><button onclick="regleBn3('reseaux=' + enc(g('bn3-reseaux').value))">Enregistrer</button><span class="petit" id="bn3-reseaux-m"></span></div>
+        <div class="petit aide">Programmer le boîtier (éditeur, images, profils) n'est permis que depuis ce PC, même par son adresse sur le réseau (192.168.x.x de cette machine), et depuis les réseaux de confiance ci-dessus (par défaut le VPN local 192.168.20.0/24). La décision se prend sur l'adresse de la connexion, jamais sur un en-tête ; un relais (reverse proxy) n'est pas accepté. Ces réseaux ne donnent aucun accès au poste, au rotor ni à l'émission.</div>
+        <div class="ligne"><label class="petit"><input type="checkbox" id="bn3-att" onchange="regleBn3('att=' + (this.checked ? 1 : 0))"> Écran d'attente « SAT ME » quand aucune page n'a le focus</label>
+          <label class="petit"><input type="checkbox" id="bn3-att-anim" onchange="regleBn3('att_anim=' + (this.checked ? 1 : 0))"> avec les mascottes</label>
+          <label class="petit">scénettes <select id="bn3-att-freq" style="flex:none" onchange="regleBn3('att_freq=' + this.value)"><option value="rare">rares</option><option value="normal">normales</option><option value="souvent">fréquentes</option></select></label></div>
+        <div class="ligne"><label class="petit">Luminosité en attente <input type="range" id="bn3-att-lum" min="5" max="100" step="5" style="flex:none;width:120px" onchange="regleBn3('att_lum=' + this.value)"></label>
+          <label class="petit">atténuer après <input type="number" id="bn3-att-dim" min="0" max="1440" style="width:64px" onchange="regleBn3('att_dim=' + this.value)"> min</label>
+          <label class="petit">éteindre après <input type="number" id="bn3-att-off" min="0" max="2880" style="width:64px" onchange="regleBn3('att_off=' + this.value)"> min (0 : jamais)</label></div>
+        <div class="petit aide">Sans page qui ait le focus (SatMe-PC ou TellusMe), les six écrans affichent S A T / M E et un petit satellite, avec de temps en temps une scénette de Gamma, Kepler et Doppler (humour léger). Un appui sur une touche réveille l'écran ; dès qu'une page a le focus, le profil de l'application revient aussitôt, et vos touches programmées gardent la priorité. Peu d'images, seulement les touches qui changent ; l'écran s'atténue puis s'éteint si personne n'est là.</div>
+        <div class="petit" id="bn3-dernier">Dernière action : —</div>
+        <div class="petit aide">Les six touches à écran, puis les trois boutons du bas. Molettes : celle de gauche parcourt les satellites (favoris ★, sinon tous), son appui suit ou arrête ; celle du milieu règle le décalage RX fin (son appui passe de 10 à 50 Hz par cran) ; celle de droite valide (appui : suivre le satellite affiché) et règle la luminosité.</div>
+        <div class="petit aide">Réception seulement : le boîtier ne met jamais le poste en émission (PTT), ne touche ni au rotor ni à l'antenne. Le décalage RX n'agit que si le poste est relié en CAT et ne sert pas à émettre. Désactivé par défaut ; le boîtier se détecte seul à chaud (branchement, débranchement).</div>
       </div>
     </div>
     <div class="carte" id="rc-carte">
@@ -5090,7 +5450,7 @@ ${ApparencePagePc.CARTE}${GuidePagePc.CARTE}    <div class="carte" id="af-carte"
       <div class="etat" id="phr-pa-etape"></div>
       <pre id="phr-pa-journal" hidden style="max-height:160px;overflow:auto;font-size:11px;background:#0E1720;padding:6px;border-radius:8px;white-space:pre-wrap;word-break:break-all;margin:6px 0 0"></pre>
       <div class="petit" id="phr-cl-etat" style="margin-top:8px"></div>
-      <div class="ligne"><button id="phr-cl-installe" onclick="phrInstalleClone()">Installer la voix clonée</button><button id="phr-cl-retire" onclick="if (confirm('Retirer la voix clonée (son environnement et son modèle) ?')) phrPaRegle('retireClone=1')">Retirer</button></div>
+      <div class="ligne"><button id="phr-cl-installe" onclick="phrInstalleClone()">Installer la voix clonée</button><button id="phr-cl-retire" onclick="msgSiOui('Retirer la voix clonée (son environnement et son modèle) ?', () => phrPaRegle('retireClone=1'))">Retirer</button></div>
       <div class="etat" id="phr-cl-etape"></div>
       <pre id="phr-cl-journal" hidden style="max-height:160px;overflow:auto;font-size:11px;background:#0E1720;padding:6px;border-radius:8px;white-space:pre-wrap;word-break:break-all;margin:6px 0 0"></pre>
       </div>
@@ -5102,21 +5462,26 @@ ${ApparencePagePc.CARTE}${GuidePagePc.CARTE}    <div class="carte" id="af-carte"
     </div>
 ${FrequencesJs.CARTE}  </div>
   <div>
-    <div class="carte">
-      <div class="t">Rotor <span id="rot-pastille" class="pastille coupe">déconnecté</span></div>
+    <div class="carte" id="ps-rotor">
+      <div class="t"><span class="ps-pic" data-ico="rotor"></span>Rotor <span class="ps-pas" data-b="rotor">– à faire</span> <span id="rot-pastille" class="pastille coupe">déconnecté</span></div>
+      <div class="ps-aide">Le rotor oriente ton antenne vers le satellite. Choisis son type de liaison et son port, puis <b>Connecter</b>. Pas de rotor ? Essaie avec « Rotor simulé ».</div>
       <div class="ligne" style="margin-top:0">
         <select id="rot-lien" onchange="lienRotor()">
-          <option value="GS232">GS-232 (port série)</option><option value="ROTCTLD">rotctld (réseau)</option><option value="SIM">Rotor simulé</option>
+          <option value="GS232">GS-232 (port série)</option><option value="ROTCTLD">rotctld (réseau)</option><option value="SAT">S.A.T. (CSN Technologies, WiFi)</option><option value="SIM">Rotor simulé</option>
         </select>
         <select id="rot-baud"><option>9600</option><option>4800</option><option>19200</option><option>115200</option></select>
       </div>
       <div class="ligne" id="rot-serie"><select id="rot-port"></select><button onclick="chargePorts()" title="Relire les ports">↻</button></div>
       <div class="ligne" id="rot-tcp" style="display:none"><input id="rot-hote" placeholder="hôte"><input id="rot-tcpport" placeholder="4533" style="max-width:90px"></div>
+      <div class="petit" id="rot-sat-etat" hidden style="margin-top:4px"></div>
+      <div class="petit aide" id="rot-sat-aide" hidden>S.A.T. (CSN Technologies) : le boîtier qui pilote un Yaesu G-5400, G-5500 ou G-5600. SatMe lui parle par son serveur Hamlib (port 4533 : <code>P az el</code>, <code>p</code>) et lit son état sur <code>http://rotator.local/track</code> (son adresse IP si le nom passe mal). Il a son propre suivi de satellite : tant qu’il suit, SatMe n’oriente pas le mât (pas de lutte entre les deux) ; arrêtez son suivi sur sa page, ou coupez « Suivre le satellite » ici. Rien n’est envoyé à son API de réglage.</div>
       <div class="ligne">
         <button class="primaire" data-marche="rot" onclick="rotConnecte()">Connecter</button>
         <button class="arret" data-arret="rot" hidden onclick="post('api/rotor/deconnecter')">Déconnecter</button>
         <label class="petit"><input type="checkbox" id="rot-suit" onchange="post('api/rotor/suivre?on='+(this.checked?1:0))"> Suivre le satellite</label>
       </div>
+      <div class="ligne"><label class="petit" title="Seule la connexion est automatique : le rotor n'est ni déplacé ni déconnecté, les garde-fous de pointage (limites, parking) ne changent pas. Une seule tentative ; en cas d'échec, un message et le suivi continue."><input type="checkbox" id="rot-auto-sel" onchange="post('api/reconnexion?selection='+(this.checked?1:0))"> Connecter le rotor automatiquement quand je sélectionne un passage / un satellite</label></div>
+      <div class="petit" id="rot-auto-msg" aria-live="polite"></div>
       <div class="ligne">
         <button onclick="post('api/rotor/parquer')">Parquer</button>
         <button class="rouge" onclick="post('api/rotor/stop')">Stop</button>
@@ -5130,7 +5495,7 @@ ${AstreRotorJs.HTML}      <div class="paire" style="margin-top:8px">
       <div class="etat" id="rot-statut"></div>
       <div class="diag" id="rot-diag"></div>
       <div class="ligne"><button onclick="etalOuvre()" title="Pas à pas : le zéro et la butée haute de l'élévation, les butées d'azimut (commandes O2, F2, O, F du contrôleur), une vérification à l'inclinomètre et à la boussole, et si besoin une correction logicielle">Calibrer le rotor…</button><span class="petit" id="rot-corr"></span></div>
-      <details id="rot-reg" style="margin-top:8px"><summary class="petit" style="cursor:pointer">Réglages du rotor</summary>
+      <details id="rot-reg" style="margin-top:8px"><summary class="petit" style="cursor:pointer">Avancé : réglages du rotor</summary>
         <div class="ligne"><span class="petit" style="min-width:120px">Course en azimut</span><select id="r-maxAz" title="360° : un tour, butée à butée. 450° ou 540° : un recouvrement, le même ciel par deux côtés"><option value="360">360° (un tour)</option><option value="450">450° (recouvrement 90°)</option><option value="540">540° (recouvrement 180°)</option></select>
           <span class="petit">Butée</span><select id="r-butee" title="Où le câble arrive en bout de course : un passage qui la franchit fait le tour (déroulement), sauf retournement"><option value="NORTH">au nord</option><option value="SOUTH">au sud</option></select></div>
         <div class="ligne"><span class="petit" style="min-width:120px">Monte à 180° ?</span><select id="r-maxEl" title="Ton rotor monte-t-il à 180° en élévation ? Seul un rotor qui va jusqu'à 180° peut se retourner (az + 180°, 180° − el) : il suit alors un passage par la butée sans déroulement"><option value="90">non : 90° au plus</option><option value="180">oui : 180° (retournement)</option></select>
@@ -5141,6 +5506,7 @@ ${AstreRotorJs.HTML}      <div class="paire" style="margin-top:8px">
         <div class="ligne"><span class="petit" style="min-width:120px">Élévation min</span><input id="r-minEl" style="max-width:70px">
           <span class="petit">Écart avant de bouger</span><input id="r-ecart" style="max-width:60px"></div>
         <div class="ligne"><span class="petit" style="min-width:120px">Attente avant AOS (min)</span><input id="r-avantAos" style="max-width:60px"></div>
+        <div class="ligne"><span class="petit" style="min-width:120px" title="Pour une interface GS-232 lente qui perd les commandes de déplacement : temps de silence laissé après la dernière trame avant d'en envoyer une autre. 0 : comme avant, aucune pause. L'arrêt n'attend jamais.">Pause entre commandes (ms)</span><input id="r-pause" style="max-width:60px" title="0 à 1000, 0 : aucune pause"></div>
         <div class="ligne"><span class="petit" style="min-width:120px" title="Les parts du ciel cachées (toit, arbre, colline) : azimut de-à, sous une élévation. Le plan n'y tient presque pas et y place ses déroulements. Glisser sur le ciel pour en tracer une">Zones cachées</span><input id="r-zones" placeholder="170-190<20 ; 300-330<10" style="flex:1" oninput="dessinePlanReglages()"><button onclick="g('r-zones').value = ''; dessinePlanReglages()" title="Aucune zone">✕</button></div>
         <div style="display:flex;gap:10px;align-items:flex-start;margin-top:4px">
           <svg id="r-plan-ciel" viewBox="-110 -110 220 220" style="width:170px;height:170px;flex:none;touch-action:none;cursor:crosshair" role="img" aria-label="Zones cachées et plan du prochain passage : glisser pour tracer une zone"></svg>
@@ -5153,7 +5519,8 @@ ${AstreRotorJs.HTML}      <div class="paire" style="margin-top:8px">
       </details>
     </div>
     <div class="carte" id="polr-carte">
-      <div class="t">Polarisation d'antenne <span id="polr-pastille" class="pastille coupe">aucun boîtier</span></div>
+      <div class="t"><span class="ps-pic" data-ico="pol"></span>Polarisation d'antenne <span class="ps-pas" data-b="polar">– à faire</span> <span id="polr-pastille" class="pastille coupe">aucun boîtier</span></div>
+      <div class="ps-aide">Facultatif : un petit boîtier USB qui commute la polarisation (H, V…) de ton antenne selon le satellite.</div>
       <div class="petit aide">Le boîtier ESP32 en USB qui commande les commutateurs WiMo (V, H, circulaire droite, circulaire gauche). Le sélecteur en façade garde le dernier mot : en AUTO SatMe commande, sur V, H, D ou G il commande lui-même et SatMe ne fait que lire. Jamais de commutation sur l'antenne qui émet. Rien n'est ouvert tant qu'aucun port n'est choisi ; l'<b>ESP32 virtuel</b> suit les mêmes règles, pour essayer avant de construire le boîtier.</div>
       <div class="ligne"><span class="petit" style="min-width:70px">Boîtier</span><select id="polr-port" style="flex:1;min-width:0;max-width:360px" onchange="polRegle('port=' + enc(this.value)).then(() => setTimeout(polCharge, 2000))"></select>
         <button onclick="polPorts()" title="Relire les ports">↻</button><button onclick="polTeste()" title="Demander à l'ESP32 qui il est et où en est le sélecteur">Tester la liaison</button></div>
@@ -5191,6 +5558,15 @@ ${AstreRotorJs.HTML}      <div class="paire" style="margin-top:8px">
       <label class="petit" style="display:block"><input type="checkbox" id="pskReporter" onchange="post('api/reglages?pskReporter=' + (this.checked ? 1 : 0)).then(chargeReglages)">
         Envoyer à PSK Reporter les stations FT8 / FT4 entendues, toutes les 5 minutes : leur indicatif, leur locator, la fréquence et le satellite, avec mon indicatif et mon locator. Seulement quand la fréquence est sûre (poste relié en CAT)</label>
       <div class="petit" id="pskEtat" style="margin-top:6px"></div>
+    </div>
+    <div class="carte">
+      <div class="t">Contacts vers un autre logiciel (UDP, façon WSJT-X)</div>
+      <label class="petit" style="display:block"><input type="checkbox" id="wsjtxUdp" onchange="post('api/reglages?wsjtxUdp=' + (this.checked ? 1 : 0)).then(chargeReglages)">
+        Annoncer chaque contact noté au carnet aux logiciels qui écoutent WSJT-X : Log4OM, GridTracker, JTAlert, une passerelle Wavelog… Les stations seulement entendues ne partent pas</label>
+      <label class="petit" style="display:block"><input type="checkbox" id="nomsLotw" onchange="post('api/reglages?nomsLotw=' + (this.checked ? 1 : 0)).then(chargeReglages)">
+        Noms de satellites de LoTW (l’ISS devient ARISS…) dans le fichier ADIF exporté et vers l’autre logiciel. Décoché : les noms tels que SatMe les écrit. Les envois à LoTW et aux carnets en ligne gardent toujours les noms de LoTW</label>
+      <div class="ligne"><input id="wsjtxCible" placeholder="127.0.0.1:2237" title="Machine et port du logiciel de carnet. Vide : ce PC, port 2237" onchange="post('api/reglages?wsjtxCible=' + enc(this.value.trim())).then(j => { if (j && j.ok === false && j.erreur) txt('wsjtxEtat', j.erreur); else chargeReglages(); })"></div>
+      <div class="petit" id="wsjtxEtat" style="margin-top:6px"></div>
     </div>
     <div class="carte">
       <div class="t">Carnet en ligne (Wavelog / Cloudlog)</div>
@@ -5238,6 +5614,52 @@ ${CommandesJs.CARTES}
         <button onclick="post('api/datv/emission/reglage?gainMax=' + enc(v('px-gainmax'))).then(chargePx)">Enregistrer</button></div>
       <div class="petit aide">Jamais dépassé, quoi qu'on demande dans l'onglet DATV (0 dB = la pleine puissance du Pluto, environ +7 dBm).</div>
     </div>
+    <div class="carte" id="sp-carte" hidden>
+      <div class="t"><span class="ps-pic" data-ico="sonin"></span>Son du poste<span id="sp-titre-poste"></span> <span class="ps-pas" data-b="son">– à faire</span> <span id="sp-pastille" class="pastille coupe">déconnectée</span></div>
+      <div class="ligne" id="sp-co-l"><span class="petit" id="sp-co-carte"></span>
+        <button class="primaire" id="sp-co" data-marche="sonposte" onclick="spConnecte()" title="Ouvre la carte son du poste : les décodeurs l’entendent (réception seulement)">Connecter</button>
+        <button id="sp-deco" class="arret" data-arret="sonposte" hidden onclick="spLibere()" title="Rend la carte son du poste aux autres logiciels : décodeurs, écoute ici et sortie vers le poste lâchés. Refusé pendant une émission.">Déconnecter</button>
+      </div>
+      <div class="ps-aide">Le son passe par la carte son USB du poste, dans les deux sens. Le plus simple : clique <b>Configurer le son…</b>, un assistant te guide pas à pas.</div>
+      <div class="petit aide" style="margin-top:0">Un seul endroit pour le son du poste : l’<b>Entrée</b> est ce qu’entendent les décodeurs (la puce <b>Son</b> du bandeau, touche S), la <b>Sortie</b> est où part le son d’émission et du micro.</div>
+      <div class="sp-2">
+        <div class="sp-col"><span><b>Entrée</b> <span class="petit">ce que SatMe entend</span></span>
+          <select id="sp-entree" aria-label="Entrée : ce que les décodeurs entendent" onchange="spEntree(this.value)"></select>
+          <div class="hs-niv sp-vu" style="margin:0"><div class="hs-niv-g"><i id="sp-vu"></i></div><span class="petit" id="sp-etat"></span></div>
+      <div id="cat-fi-ligne" hidden style="margin-top:6px">
+        <div class="ligne"><span class="petit">Ce que le poste envoie</span><button type="button" class="q" id="cat-fi-q" aria-label="Son du poste : AF ou FI">?</button>
+          <select id="cat-son-fi" style="flex:1 1 150px;min-width:0" onchange="irFi()" title="Ce que le poste envoie sur sa sortie son (USB ou réseau)"><option value="af">AF (son démodulé)</option><option value="fi">FI (12 kHz, démodulée par SatMe)</option></select></div>
+        <div class="ligne" id="cat-fi-detail" hidden><select id="cat-fi-transport" onchange="irFi()" title="Par où la FI arrive"><option value="reseau">par le réseau (±3,6 kHz)</option><option value="usb">carte son USB (±7,5 kHz)</option></select>
+          <select id="cat-fi-carte" onchange="irFi()" style="max-width:190px" title="La carte son USB de l'IC-9700" hidden></select>
+          <label class="petit" title="Si les stations montent quand le cadran descend : la FI de ce poste est dans l'autre sens"><input type="checkbox" id="cat-fi-inverse" onchange="irFi()"> sens inversé</label></div>
+        <div class="avert" id="cat-fi-avert"></div>
+        <div id="cat-fi-aide" hidden><b>AF</b> (réglage d'usine) : le poste démodule, SatMe reçoit son son. <b>FI</b> : le poste envoie sa dernière FI, centrée sur 12 kHz, large d'environ 15 kHz ; SatMe la démodule lui-même dans l'onglet SDR, récepteur « IC-9700 FI » (cascade, USB, LSB, CW, FM, AM, nettoyage, décodeurs). Sur le poste : <b>MENU › SET › Connectors › USB AF/IF Output › Output Select : IF</b> (AF pour revenir). Par le réseau, le son à 16 kHz replie la FI : ±3,6 kHz utiles autour du cadran ; par la carte son USB (48 kHz) : toute la FI, ±7,5 kHz. En FI, la source « IC-9700 (réseau) » ne nourrit plus les décodeurs : ils reçoivent le son démodulé par SatMe.</div>
+      </div>
+        </div>
+        <div class="sp-col" id="sp-sortie-col"><span><b>Sortie</b> <span class="petit">vers le poste</span></span>
+          <select id="ptxr-carte-son" aria-label="Sortie : le son d’émission vers le poste" onchange="spSortie(this.value)"></select>
+          <span class="petit" id="sp-sortie-note"></span></div>
+      </div>
+      <div class="ligne sp-act"><label class="petit" id="sp-meme-l"><input type="checkbox" id="sp-meme" onchange="spMemeChange(this.checked)"> Même carte pour les deux</label>
+        <button id="sp-ecoute" onclick="hsEcoute()" title="Le même son, joué par ce navigateur (réception seulement)">🔈 Écouter</button>
+        <button id="sp-sorties-vues" onclick="spSortiesVues()" title="La liste des sorties son que voit SatMe-PC et leurs formats (lecture seule) : à recopier si le son d’émission ne s’ouvre pas" hidden>Sorties vues…</button>
+        <button id="sp-config" onclick="asonOuvre(0)" title="Assistant en cinq étapes : le poste et sa carte, l’écoute, les menus du poste, le niveau d’émission">Configurer le son…</button></div>
+      <div class="petit" id="sp-msg"></div>
+      <pre class="petit" id="sp-diag" hidden style="max-height:140px;overflow:auto;white-space:pre-wrap;user-select:text;margin:4px 0"></pre>
+      <div class="petit" id="sp-libre" role="status" hidden></div>
+      <div class="petit" id="sp-note" hidden></div>
+      <!-- Les menus lus au poste (DATA MOD, USB MOD Level) : remplis par AssistantSonJs, en lecture seule. -->
+      <div id="sp-menus-poste" data-place="menus-poste" hidden></div>
+      <!-- « Régler le niveau » : prise de main sur le poste (mode données, ton, PTT, tout remis), suivie pas à pas ; AssistantSonJs. -->
+      <div id="sp-regle" data-place="regle-niveau" hidden>
+        <div class="ligne"><button id="sp-regle-b" onclick="f8sonOuvre()" title="Ouvre le grand réglage du son d’émission (chaîne du son, niveau, test en émission) ; rien ne part sans ton clic dans la fenêtre.">🎚 Réglage du son d’émission…</button>
+          <span class="petit">le poste passe en mode données, émet quelques secondes, puis est remis comme avant</span></div>
+        <div id="sp-regle-suivi"></div>
+      </div>
+      <div class="petit sp-pied" id="sp-retenu" hidden></div>
+      <details class="petit sp-pied" id="sp-autres" hidden><summary>Autres postes</summary><div id="sp-autres-l"></div></details>
+    </div>
+${PuissancePosteJs.HTML}
     <div class="carte" id="ptxr-carte" hidden>
       <div class="t">Émission du poste (IC-9700)</div>
       <label class="petit" style="display:block"><input type="checkbox" id="ptxr-reseau" onchange="pxRegle('reseau=' + (this.checked ? 1 : 0))"> Émission par le réseau autorisée</label>
@@ -5246,7 +5668,8 @@ ${CommandesJs.CARTES}
         <option value="1">1 min</option><option value="2">2 min</option><option value="3">3 min</option><option value="5">5 min</option><option value="10">10 min</option></select></div>
       <div class="ligne"><span class="petit" style="min-width:150px">Puissance au plus</span><input id="ptxr-plafond" type="number" min="1" max="100" style="max-width:80px"><span class="petit">%</span>
         <button onclick="pxRegle('plafond=' + enc(v('ptxr-plafond')))">Enregistrer</button></div>
-      <div class="ligne"><span class="petit" style="min-width:150px">Carte son du poste</span><select id="ptxr-carte-son" onchange="pxRegle('carte=' + enc(this.value))"></select></div>
+      <div class="ligne"><span class="petit" style="min-width:150px">Sortie du son d’émission</span><span class="petit" id="ptxr-carte-lu"></span>
+        <a href="#" class="petit" onclick="event.preventDefault(); spOuvre()">Régler dans Son du poste</a></div>
       <div class="ligne" id="ptxr-trace-l"><span class="petit" style="min-width:150px">Son par le réseau</span><span class="petit" id="ptxr-format"></span>
         <button onclick="g('ptxr-trace').click()">Vérifier sur une capture (.pcap)</button><input type="file" id="ptxr-trace" accept=".pcap,.pcapng,.cap" hidden onchange="pxTrace(this)"></div>
       <div class="petit" id="ptxr-msg"></div>
@@ -5288,6 +5711,7 @@ ${ConversionPagePc.CARTE}
   <button id="sb-sdr" class="sb-i" onclick="vue('sdr')" title="Le récepteur SDR (onglet SDR)"><i></i><span>SDR</span><b id="sb-sdr-t">—</b></button>
   <button id="sb-datv" class="sb-i" onclick="vue('datv')" title="Le récepteur DATV (onglet DATV)"><i></i><span>DATV</span><b id="sb-datv-t">—</b></button>
   <button id="sb-cat" class="sb-i" onclick="catPop(this)" title="Le poste : connecter ou déconnecter le CAT d'un clic (réglages : Réglages › Poste et rotor)"><i></i><span>Poste</span><b id="sb-cat-t">—</b></button>
+  <span id="sb-radio" class="bd bd-sb" hidden role="button" tabindex="0" title="Le satellite suivi, la fréquence RX (descente) et TX (montée) avec le Doppler : lecture seule"></span>
   <button id="sb-rot" class="sb-i" onclick="rotPop(this)" title="Le rotor : connecter ou déconnecter d'un clic (réglages : Réglages › Poste et rotor)"><i></i><span>Rotor</span><b id="sb-rot-t">—</b></button>
   <button id="sb-rec" class="sb-i" hidden onclick="hsOuvre()" title="Un enregistrement est en cours : « Son » en haut pour l'arrêter (ou la touche E)"><i></i><b id="sb-rec-t"></b></button>
   <button id="sb-bal" class="sb-i" hidden onclick="vue('sdr'); balOuvre(g('sp-b-bal'))" title="Le récepteur balaie (onglet SDR, Balayage) : cliquer pour le voir ou l'arrêter"><i></i><span>Balayage</span><b id="sb-bal-t"></b></button>
@@ -5421,6 +5845,7 @@ ${DiplomesJs.DIALOGUE}
   <div class="ligne"><button id="nx-pi-ok" class="arret" onclick="nxPiConfirme()">Redémarrer</button><button onclick="g('nx-pi-dlg').close()">Annuler</button>
     <span class="petit" id="nx-pi-dmsg" aria-live="polite"></span></div>
 </dialog>
+${AssistantSonJs.HTML}
 <dialog id="pal" class="dlg-pal" aria-label="Commandes">
   <div class="pal-tete">${IconesPc.svg("search")}<input id="pal-q" autocomplete="off" spellcheck="false" placeholder="Onglet, fréquence (145.800, 10489.750 M, 437,5), satellite, indicatif, action…"></div>
   <div id="pal-l" role="listbox"></div>
@@ -5448,6 +5873,7 @@ ${DiplomesJs.DIALOGUE}
 </dialog>
 ${DemarragePagePc.DIALOGUES}
 ${GuidePagePc.DIALOGUES}
+${MissionJs.HTML}
 ${FenetreTxPc.HTML}
 <div id="man" class="man" hidden role="dialog" aria-modal="true" aria-labelledby="man-t">
   <div class="man-boite">
@@ -5476,6 +5902,21 @@ ${FenetreTxPc.HTML}
   </details>
   <div class="ligne"><button onclick="g('fd-dlg').close()">Fermer</button></div>
 </dialog>
+<dialog id="zone-dlg" onclick="if (event.target === this) this.close()">
+  <div class="t">🎯 Zone du numéro <span class="petit" style="font-weight:400">dépannage, facultatif</span></div>
+  <div class="petit">Tracez un cadre à la souris (ou au doigt) autour du numéro, par exemple « 7/12 », puis dites sa valeur. SatMe retient la zone pour la série et la relit sur les autres images ; un numéro douteux reste sans valeur, jamais faux.</div>
+  <canvas id="zone-cv" width="960" height="720" style="max-width:100%;touch-action:none;cursor:crosshair;background:#000;margin-top:6px"></canvas>
+  <div class="ligne" style="margin-top:6px">
+    <canvas id="zone-aper" width="144" height="48" style="background:#000;border:1px solid var(--bord,#345)"></canvas>
+    <span class="petit" id="zone-txt" style="flex:1">Aucun cadre.</span></div>
+  <div class="ligne" style="margin-top:6px">
+    <label class="petit">Diapo <input id="zone-n" type="number" min="1" max="99" style="width:56px"></label>
+    <label class="petit">sur <input id="zone-sur" type="number" min="1" max="99" value="12" style="width:56px"></label>
+    <label class="petit">Série <input id="zone-serie" type="number" min="0" max="999" style="width:64px" placeholder="auto"></label>
+    <button class="primaire" onclick="zoneEnregistre()" title="Confirmer : cette image prend ce numéro, la zone est retenue pour la série">Confirmer et apprendre</button>
+    <button onclick="g('zone-dlg').close()">Fermer</button></div>
+  <div class="petit" id="zone-liste" style="margin-top:6px"></div>
+</dialog>
 <dialog id="visionneuse" onclick="if (event.target === this) this.close()">
   <div id="vi-cadre"><img id="vi-img" alt="" onclick="if (viVue !== 'cmp') g('visionneuse').close()"><img id="vi-img2" alt="" hidden><div id="vi-trait" hidden></div><span id="vi-badge" class="cl-badge grand" hidden></span><span id="vi-ia-badge" class="badge-ia" hidden title="Image passée par un débruitage appris (IA) : il dessine ce qu’il croit voir">IA</span>
     <span class="vi-etiq" id="vi-etiq-g" style="left:6px" hidden>Brute</span><span class="vi-etiq" id="vi-etiq-d" style="right:6px" hidden>Corrigée</span></div>
@@ -5492,6 +5933,7 @@ ${FenetreTxPc.HTML}
     <button class="arret" onclick="viSupprime()">🗑 Supprimer</button></div>
   <div class="ligne" id="vi-classe" style="margin-top:6px" hidden><span class="petit" id="vi-note"></span>
     <label class="petit">Diapo <select id="vi-diapo" onchange="viDiapo(this.value)" title="Le numéro de la diapo (« SLIDE n/12 », sur le nombre de diapos de sa série) : vaut pour toutes les copies du groupe"></select></label>
+    <button onclick="zoneOuvre()" title="Dépannage, facultatif : encadrer à la souris le numéro de la diapo (« 7/12 ») sur cette image et dire sa valeur ; SatMe le cherchera là sur les autres images de la série">🎯 Zone du numéro…</button>
     <label class="petit">Groupe <select id="vi-groupe" onchange="viGroupe(this.value)" title="Mettre cette image avec une autre diapo, à part, ou la laisser au tri automatique"></select></label></div>
   <div class="ligne" id="vi-qsl" style="margin-top:6px"><a id="vi-qsl-lien" download onclick="viFichier(event, this)"><button title="L’image signée : indicatif, locator, date et heure UTC, satellite, fréquence, mode, élévation, série et diapo (SSTV › Réglages)">🪪 QSL</button></a>
     <a id="vi-qsl-voir" target="_blank" rel="noopener noreferrer" onclick="viFichier(event, this, true)"><button>Voir la QSL</button></a>
@@ -5514,7 +5956,8 @@ ${FenetreTxPc.HTML}
   <div class="petit" id="vi-sans-son"></div>
 </dialog>
 ${CommandesJs.FLOTTANT}
-<script>
+${PhonieFlottanteJs.HTML}${FacilePagePc.HTML}
+<script>${MessagesJs.SCRIPT}
 // The page's own errors, counted in the status bar.
 window.__err = window.__err || [];
 window.addEventListener('error', e => { window.__err.push(String(e.message || 'erreur')); });
@@ -5542,7 +5985,7 @@ g('utc').onchange = () => { try { localStorage.setItem('utc', utc() ? '1' : '0')
 g('filtre').oninput = dessinePassages;
 
 async function post(u) {
-  try { const r = await fetch(u, { method:'POST' }); const j = await r.json(); if (j.ok === false && j.erreur) alert(j.erreur); setTimeout(tic, 150); return j; }
+  try { const r = await fetch(u, { method:'POST' }); const j = await r.json(); if (j.ok === false && j.erreur) msgAvertit(j.erreur); setTimeout(tic, 150); return j; }
   catch (x) { return null; }
 }
 function hm(ms, s) {
@@ -5561,7 +6004,7 @@ function txt(id, t) { const e = g(id); if (e.textContent !== t) e.textContent = 
 // amsat.org's colours for its statuses, and their words.
 const AMSAT = { ACTIVE: ['var(--vert)', 'entendu'], BEACON: ['var(--ambre)', 'balise seulement'], NOT_HEARD: ['var(--rose)', 'pas entendu'],
   CONFLICT: ['#fe6100', 'avis partagés'], UNKNOWN: ['var(--gris)', 'pas de nouvelles'] };
-['f-fav', 'f-actifs'].forEach(i => {
+['f-fav', 'f-actifs', 'f-lune'].forEach(i => {
   try { g(i).checked = localStorage.getItem(i) === '1'; } catch (x) {}
   g(i).onchange = () => { try { localStorage.setItem(i, g(i).checked ? '1' : '0'); } catch (x) {} dessinePassages(); };
 });
@@ -5569,7 +6012,7 @@ function celluleAgenda(p) {
   return '<td><span title="' + (p.agenda ? 'Retirer de l’agenda' : 'Mettre à l’agenda') + '" style="cursor:pointer;opacity:' + (p.agenda ? 1 : 0.25) +
     '" onclick="agendaPassage(' + p.catnum + ',' + p.aos + ',event)">📅</span></td>';
 }
-async function agendaPassage(n, aos, ev) { if (ev) ev.stopPropagation(); await post('api/agenda/passage?catnum=' + n + '&aos=' + aos); chargeListe(); }
+async function agendaPassage(n, aos, ev) { if (ev) ev.stopPropagation(); await post('api/agenda/passage?catnum=' + n + '&aos=' + aos); chargeListe(); suv3Charge(true); }
 async function regle(k, d) { await post('api/sat/reglage?' + k + '=' + d); }
 function jourHeure(ms) {
   const d = new Date(ms);
@@ -5587,7 +6030,7 @@ function dessineAgenda() {
     '</td><td>' + esc(a.titre) + (a.type ? ' <span class="pastille off">' + esc(a.type) + '</span>' : '') + (a.note ? '<div class="petit">' + esc(a.note) + '</div>' : '') +
     '</td><td>' + esc(a.sat) + '</td><td class="act"><label class="petit"><input type="checkbox" ' + (a.actif ? 'checked' : '') +
     ' onchange="post(\'api/agenda/active?id=' + a.id + '\')"> actif</label> <button onclick="rdvEdite(' + a.id + ')" title="Modifier">✎</button><button onclick="rdvRetire(' + a.id + ')" title="Supprimer">✕</button></td></tr>').join('') ||
-    '<tr><td colspan="4" class="petit">rien de prévu</td></tr>';
+    '<tr><td colspan="4" class="petit">' + APT('cx_ag_rien', 'Rien de prévu.') + ' <button type="button" onclick="g(\'rdv-nom\').focus()">' + APT('cx_ag_rdv', 'Nouveau rendez-vous') + '</button> <button type="button" onclick="vue(\'station\')" title="' + escA(APT('cx_ag_suivi_t', 'Dans la liste des passages du Suivi, 📅 ajoute un passage à l’agenda')) + '">' + APT('cx_ag_suivi', 'Choisir un passage dans le Suivi') + '</button></td></tr>';
   if (typeof dessineAgendaAp === 'function') dessineAgendaAp();
 }
 /* An appointment typed or changed here: its times in this browser's clock (datetime-local), kept as instants. */
@@ -5682,11 +6125,18 @@ function rendCw() {
   if (bas) t.scrollTop = t.scrollHeight;
 }
 setInterval(() => { if (!g('v-carnet').hidden || !g('v-qo100').hidden) ticCw(); }, 1000);
+${fr.f4ioz.satcombo.cw.skimmer.SkimmerCommun.JS}
+${SkimmerPagePc.JS}
+${OngletCwPc.JS}
+${FicheCwPc.JS}
+${FenetreCwPc.JS}
+${OngletEmePc.JS}
+${OngletHamDrmPc.JS}
+${MoteursIaJs.JS}
 
 // « Phonie → texte »: one window, moved into the tab shown (SDR, QO-100, Carnet); the voice heard, over by over.
 let PH = null, phDernier = 0, phListe = [], phTour = 0;
 const PH_CIBLES = { fr: 'français', en: 'anglais', de: 'allemand', es: 'espagnol', it: 'italien', nl: 'néerlandais', pl: 'polonais', pt: 'portugais' };
-const PH_DRAPEAU = { fr: 'FR', en: 'GB', de: 'DE', es: 'ES', it: 'IT', pl: 'PL', pt: 'PT', nl: 'NL', cs: 'CZ', sk: 'SK', ru: 'RU', uk: 'UA', ja: 'JP', hu: 'HU', ro: 'RO', el: 'GR', sv: 'SE', fi: 'FI', da: 'DK', no: 'NO', hr: 'HR', sl: 'SI', tr: 'TR', zh: 'CN', ca: 'ES' };
 function phPlace() {
   const n = ['sdr', 'qo100', 'carnet'].find(t => !g('v-' + t).hidden);
   if (!n) return null;
@@ -5728,27 +6178,43 @@ function rendPhonie(neuf) {
   f.innerHTML = phListe.map(phBulle).join('') || '<div class="petit" style="padding:10px">À l’écoute : chaque passage de voix s’écrira ici.</div>';
   if (bas) f.scrollTop = f.scrollHeight;
 }
-function phBulle(b) {
-  // The text, with what was found in it lit.
+function phVerif(e, b) {
+  const t = { devine: e.dv === 'connu' ? 'entendu sans son préfixe : complété d’après un indicatif déjà connu' : 'entendu sans son préfixe : « ' + (e.v || '') + ' » deviné d’après la langue parlée (' + (b.langue || '?') + ')',
+    langue: 'la langue parlée (' + (b.langue || '?') + ') ne correspond pas au pays de l’indicatif' + (e.pays ? ' (' + e.pays + ')' : ''),
+    forme: 'forme d’indicatif inhabituelle', chiffre: 'un chiffre est douteux (une autre lecture, à un chiffre près, existe)', repris: 'repris par l’opérateur juste après', vote: 'une autre lecture, plus soutenue, existe à une lettre près' };
+  return 'À vérifier : ' + e.r.map(k => t[k] || k).join(' ; ');
+}
+/** An over's text with what was found in it lit: callsigns (✓ sure, « ? » not, ⚠ to check, another reading proposed), squares, reports. */
+function phTexte(b) {
   let h = '', i = 0;
   (b.elements || []).slice().sort((x, y) => x.d - y.d).forEach(e => {
     if (e.d < i) return;
     h += esc(b.texte.slice(i, e.d));
     const cl = e.g === 'INDICATIF' ? 'ph-i' : e.g === 'CARRE' ? 'ph-c' : 'ph-r';
-    h += '<span class="' + cl + '" title="' + esc(e.v) + '">' + esc(b.texte.slice(e.d, e.f)) + '</span>';
+    // A callsign: how sure its reading is (✓ confirmed, « ? » not), another reading proposed beside it when in doubt (never in its place).
+    const sur = e.c === 'sur', mot = e.c ? (sur ? 'indicatif confirmé' : 'indicatif non confirmé') : '';
+    h += '<span class="' + cl + (e.c === 'incertain' ? ' incertain' : '') + '" title="' + esc([e.v, mot, e.dit ? 'dit : ' + e.dit : ''].filter(Boolean).join(' · ')) + '">' + esc(b.texte.slice(e.d, e.f)) + '</span>';
+    if (e.g === 'INDICATIF' && e.c) h += '<span class="ph-cert' + (sur ? ' sur' : '') + '" title="' + mot + '">' + (sur ? '✓' : '?') + '</span>';
+    if (e.g === 'INDICATIF' && e.p) h += '<span class="ph-prop"> (peut-être ' + esc(e.p) + ' ?)</span>';
+    // To check: the reasons (language ≠ country, prefix added, doubtful figure…), never a refusal.
+    if (e.g === 'INDICATIF' && e.r && e.r.length) h += '<span class="ph-verif" title="' + esc(phVerif(e, b)) + '">⚠</span>';
     i = e.f;
   });
-  h += esc(b.texte.slice(i));
+  return h + esc((b.texte || '').slice(i));
+}
+function phBulle(b) {
+  // The text, with what was found in it lit.
+  const h = phTexte(b);
   const carre = (b.elements || []).find(e => e.g === 'CARRE'), rep = (b.elements || []).find(e => e.g === 'REPORT');
   const vus = {};
   const puces = (b.elements || []).filter(e => e.g === 'INDICATIF' && !vus[e.v] && (vus[e.v] = 1)).map(e =>
-    '<button class="ph-ch' + (e.k ? ' connu' : '') + '" title="' + esc(e.pays || '') + (e.k ? ' · déjà au carnet' : '') + ' · un clic : le contact préparé" onclick="phNote(\'' + esc(e.v) + '\',\'' +
+    '<button class="ph-ch' + (e.k ? ' connu' : '') + (e.r && e.r.length ? ' verif' : '') + '" title="' + esc(e.pays || '') + (e.r && e.r.length ? ' · ' + esc(phVerif(e, b)) : '') + (e.k ? ' · déjà au carnet' : '') + ' · un clic : le contact préparé" onclick="phNote(\'' + esc(e.v) + '\',\'' +
     (carre ? esc(carre.v) : '') + '\',\'' + (rep ? esc(rep.v) : '') + '\')">' + (e.drapeau ? f8Drapeau(e.drapeau) + ' ' : '') + esc(e.v) + '</button>').join('');
   const conf = Math.max(0, Math.min(1, b.conf || 0));
   const fr = b.freq ? (b.freq / 1e6).toFixed(4).replace('.', ',') + ' MHz' : '';
   return '<div class="ph-b" style="opacity:' + (0.55 + 0.45 * conf).toFixed(2) + ';border-left-color:' + (conf > 0.7 ? 'var(--vert)' : conf > 0.5 ? 'var(--ambre)' : 'var(--rose)') + '">' +
     '<div class="ph-t">' + hm(b.t, true) + (utc() ? ' UTC' : '') + (fr ? ' · ' + fr : '') + (b.sat ? ' · ' + esc(b.sat) : '') + ' · ' +
-    (PH_DRAPEAU[b.langue] ? f8Drapeau(PH_DRAPEAU[b.langue]) + ' ' : '') + esc(b.langue) + ' · ' + Math.round(b.duree) + ' s · sûr à ' + Math.round(conf * 100) + ' %</div>' +
+    (PH_DRAPEAU[b.langue] ? '<span title="Langue parlée : ' + esc(b.langue) + '">' + f8Drapeau(PH_DRAPEAU[b.langue]) + '</span> ' : '') + esc(b.langue) + ' · ' + Math.round(b.duree) + ' s · sûr à ' + Math.round(conf * 100) + ' %</div>' +
     '<div class="ph-x"' + (b.brut ? ' title="Entendu par le moteur : ' + esc(b.brut) + '"' : '') + '>' + h + '</div>' + (b.traduction && b.traduction !== b.texte ? '<div class="ph-tr" title="Traduction' + (b.langueCible ? ' (' + esc(b.langueCible) + ')' : '') + ', faite sur ce PC">' +
     (b.langueCible && b.langueCible !== 'fr' && PH_DRAPEAU[b.langueCible] ? f8Drapeau(PH_DRAPEAU[b.langueCible]) + ' ' : '') + esc(b.traduction) + '</div>' : '') + (puces ? '<div>' + puces + '</div>' : '') + '</div>';
 }
@@ -5764,6 +6230,7 @@ async function phRegle(q) {
   ticPhonie(true);
 }
 setInterval(() => ticPhonie(false), 1000);
+${PhonieFlottanteJs.CODE}
 // Its settings: the engine, the model, the installation (followed while it runs).
 let PHR = null, phrSuivi = null;
 async function chargePhonieReglages() {
@@ -5824,15 +6291,15 @@ async function phrLangues() {
 }
 async function phrInstalleTraduction() {
   const tr = PHR && PHR.traduction; if (!tr) return;
-  if (!confirm('Installer la traduction hors ligne ?\n\nsentencepiece depuis PyPI (environ 2 Mo), puis ' + (tr.manquent.length ? 'les paires ' + tr.manquent.map(p => p.replace('_', ' → ')).join(', ') +
-    ' depuis l’index d’Argos Translate (environ ' + tr.mo + ' Mo en tout)' : 'aucune paire (déjà là)') + ', dans le dossier stt/traduction de SatMe.\n\nEnsuite, rien ne part sur Internet : la traduction se fait sur ce PC.')) return;
+  if (!(await msgDemande('Installer la traduction hors ligne ?\n\nsentencepiece depuis PyPI (environ 2 Mo), puis ' + (tr.manquent.length ? 'les paires ' + tr.manquent.map(p => p.replace('_', ' → ')).join(', ') +
+    ' depuis l’index d’Argos Translate (environ ' + tr.mo + ' Mo en tout)' : 'aucune paire (déjà là)') + ', dans le dossier stt/traduction de SatMe.\n\nEnsuite, rien ne part sur Internet : la traduction se fait sur ce PC.'))) return;
   await post('api/phonie/moteur?installeTraduction=1');
   setTimeout(chargePhonieReglages, 300);
 }
 async function phrRegle(q) { await post('api/phonie/moteur?' + q); chargePhonieReglages(); if (q === 'verifie=1') setTimeout(chargePhonieReglages, 600); }
 async function phrInstalle() {
   const m = g('phr-modele').value, t = (PHR && PHR.modeles.find(x => x.nom === m) || {}).taille || '';
-  if (!confirm('Télécharger et installer le moteur de transcription ?\n\nfaster-whisper depuis PyPI (environ 150 Mo, et environ 1,3 Go de plus avec une carte NVIDIA), puis le modèle « ' + m + ' » (' + t + ') depuis Hugging Face, dans le dossier stt/ de SatMe.')) return;
+  if (!(await msgDemande('Télécharger et installer le moteur de transcription ?\n\nfaster-whisper depuis PyPI (environ 150 Mo, et environ 1,3 Go de plus avec une carte NVIDIA), puis le modèle « ' + m + ' » (' + t + ') depuis Hugging Face, dans le dossier stt/ de SatMe.'))) return;
   await post('api/phonie/moteur?installe=1');
   setTimeout(chargePhonieReglages, 300);
 }
@@ -5863,6 +6330,7 @@ function rendParole() {
   if (document.activeElement !== g('ph-pa-sortie')) g('ph-pa-sortie').value = j.sortie;
   if (document.activeElement !== g('ph-pa-vol')) g('ph-pa-vol').value = j.volume;
   g('ph-pa-etr').checked = j.etrangere;
+  if (document.activeElement !== g('ph-pa-filtre')) g('ph-pa-filtre').value = j.filtrage || 'normal';
   const d = (j.dites || [])[0];
   const moteur = j.piper ? '' : j.espeak ? 'sans Piper : eSpeak NG' : j.spd ? 'sans Piper : speech-dispatcher' : 'sans Piper : la voix du navigateur';
   const etat = { 'synthèse': 'synthèse…', parle: 'parle…', erreur: 'en panne' }[j.etat] || '';
@@ -5968,13 +6436,13 @@ async function phrPaRegle(q) { await post('api/phonie/parole?' + q); setTimeout(
 async function phrInstalleVoix() {
   const l = Array.from(g('phr-pa-voix').querySelectorAll('input:checked:not(:disabled)')).map(x => x.value);
   const mo = (PAI ? PAI.voix : []).filter(x => l.includes(x.fichier)).reduce((s, x) => s + x.mo, 0);
-  if (!confirm('Installer la voix de synthèse ?\n\npiper-tts depuis PyPI (environ 35 Mo) dans l’environnement du moteur' + (l.length ? ', puis ' + l.join(', ') + ' depuis Hugging Face (environ ' + mo + ' Mo)' : '') +
-    ', dans le dossier stt/ de SatMe.\n\nEnsuite, rien ne part sur Internet : la voix est faite sur ce PC.')) return;
+  if (!(await msgDemande('Installer la voix de synthèse ?\n\npiper-tts depuis PyPI (environ 35 Mo) dans l’environnement du moteur' + (l.length ? ', puis ' + l.join(', ') + ' depuis Hugging Face (environ ' + mo + ' Mo)' : '') +
+    ', dans le dossier stt/ de SatMe.\n\nEnsuite, rien ne part sur Internet : la voix est faite sur ce PC.'))) return;
   await post('api/phonie/parole?installeVoix=' + enc(l.join(',')));
   setTimeout(chargePhonieReglages, 300);
 }
 async function phrInstalleClone() {
-  if (!confirm('Installer la voix clonée ?\n\nUn environnement Python à part (stt/clonage), torch pour le processeur depuis download.pytorch.org (environ 200 Mo), le convertisseur de timbre OpenVoice V2 (licence MIT) depuis GitHub, puis son modèle (131 Mo) depuis Hugging Face. Environ 1 Go sur le disque.\n\nEnsuite, rien ne part sur Internet : le passage entendu reste sur ce PC.')) return;
+  if (!(await msgDemande('Installer la voix clonée ?\n\nUn environnement Python à part (stt/clonage), torch pour le processeur depuis download.pytorch.org (environ 200 Mo), le convertisseur de timbre OpenVoice V2 (licence MIT) depuis GitHub, puis son modèle (131 Mo) depuis Hugging Face. Environ 1 Go sur le disque.\n\nEnsuite, rien ne part sur Internet : le passage entendu reste sur ce PC.'))) return;
   await post('api/phonie/parole?installeClone=1');
   setTimeout(chargePhonieReglages, 300);
 }
@@ -6001,12 +6469,8 @@ async function ticTrophees() {
   g('tr-fetes').innerHTML = TR.evenements.map(e => new Date(e.quand).toLocaleString() + ' — ' + esc(e.texte)).join('<br>') || 'rien encore depuis le démarrage';
 }
 setInterval(ticTrophees, 15000);
-function toast(texte) {
-  const d = document.createElement('div');
-  d.textContent = texte;
-  d.style.cssText = 'position:fixed;right:18px;bottom:18px;z-index:99;padding:12px 16px;border-radius:12px;background:var(--carte);border:1px solid var(--cyan);font-weight:700;box-shadow:0 6px 24px rgba(0,0,0,.4)';
-  document.body.appendChild(d); setTimeout(() => d.remove(), 8000);
-}
+// Both go to the one stack above the status bar (MessagesJs.kt): never one over another.
+function toast(texte) { msgAnnonce(texte, 8000); }
 // The SSTV test card.
 let MI = null;
 function paramsMire() {
@@ -6153,21 +6617,23 @@ const ICO = ${icones()};
 const CATS_REG = [
   { id: 'station', nom: 'Ma station', ico: 'person', desc: 'Indicatif, locator, élévation minimale, horizon', cartes: ['Station', 'Horizon'] },
   { id: 'modules', nom: 'Modules', ico: 'view_quilt', desc: 'Ce qui t’intéresse : QO-100, DATV, SSTV, SDR, avions, navires… et les profils', cartes: ['Modules'] },
-  { id: 'materiel', nom: 'Poste et rotor', ico: 'radio', desc: 'CAT, TH-D72, rotor, polarisation d’antenne, convertisseurs, ADALM-PLUTO', cartes: ['Poste', 'Kenwood TH-D72', 'Rotor', 'Polarisation', 'Convertisseurs', 'Journal Doppler', 'ADALM-PLUTO'] },
-  { id: 'satellites', nom: 'Satellites', ico: 'satellite_alt', desc: 'Éléments orbitaux, statut AMSAT, QO-100 au démarrage, fréquences SatPC32 / Gpredict', cartes: ['Éléments orbitaux', 'AMSAT', 'QO-100', 'Fréquences : SatPC32 et Gpredict'] },
-  { id: 'interfaces', nom: 'Interfaces', ico: 'handshake', desc: 'Lien WebSocket, fréquence pour les carnets (rigctld), molette USB, Icom RC-28', cartes: ['Lien satellite', 'Fréquence pour les carnets', 'Molette USB', 'Icom RC-28'] },
+  { id: 'materiel', nom: 'Poste et rotor', ico: 'radio', desc: 'CAT, son du poste (entrée et sortie), TH-D72, rotor, polarisation d’antenne, convertisseurs, ADALM-PLUTO', cartes: ['Poste', 'Son du poste', 'Kenwood TH-D72', 'Rotor', 'Polarisation', 'Convertisseurs', 'Journal Doppler', 'ADALM-PLUTO', 'Quel poste'] },
+  { id: 'satellites', nom: 'Satellites', ico: 'satellite_alt', desc: 'Éléments orbitaux, mes satellites (ajoutés à la main), statut AMSAT, QO-100 au démarrage, fréquences SatPC32 / Gpredict', cartes: ['Éléments orbitaux', 'Mes satellites', 'Fréquences FT4/FT8', 'AMSAT', 'QO-100', 'Fréquences : SatPC32 et Gpredict'] },
+  { id: 'interfaces', nom: 'Interfaces', ico: 'handshake', desc: 'Lien WebSocket, horloge, bande LED, fréquence pour les carnets (rigctld), molette USB, boîtier de touches, Icom RC-28', cartes: ['Lien satellite', 'Horloge AWTRIX (Ulanzi TC001)', 'Bande LED Yeelight', 'Fréquence pour les carnets', 'Molette USB', 'Boîtier de touches', 'Icom RC-28'] },
   { id: 'annonces', nom: 'Annonces', ico: 'campaign', desc: 'Annonces vocales : passages, émission, appels, voix', cartes: ['Annonces vocales'] },
-  { id: 'enligne', nom: 'Services en ligne', ico: 'public', desc: 'QRZ.com, Wavelog / Cloudlog, skeds hams.at, envoi vers votre site web (module)', cartes: ['QRZ.com', 'Carnet en ligne', 'Skeds', 'Envoyer vers un site web'] },
+  { id: 'enligne', nom: 'Services en ligne', ico: 'public', desc: 'QRZ.com, Wavelog / Cloudlog, PSK Reporter, contacts vers un autre logiciel (UDP), skeds hams.at, envoi vers votre site web (module)', cartes: ['QRZ.com', 'Carnet en ligne', 'PSK Reporter', 'Contacts vers un autre logiciel', 'Skeds', 'Envoyer vers un site web'] },
   { id: 'commandes', nom: 'Assistant et domotique', ico: 'mic', desc: 'Assistant vocal, Home Assistant, commandes à distance par votre site — jamais d’émission', cartes: ['Assistant vocal', 'Home Assistant', 'Commandes à distance'] },
   { id: 'phonie', nom: 'Phonie → texte', ico: 'mic', desc: 'La voix entendue écrite : moteur, modèle, installation', cartes: ['Phonie → texte'] },
   { id: 'telephone', nom: 'Téléphone', ico: 'smartphone', desc: 'SatMe sur le téléphone : réglages et contacts', cartes: ['Téléphone'] },
   { id: 'accord', nom: 'Accord fin', ico: 'tune', desc: 'Loupe, vernier, calage sur la voix (clé SDR)', cartes: ['Accord fin'] },
-  { id: 'emission', nom: 'Émission', ico: 'cloud_upload', desc: 'IC-9700 (PTT, minuterie, puissance), coupure si la page se tait, correction I/Q des émetteurs', cartes: ['Émission du poste', 'Liaison pendant', 'Correction I/Q'] },
+  { id: 'emission', nom: 'Émission', ico: 'cloud_upload', desc: 'IC-9700 (PTT, minuterie, puissance), coupure si la page se tait, correction I/Q des émetteurs', cartes: ['Puissance maximale', 'Émission du poste', 'Liaison pendant', 'Correction I/Q'] },
   { id: 'demarrage', nom: 'Démarrage', ico: 'history', desc: 'Réseau, port, dossier des données, mises à jour, configuration rapide', cartes: ['Options de démarrage', 'Mise à jour', 'Configuration rapide'] },
   { id: 'acces', nom: 'Accès à distance', ico: 'lock', desc: 'Mot de passe des autres machines, HTTPS, mode distant, application, écran allumé', cartes: ['Accès à distance', 'HTTPS', 'Mode distant', 'Sur cet appareil'] },
   { id: 'aide', nom: 'Aide et affichage', ico: 'tune', desc: 'Apparence (simple ou complète, thèmes, tuiles), visites guidées, assistant', cartes: ['Apparence', 'Aide et affichage'] },
   { id: 'sauvegarde', nom: 'Sauvegarde', ico: 'save', desc: 'Toute la station dans un fichier, et la restaurer ; le déploiement sur un autre PC', cartes: ['Sauvegarde', 'Déploiement'] },
 ];
+const REG_LOUPE = ${org.json.JSONObject.quote(IconesPc.svg("search"))};
+${ReglagesNavPagePc.SCRIPT}
 // The backup: its size, the link, a backup received waiting for the next start.
 let SAUV = null;
 async function majSauvegarde() {
@@ -6182,7 +6648,7 @@ async function majSauvegarde() {
 }
 async function restaureSauvegarde(input) {
   const f = input.files[0]; if (!f) return;
-  if (!confirm('Restaurer « ' + f.name + ' » au prochain démarrage de SatMe-PC ?')) { input.value = ''; return; }
+  if (!(await msgDemande('Restaurer « ' + f.name + ' » au prochain démarrage de SatMe-PC ?'))) { input.value = ''; return; }
   txt('sv-etat', 'envoi…');
   try {
     const j = await (await fetch('api/sauvegarde/restaure', { method: 'POST', body: f })).json();
@@ -6193,9 +6659,10 @@ async function restaureSauvegarde(input) {
 // A category whose cards are all hidden here (the page served by the phone, a module switched off) leaves the list.
 function regNavMaj() {
   document.querySelectorAll('#reg-corps .reg-sec').forEach(sec => {
-    const vide = ![...sec.querySelectorAll('.reg-cartes > .carte')].some(k => (!k.hidden || k.id === 'thd72-carte') && !k.classList.contains('mod-off'));
+    const vide = ![...sec.querySelectorAll('.reg-cartes .carte')].some(k => (!k.hidden || k.id === 'thd72-carte') && !k.classList.contains('mod-off'));
     const b = document.querySelector('#reg-nav button[data-cat="' + sec.dataset.cat + '"]'); if (b) b.hidden = vide;
   });
+  regSousVue();
 }
 let catReg = 'station';
 try { catReg = localStorage.getItem('reglages') || 'station'; } catch (x) {}
@@ -6209,12 +6676,14 @@ function rangeReglages() {
       c.cartes.forEach(n => cartes.filter(k => { const t = k.querySelector('.t'); return t && t.textContent.trim().startsWith(n); })
         .forEach(k => sec.querySelector('.reg-cartes').appendChild(k)));
       corps.appendChild(sec);
+      if (c.id === 'materiel') psMonte(sec);
     });
     // A card no category names still shows, under the last one.
     cartes.filter(k => k.closest('#reg-origine')).forEach(k => corps.lastChild.querySelector('.reg-cartes').appendChild(k));
     g('reg-origine').hidden = true;
     g('reg-nav').innerHTML = CATS_REG.map(c => '<button data-cat="' + c.id + '" title="' + c.desc + '" onclick="montreReglages(\'' + c.id + '\')">' + (ICO[c.ico] || '') +
       '<span><b>' + c.nom + '</b><small>' + c.desc + '</small></span></button>').join('');
+    regNavPret();
   }
   montreReglages(catReg);
 }
@@ -6224,9 +6693,11 @@ function montreReglages(id) {
   document.querySelectorAll('#reg-corps .reg-sec').forEach(s => s.hidden = s.dataset.cat !== id);
   document.querySelectorAll('#reg-nav button').forEach(b => b.classList.toggle('actif', b.dataset.cat === id));
   if (id === 'emission') { chargeIq(); pxLit(); pxCartes(); }
+  if (id === 'materiel') { pxLit(); pxCartes(); spRend(); }
   if (id === 'acces') { majAcces(); eveilMaj(); apMaj(); majHttps(); }
   if (id === 'demarrage' || id === 'sauvegarde') demCharge();
-  if (id === 'materiel') { polPorts(); polCharge(); polStats(); cvCharge(); }
+  if (id === 'materiel') { polPorts(); polCharge(); polStats(); cvCharge(); psRend(); }
+  regApres(id);
 }
 // Réglages › Accès à distance: the password other machines are asked, set from this PC or a session.
 var AD = null;
@@ -6257,13 +6728,13 @@ async function adRegle() {
   majAcces();
 }
 async function adSessions() {
-  if (!confirm('Fermer les sessions des autres machines ? Elles devront redonner le mot de passe.')) return;
+  if (!(await msgDemande('Fermer les sessions des autres machines ? Elles devront redonner le mot de passe.'))) return;
   const j = await adPost('api/acces/sessions');
   txt('ad-msg', j && j.ok ? 'Sessions fermées.' : 'Pas de réponse.');
   majAcces();
 }
 async function adRetire() {
-  if (!confirm('Supprimer le mot de passe ? Les autres machines n’auront plus accès à rien, jusqu’au prochain.')) return;
+  if (!(await msgDemande('Supprimer le mot de passe ? Les autres machines n’auront plus accès à rien, jusqu’au prochain.'))) return;
   const j = await adPost('api/acces/retire');
   txt('ad-msg', j && j.ok ? 'Mot de passe supprimé.' : 'Refusé : ' + (j && j.erreur || 'pas de réponse'));
   majAcces();
@@ -6434,36 +6905,80 @@ function pointsDuPassage(m) {
 }
 async function rapportAmsat(entendu) {
   if (!E || !E.suivi) return;
-  if (!confirm((entendu ? 'Entendu' : 'Pas entendu') + ' : envoyer ce rapport sur la page publique d’amsat.org pour ' + E.suivi.nom + ', avec ton indicatif et ton locator ?')) return;
+  if (!(await msgDemande((entendu ? 'Entendu' : 'Pas entendu') + ' : envoyer ce rapport sur la page publique d’amsat.org pour ' + E.suivi.nom + ', avec ton indicatif et ton locator ?'))) return;
   const j = await post('api/amsat/rapport?entendu=' + entendu);
-  if (j && j.ok) alert('Rapport envoyé à amsat.org (' + j.nom + ').');
+  if (j && j.ok) annonce('Rapport envoyé à amsat.org (' + j.nom + ').');
 }
 async function favori(n, on, ev) { if (ev) ev.stopPropagation(); await post('api/favori?catnum=' + n + '&on=' + (on ? 1 : 0)); chargeListe(); }
 function basculeFavori() { if (E && E.suivi) favori(E.suivi.catnum, !E.suivi.fav); }
+// The Moon's rows in the pass list (EME module, an option): information only, kept out of P, so never a reminder, the agenda,
+// the .ics nor the followed satellite; their real rise, peak and set come from the server even for a Moon already up.
+var LUNEP = null, lunePVu = 0, lunePCours = false;
+try { const e = localStorage.getItem('f-lune-el'); if (e !== null && e !== '' && !isNaN(+e)) g('f-lune-el').value = e; } catch (x) {}
+g('f-lune-el').onchange = () => { try { localStorage.setItem('f-lune-el', g('f-lune-el').value); } catch (x) {} lunePVu = 0; dessinePassages(); };
+function luneListeOn() { return g('f-lune').checked && (typeof modOn !== 'function' || modOn('eme')); }
+function luneListeEl() { const v = parseFloat(String(g('f-lune-el').value).replace(',', '.')); return isNaN(v) ? 0 : Math.max(-2, Math.min(60, v)); }
+async function chargeLunePassages() {
+  lunePCours = true; lunePVu = Date.now();
+  try { const j = await (await fetch('api/eme/levers?elmin=' + luneListeEl())).json(); LUNEP = j && j.ok && j.fenetres ? j : null; } catch (x) { LUNEP = null; }
+  lunePCours = false; dessinePassages();
+}
+function lignesLune(f, n) {
+  if (!luneListeOn()) return [];
+  if (!lunePCours && (Date.now() - lunePVu > 600000 || (LUNEP && LUNEP.elMin !== luneListeEl()))) chargeLunePassages();
+  if (!LUNEP || (f && 'LUNE'.indexOf(f) !== 0 && 'MOON'.indexOf(f) !== 0)) return [];
+  return LUNEP.fenetres.filter(w => w.coucher > n && w.lever < n + 86400000).map(w => {
+    const enCours = n >= w.lever, jour = t => (new Date(t).toDateString() === new Date(n).toDateString() ? '' : jourHeure(t).split(' ')[0] + ' ');
+    return { t: w.lever, h: '<tr class="lune-l' + (enCours ? ' encours' : '') + '" title="La Lune : levée ' + jour(w.lever) + hm(w.lever) + ', au plus haut ' + jour(w.tPic) + hm(w.tPic) + ' (' + Math.round(w.elPic) + '°), couchée ' + jour(w.coucher) + hm(w.coucher) +
+      ' (au-dessus de ' + LUNEP.elMin + '°). Une ligne d’information : ni rappel, ni agenda, ni suivi."><td></td><td class="rosace">' + rosace(w.trace.map(p => [p[0], Math.max(0, p[1])]), w.elPic, 30) + '</td><td></td><td>' + jour(w.lever) + hm(w.lever) +
+      '</td><td>🌙 Lune <span class="petit">max ' + jour(w.tPic) + hm(w.tPic) + ' · coucher ' + jour(w.coucher) + hm(w.coucher) + '</span></td><td>' + Math.round(w.elPic) + '°</td><td>' + duree(w.coucher - w.lever) + '</td><td class="petit">' +
+      (enCours ? 'levée · se couche dans ' + duree(w.coucher - n) : 'dans ' + duree(w.lever - n)) + '</td></tr>' };
+  });
+}
+${SuiviPagePc.SCRIPT}
 function dessinePassages() {
   const f = g('filtre').value.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
   const seulFav = g('f-fav').checked, seulActifs = g('f-actifs').checked;
   const n = Date.now();
   const suivi = E && E.suivi ? E.suivi.catnum : -1;
-  const lignes = P.filter(p => (!f || p.nom.toUpperCase().replace(/[^A-Z0-9]/g, '').includes(f)) && (!seulFav || p.fav) &&
-      (!seulActifs || p.amsat === 'ACTIVE')).slice(0, 150).map(p => {
+  // A pass over (past its LOS) leaves the list at once, without waiting for the next reload.
+  // Only those that begin within the span chosen (6 h, 12 h, 24 h).
+  const fin = n + SUV.heures * 3600000;
+  const ps = (P || []).filter(p => p.los > n && p.aos < fin && (!f || p.nom.toUpperCase().replace(/[^A-Z0-9]/g, '').includes(f)) && (!seulFav || p.fav) &&
+      (!seulActifs || p.amsat === 'ACTIVE'));
+  // One row per pass, or one per satellite (its later passes behind « +n »); the first ones only until « montrer la suite » (150 at most).
+  // The old elements' mark once per satellite.
+  const toutes = suvRangees(ps), rangees = toutes.slice(0, SUV.tout ? 150 : SUV.max), tleVu = new Set();
+  APC.rangs = rangees.map(r => r.p);
+  const lignes = rangees.map(r => {
+    const p = r.p, tle = p.tle && !tleVu.has(p.catnum);
+    if (p.tle) tleVu.add(p.catnum);
     const a = AMSAT[p.amsat];
     const enCours = n >= p.aos && n <= p.los;
-    const cl = 'p' + (enCours ? ' encours' : '') + (p.catnum === suivi ? ' choisi' : '');
+    const cl = 'p' + (enCours ? ' encours' : '') + (p.catnum === suivi ? ' choisi' : '') + (r.suite ? ' suv-suite' : '');
     const quand = enCours ? 'en cours' : 'dans ' + duree(p.aos - n);
-    return '<tr class="' + cl + '" title="Suivre ' + p.nom.replace(/"/g, '') + ' : le carnet, la carte, le poste et le rotor le suivent" onclick="suivre(' + p.catnum + ')">' + celluleAgenda(p) + '<td class="rosace">' + rosace(p.trace, p.elMax, 30) + '</td><td><span title="Favori" style="cursor:pointer;color:' + (p.fav ? 'var(--ambre)' : 'var(--bord)') +
+    return '<tr class="' + cl + '" data-apc="' + apcCle(p) + '" title="Suivre ' + p.nom.replace(/"/g, '') + ' : le carnet, la carte, le poste et le rotor le suivent" onclick="suivre(' + p.catnum + ')">' + celluleAgenda(p) + '<td class="rosace apc-r" title="Aperçu de ce passage : son tracé dans le ciel et ses chiffres, sans rien suivre ni accorder" onclick="apcOuvre(' + p.catnum + ',' + p.aos + ',\'liste\',event)">' + rosace(p.trace, p.elMax, 30) + '</td><td><span title="Favori" style="cursor:pointer;color:' + (p.fav ? 'var(--ambre)' : 'var(--bord)') +
       '" onclick="favori(' + p.catnum + ',' + !p.fav + ',event)">★</span></td><td>' + hm(p.aos) + marqueHorizon(p) + apMarque(p.catnum, p.aos, p.los) + '</td><td>' +
       (a ? '<span title="AMSAT : ' + a[1] + '" style="display:inline-block;width:8px;height:8px;border-radius:4px;margin-right:6px;background:' + a[0] + '"></span>' : '') +
-      p.nom.replace(/</g, '&lt;') + (p.skeds ? ' <span title="' + p.skeds + ' sked(s) annoncé(s) sur hams.at" style="color:var(--ambre)">📣' + (p.skeds > 1 ? p.skeds : '') + '</span>' : '') +
+      p.nom.replace(/</g, '&lt;') + suvHtmlPlus(r) + badgePerso(p.catnum) + suvHtmlLum(p) + suvHtmlReco(p) + (tle ? ' <span class="tle-vieux' + (p.tle === 'VIEUX' ? ' tres' : '') + '" title="Éléments orbitaux (TLE) de ' + p.tleJ + ' jours à ce passage : ' + (p.tle === 'VIEUX' ? 'heures peu fiables' : 'heures à quelques secondes ou minutes près') + '. Éléments à rafraîchir (dit une fois par satellite).">⚠ ' + p.tleJ + ' j</span>' : '') + (p.skeds ? ' <span title="' + p.skeds + ' sked(s) annoncé(s) sur hams.at" style="color:var(--ambre)">📣' + (p.skeds > 1 ? p.skeds : '') + '</span>' : '') +
       '</td><td>' + Math.round(p.elMax) + '°</td><td>' + duree(p.los - p.aos) + '</td><td class="petit">' + quand + '</td></tr>';
   });
-  g('ics-liste').href = 'api/passages.ics?f=' + enc(g('filtre').value.trim()) + (seulFav ? '&fav=1' : '') + (seulActifs ? '&actifs=1' : '');
-  g('passages').innerHTML = lignes.join('') || '<tr><td colspan="8" class="petit">' + (E && E.locator ? 'aucun passage' : 'renseigne ton locator') + '</td></tr>';
+  // The Moon's rows slotted in by time (the latest first, so the indexes of the earlier ones stay right).
+  const borne = toutes.length > rangees.length && rangees.length ? rangees[rangees.length - 1].p.aos : fin;
+  lignesLune(f, n).filter(l => l.t < borne).sort((a, b) => b.t - a.t).forEach(l => { const i = rangees.findIndex(r => !r.suite && r.p.aos > l.t); lignes.splice(i < 0 ? lignes.length : i, 0, l.h); });
+  g('ics-liste').href = suvIcs(seulFav, seulActifs);
+  g('passages').innerHTML = lignes.join('') + suvHtmlReste(toutes.length - rangees.length) || '<tr><td colspan="8" class="petit">' + (E && E.locator ? 'aucun passage dans les ' + SUV.heures + ' h' : 'renseigne ton locator') + '</td></tr>';
+  apcMarque();
 }
 async function suivre(n) { await post('api/suivre?catnum=' + n); }
 // « Ne rien suivre »: no satellite followed — the rig and the mast stay where they are; the programmed passes still take over.
 async function neRienSuivre() { await post('api/suivre/rien'); if (typeof annonce === 'function') annonce('Aucun satellite suivi'); tic(); }
 // The header's chip: what the log follows; for a satellite, a small menu (the Suivi tab, « Ne rien suivre »).
+// The header's help menu.
+function aideMenuFerme() { const p = g('h-aide-pop'); if (p) { p.hidden = true; g('h-aide').setAttribute('aria-expanded', 'false'); } }
+function aideMenu() { const p = g('h-aide-pop'); if (!p) return; const ouvre = p.hidden; p.hidden = !ouvre; g('h-aide').setAttribute('aria-expanded', String(ouvre)); }
+document.addEventListener('click', ev => { if (!ev.target.closest('#h-aide-menu')) aideMenuFerme(); });
+document.addEventListener('keydown', ev => { if (ev.key === 'Escape') aideMenuFerme(); });
 function ctxPop(b) {
   if (b.classList.contains('qo')) { vue('qo100'); return; }
   const n = E && E.suivi ? E.suivi.nom : '';
@@ -6489,14 +7004,15 @@ function menuSatCarnet() {
 let tous = [];
 async function chargeSatellites() {
   try { tous = await (await fetch('api/satellites')).json(); } catch (x) { tous = []; }
-  g('tous').innerHTML = tous.map(s => '<option value="' + s.nom.replace(/"/g, '&quot;') + '">').join('');
+  majTous();
 }
+function majTous() { g('tous').innerHTML = tous.map(s => '<option value="' + s.nom.replace(/"/g, '&quot;') + '"' + (PERSO.has(s.catnum) ? ' label="perso"' : '') + '>').join(''); }
 function choisitParNom() {
   const q = v('cherche').toUpperCase().replace(/[^A-Z0-9]/g, '');
   const s = tous.find(x => x.nom.toUpperCase().replace(/[^A-Z0-9]/g, '') === q) ||
             tous.find(x => x.nom.toUpperCase().replace(/[^A-Z0-9]/g, '').includes(q)) ||
             tous.find(x => String(x.catnum) === v('cherche'));
-  if (!s) { alert('Satellite inconnu du bulletin AMSAT.'); return; }
+  if (!s) { msgAvertit('Satellite inconnu du bulletin AMSAT.'); return; }
   g('cherche').value = '';
   suivre(s.catnum);
 }
@@ -6693,6 +7209,7 @@ async function cheminContact(b, t, sat) {
 
 function dessine() {
   if (!E) return;
+  try { avisPoste(E.avisPoste); } catch (x) {}
   const n = Date.now();
   txt('heure', hm(n, true) + (utc() ? ' UTC' : ''));
   txt('info-station', [E.indicatif, E.locator].filter(x => x).join(' · ') + ' · ' + E.nbSatellites + ' satellites');
@@ -6701,9 +7218,10 @@ function dessine() {
   if (document.activeElement !== g('indicatif') && !g('indicatif').value) g('indicatif').value = E.indicatif || '';
   if (document.activeElement !== g('locator') && !g('locator').value) g('locator').value = E.locator || '';
   txt('nom', E.suivi ? E.suivi.nom : '— aucun satellite suivi · choisis un passage');
+  g('nom-perso').innerHTML = E.suivi ? badgePerso(E.suivi.catnum) : '';
   apSuivi();
   g('fav').style.display = E.suivi ? '' : 'none';
-  g('rien-suivre').hidden = !E.suivi;
+  g('rien-suivre').hidden = !E.suivi; g('h-rien').hidden = !E.suivi;
   txt('fav', E.suivi && E.suivi.fav ? '★' : '☆'); g('fav').style.color = E.suivi && E.suivi.fav ? 'var(--ambre)' : 'var(--gris)';
   const am = E.suivi && E.suivi.amsat;
   const amS = am ? (AMSAT[am.statut] || AMSAT.UNKNOWN) : null;
@@ -6739,6 +7257,7 @@ function dessine() {
       (E.suivi ? '<option value="perso">Autre fréquence…</option>' : '');
   }
   if (document.activeElement !== g('emetteur') && g('emetteur').value !== 'perso') g('emetteur').value = String(E.emetteur);
+  g('emetteur-modif').hidden = !(E.emetteurs[E.emetteur] && E.emetteurs[E.emetteur].prereglage);
   const t = E.emetteurs[E.emetteur];
   g('repos-ligne').style.display = t && t.lineaire ? '' : 'none';
   // No satellite's frequencies: the rig's dial as the CAT reads it (terrestrial SSB, the wheel tunes it).
@@ -6752,12 +7271,11 @@ function dessine() {
     g('r-retour').disabled = rs.refCalib == null;
   }
   if (E.suivi) g('ics-suivi').href = 'api/passages.ics?catnum=' + E.suivi.catnum;
-  const sv = JSON.stringify(E.passagesSuivi.map(p => [p.aos, p.agenda]));
-  if (sv !== g('suivants').dataset.vu) {
-    g('suivants').dataset.vu = sv;
-    g('suivants').innerHTML = E.passagesSuivi.map(p => '<tr>' + celluleAgenda(p) + '<td class="rosace">' + rosace(p.trace, p.elMax, 40) + '</td><td>' + jourHeure(p.aos) + marqueHorizon(p) + apMarque(p.catnum, p.aos, p.los) + '</td><td>' + Math.round(p.elMax) + '°</td><td>' +
-      duree(p.los - p.aos) + '</td><td class="petit">' + Math.round(p.azAos) + '° → ' + Math.round(p.azLos) + '°</td></tr>').join('');
-  }
+  const sv = (E.suivi ? E.suivi.catnum : 0) + JSON.stringify(E.passagesSuivi.map(p => [p.aos, p.agenda]));
+  if (sv !== g('suivants').dataset.svu) { g('suivants').dataset.svu = sv; if (SUV3.cat !== (E.suivi ? E.suivi.catnum : 0)) { SUV3.jours = null; SUV3.liste = []; } g('suivants').dataset.vu = ''; }
+  if (!g('suivants').dataset.vu) { g('suivants').dataset.vu = '1'; suvDessineSuivants(); }
+  suv3Charge();
+  apcTic();
   dessineAgenda();
   bandeauSkeds('st-skeds');
   if (document.activeElement !== g('sk-on')) g('sk-on').checked = !!E.skedsOn;
@@ -6770,14 +7288,19 @@ function dessine() {
   txt('st-poste-ok', c.connecte ? '✓' : 'non connecté');
   etatMarche('cat', c.connecte);
   txt('cat-pastille', c.connecte ? (c.simule ? 'simulé' : 'connecté') : 'déconnecté');
+  catCartesEtat();
   txt('cat-statut', c.statut + (c.liaison ? ' · ' + c.liaison : ''));
   txt('cat-statut-court', c.connecte ? 'CAT ' + c.modele + (c.simule ? ' (simulé)' : '') + (c.muet ? ' muet' : '') : '');
   txt('cat-dl', mhz(c.dl)); txt('cat-ul', mhz(c.ul));
-  txt('cat-mode', (c.mode || '') + (c.modeEcart ? ' (corrigé)' : '') + (c.connecte ? (c.pilote ? ' · Doppler' : ' · bouton') : ''));
+  // A failed read keeps the last known state on screen, flagged: nothing stale is ever written back to the rig.
+  for (const id of ['cat-dl', 'cat-ul', 'cat-mode']) { const el = g(id); if (el) { el.classList.toggle('lect-incertaine', !!(c.lectureIncertaine || c.modeIncertain)); el.title = c.incertainTexte || ''; } }
+  txt('cat-mode', (c.mode || '') + (c.lectureIncertaine || c.modeIncertain ? ' (lecture incertaine)' : '') + (c.modeEcart ? ' (corrigé)' : '') + (c.connecte ? (c.pilote ? ' · Doppler' : ' · bouton') : ''));
   g('maintien').checked = c.maintien;
+  if (typeof drcEtat === 'function') drcEtat(c.direct);
   // Rotor
   const r = E.rotor;
-  const rl = { GS232: 'GS-232', ROTCTLD: 'rotctld' }[r.lien] || r.lien || '—';
+  const rl = r.sat && r.lien === 'ROTCTLD' ? 'S.A.T.' : { GS232: 'GS-232', ROTCTLD: 'rotctld' }[r.lien] || r.lien || '—';
+  rotSatEtat(r);
   txt('st-rotor', r.simule ? 'simulé' : rl);
   g('st-rotor-ok').className = 'coche ' + (r.connecte ? 'on' : 'off');
   txt('st-rotor-ok', r.connecte ? '✓' : 'non connecté');
@@ -6788,13 +7311,15 @@ function dessine() {
   txt('rot-cible', r.azCible == null ? '—' : Math.round(r.azCible) + '° / ' + Math.round(r.elCible || 0) + '°');
   txt('rot-diag', (r.diag || []).join('\n'));
   if (document.activeElement !== g('rot-suit')) g('rot-suit').checked = r.suit;
+  if (document.activeElement !== g('rot-auto-sel')) g('rot-auto-sel').checked = !(E.reco && E.reco.autoSelection === false);
+  { const se = E.reco && E.reco.selectionEtat; txt('rot-auto-msg', se && se.etat && !r.connecte ? se.texte : se && se.etat === 'ok' ? se.texte : ''); }
   // The mast's settings: filled from the station while the panel is closed (never under the fingers).
   if (!g('rot-reg').open && r.reglages) {
     const s = r.reglages;
     g('r-maxAz').value = String(s.maxAz); g('r-maxEl').value = String(s.maxEl); g('r-butee').value = s.butee;
     g('r-depuisButee').checked = s.depuisButee; g('r-flip').checked = s.flip; g('r-azSeul').checked = s.azSeul;
     g('r-parkAz').value = s.parkAz; g('r-parkEl').value = s.parkEl; g('r-minEl').value = s.minEl;
-    g('r-ecart').value = s.ecart; g('r-avantAos').value = s.avantAos;
+    g('r-ecart').value = s.ecart; g('r-avantAos').value = s.avantAos; g('r-pause').value = s.pause != null ? s.pause : 0;
     if (!zoneTrace && document.activeElement !== g('r-zones')) g('r-zones').value = (s.zones || '').split(';').join(' ; ');
     g('r-corrAz').value = s.corrAz || ''; g('r-corrEl').value = s.corrEl || '';
   }
@@ -6807,11 +7332,12 @@ function dessine() {
     if (!g('cat-modele').value) g('cat-modele').value = 'IC9700';
     if (ports.length && c.port >= 0 && c.port < ports.length) g('cat-port').value = String(c.port);
     irMontre();
+    catCartesMaj();
   }
   if (!rotTouche && ports.length && r.port >= 0 && r.port < ports.length) g('rot-port').value = String(r.port);
   // The mast's link as last used (the badges' « Connecter » asks it again), until the operator picks another.
   if (!rotTouche && r.lien) {
-    g('rot-lien').value = r.simule ? 'SIM' : r.lien === 'ROTCTLD' ? 'ROTCTLD' : 'GS232';
+    g('rot-lien').value = r.simule ? 'SIM' : r.lien === 'ROTCTLD' ? (r.sat ? 'SAT' : 'ROTCTLD') : 'GS232';
     if (r.baud && [...g('rot-baud').options].some(o => o.value === String(r.baud))) g('rot-baud').value = String(r.baud);
     if (document.activeElement !== g('rot-hote') && r.hote) g('rot-hote').value = r.hote;
     if (document.activeElement !== g('rot-tcpport') && r.tcp) g('rot-tcpport').value = String(r.tcp);
@@ -6826,7 +7352,7 @@ function reglagesRotor() {
   post('api/rotor/reglages?maxAz=' + g('r-maxAz').value + '&maxEl=' + g('r-maxEl').value + '&butee=' + g('r-butee').value +
        '&depuisButee=' + b('r-depuisButee') + '&flip=' + b('r-flip') + '&azSeul=' + b('r-azSeul') +
        '&parkAz=' + enc(v('r-parkAz')) + '&parkEl=' + enc(v('r-parkEl')) + '&minEl=' + enc(v('r-minEl')) +
-       '&ecart=' + enc(v('r-ecart')) + '&avantAos=' + enc(v('r-avantAos')) + '&zones=' + enc(v('r-zones').replace(/\s+/g, '') || 'aucune'))
+       '&ecart=' + enc(v('r-ecart')) + '&avantAos=' + enc(v('r-avantAos')) + '&pause=' + enc(v('r-pause')) + '&zones=' + enc(v('r-zones').replace(/\s+/g, '') || 'aucune'))
     .then(() => { if (typeof tic === 'function') tic(); setTimeout(() => chargePlanRotor(true), 1500); });
   g('rot-reg').open = false;
 }
@@ -6851,7 +7377,7 @@ async function etalPost(quoi) {
   const r = await fetch('api/rotor/etalonnage/' + quoi, { method:'POST' });
   const j = await r.json();
   if (j.etat) etalMontre(j.etat);
-  txt('etal-msg', j.ok === false ? (j.erreur || 'refusé') : (j.message || ''));
+  txt('etal-msg', j.ok === false ? msgRaison(j) : (j.message || ''));
   return j;
 }
 function etalVa(n) {
@@ -6893,7 +7419,7 @@ function etalMontre(e) {
   etalHautMontre();
 }
 async function etalCmd(c, quoi) {
-  if (!confirm('Envoyer ' + c + ' au contrôleur ?\n\nLa position actuelle du pylône deviendra ' + quoi + ', écrite dans l\'EEPROM du contrôleur.\nLe pylône doit y être vraiment (inclinomètre / boussole) et immobile.')) return;
+  if (!(await msgDemande('Envoyer ' + c + ' au contrôleur ?\n\nLa position actuelle du pylône deviendra ' + quoi + ', écrite dans l\'EEPROM du contrôleur.\nLe pylône doit y être vraiment (inclinomètre / boussole) et immobile.'))) return;
   txt('etal-msg', c + ' : envoi, poignée de main avec le contrôleur…');
   await etalPost('commande?c=' + enc(c) + '&confirme=1');
 }
@@ -6955,12 +7481,12 @@ async function corrRotor() {
   for (const [axe, id] of [['AZ', 'r-corrAz'], ['EL', 'r-corrEl']]) {
     const r = await fetch('api/rotor/etalonnage/correction?axe=' + axe + '&valeur=' + enc(v(id)), { method:'POST' });
     const j = await r.json();
-    if (j.ok === false) { alert((axe === 'AZ' ? 'Azimut' : 'Élévation') + ' : ' + j.erreur); return; }
+    if (j.ok === false) { msgAvertit((axe === 'AZ' ? 'Azimut' : 'Élévation') + ' : ' + j.erreur); return; }
   }
   g('rot-reg').open = false; tic();
 }
 async function corrRotorRaz() {
-  if (!confirm('Retirer la correction logicielle des deux axes ? Le contrôleur sera pris au mot.')) return;
+  if (!(await msgDemande('Retirer la correction logicielle des deux axes ? Le contrôleur sera pris au mot.'))) return;
   await fetch('api/rotor/etalonnage/raz', { method:'POST' });
   g('r-corrAz').value = ''; g('r-corrEl').value = ''; tic();
 }
@@ -6969,9 +7495,9 @@ async function importe(input) {
   try {
     const r = await fetch('api/import', { method:'POST', body: await f.text() });
     const j = await r.json();
-    alert(j.ok ? j.n + ' réglages repris du téléphone (ports USB exceptés ; le rotor attend que tu coches « Suivre »), ' +
+    msgAvertit(j.ok ? j.n + ' réglages repris du téléphone (ports USB exceptés ; le rotor attend que tu coches « Suivre »), ' +
       j.contacts + ' contact(s) ajouté(s) au carnet.' : 'Import impossible : ' + j.erreur);
-  } catch (x) { alert('Import impossible.'); }
+  } catch (x) { msgAvertit('Import impossible.'); }
   input.value = ''; g('indicatif').value = ''; g('locator').value = '';
   setTimeout(() => { tic(); chargeListe(); }, 1500);
 }
@@ -7334,6 +7860,8 @@ function majFlux() {
 async function chargeListe() {
   try { P = (await (await fetch('api/passages')).json()).liste; dessinePassages(); } catch (x) {}
 }
+// The list was only loaded at start: reload it every 2 min so the next passes come in, and redraw every 30 s for the « dans … ».
+setInterval(chargeListe, 120000); setInterval(() => { if (P && P.length) dessinePassages(); }, 30000);
 async function chargePorts() {
   try { ports = await (await fetch('api/ports')).json(); } catch (x) { ports = []; }
   const o = ports.length ? ports.map(p => '<option value="' + p.index + '">' + p.libelle.replace(/</g, '&lt;') + '</option>').join('')
@@ -7403,17 +7931,17 @@ function puSuit() {
   }, 1500);
 }
 async function puInstalle() {
-  if (!confirm('SatMe-PC va télécharger le pilote officiel « CP210x Universal Windows Driver » depuis silabs.com, vérifier l’archive, puis l’installer avec pnputil.\n\nWindows va demander l’autorisation (contrôle du compte d’utilisateur) : répondre « Oui ».\n\nContinuer ?')) return;
+  if (!(await msgDemande('SatMe-PC va télécharger le pilote officiel « CP210x Universal Windows Driver » depuis silabs.com, vérifier l’archive, puis l’installer avec pnputil.\n\nWindows va demander l’autorisation (contrôle du compte d’utilisateur) : répondre « Oui ».\n\nContinuer ?'))) return;
   const j = await post('api/pilote-usb/installer');
   if (j && j.ok) { PU = j; puRend(); puSuit(); }
 }
 async function puZip(input) {
   const f = input.files && input.files[0]; input.value = '';
   if (!f) return;
-  if (!confirm('Installer le pilote contenu dans « ' + f.name + ' » ? Windows va demander l’autorisation : répondre « Oui ».')) return;
+  if (!(await msgDemande('Installer le pilote contenu dans « ' + f.name + ' » ? Windows va demander l’autorisation : répondre « Oui ».'))) return;
   let j = null;
   try { j = await (await fetch('api/pilote-usb/zip', { method: 'POST', body: f })).json(); } catch (x) {}
-  if (!j || j.ok === false) { alert((j && j.erreur) || 'envoi impossible'); return; }
+  if (!j || j.ok === false) { msgAvertit((j && j.erreur) || 'envoi impossible'); return; }
   PU = j; puRend(); puSuit();
 }
 async function puRecherche() {
@@ -7432,11 +7960,198 @@ function avertCat() {
     : m === 'THD72' ? 'TH-D72 en duplex : une bande émet, l’autre reçoit. Son câble demande RTS/DTR levés.'
     : m.indexOf('SIM') >= 0 ? '' : 'Le CAT Icom lève RTS/DTR : choisis bien le port du poste, jamais celui d’un autre poste.');
 }
-g('cat-modele').onchange = () => { avertCat(); irMontre(); };
+g('cat-modele').onchange = () => { avertCat(); irMontre(); catProfilApplique(); catCartesMaj(); spRend(); };
+// ---- Réglages › Poste : les cartes colorées et la configuration gardée par poste ----
+const CAT_CARTES = [['IC9700', 'Icom IC-9700', 'var(--rx)'], ['IC9100', 'Icom IC-9100', 'var(--info)'], ['IC910', 'Icom IC-910H', 'var(--info)'],
+  ['TS2000', 'Kenwood TS-2000', 'var(--sat)'], ['PAIRE', 'FT-817 / IC-705', 'var(--ok)'], ['THD72', 'Kenwood TH-D72', 'var(--mark)'],
+  ['SIM', 'IC-9700 simulé', 'var(--texte-2)'], ['TS2000SIM', 'TS-2000 simulé', 'var(--texte-2)']];
+let CAT_PROFILS = {};
+let CAT_SON = {};
+// One pictogram per kind of rig: a base rig (HF/VHF/UHF), a handheld, the pair of two handhelds, the simulated one (dashed).
+const CAT_ICO = {
+  fixe: '<rect x="3" y="14" width="42" height="22" rx="4"/><path d="M12 14l24-9"/><circle cx="33" cy="25" r="6.5"/><circle cx="33" cy="25" r="2"/><path d="M9 21h14M9 26h14M9 31h8"/>',
+  portatif: '<rect x="14" y="14" width="20" height="31" rx="4"/><path d="M19 14V4"/><rect x="18" y="19" width="12" height="8" rx="1.5"/><path d="M19 33h3M26 33h3M19 38h3M26 38h3"/>',
+  paire: '<rect x="3" y="16" width="17" height="28" rx="3"/><path d="M7 16V7"/><rect x="6" y="20" width="11" height="7" rx="1.2"/><path d="M7 33h2M13 33h2M7 38h2M13 38h2"/>' +
+    '<rect x="28" y="16" width="17" height="28" rx="3"/><path d="M41 16V7"/><rect x="31" y="20" width="11" height="7" rx="1.2"/><path d="M32 33h2M38 33h2M32 38h2M38 38h2"/><path d="M22 28h4M24 25v6" stroke-width="1.2"/>',
+  simule: '<rect x="3" y="14" width="42" height="22" rx="4" stroke-dasharray="4 3"/><path d="M12 14l24-9" stroke-dasharray="4 3"/><path d="M20 20l12 5-12 5z"/><path d="M9 21h6M9 31h6"/>'
+};
+const CAT_ICO_DE = { IC9700: 'fixe', IC9100: 'fixe', IC910: 'fixe', TS2000: 'fixe', PAIRE: 'paire', THD72: 'portatif', SIM: 'simule', TS2000SIM: 'simule' };
+function catCartesDessine() {
+  const tuile = function (c) {
+    return '<button type="button" class="cat-c" data-m="' + c[0] + '" style="--c:' + c[2] + '" aria-pressed="false"><svg class="cat-i" viewBox="0 0 48 48" aria-hidden="true" focusable="false">' + CAT_ICO[CAT_ICO_DE[c[0]]] + '</svg>' +
+      '<b>' + c[1] + '</b><small class="cat-l"></small><i class="cat-p"></i></button>';
+  };
+  const reel = CAT_CARTES.filter(function (c) { return c[0].indexOf('SIM') < 0; }), sim = CAT_CARTES.filter(function (c) { return c[0].indexOf('SIM') >= 0; });
+  g('cat-cartes').innerHTML = '<div class="cat-grille">' + reel.map(tuile).join('') + '</div>' +
+    '<details class="cat-sim" id="cat-sim"><summary>Pour essayer sans radio : postes simulés</summary><div class="cat-grille">' + sim.map(tuile).join('') + '</div></details>';
+}
+/** The model the connected rig stands for in the form (the simulated ones have their own tiles). */
+function catCleConnectee() {
+  const c = typeof E !== 'undefined' && E ? E.cat : null;
+  return c && c.connecte ? (c.simule ? (c.modele === 'TS2000' ? 'TS2000SIM' : 'SIM') : c.modele) : '';
+}
+/** Each tile's line (what the memory holds for this rig) and its badge: connected (green), remembered (blue), adapter missing (amber), nothing. */
+function catCartesEtat() {
+  const co = catCleConnectee();
+  g('cat-cartes').querySelectorAll('.cat-c').forEach(function (b) {
+    const m = b.dataset.m, p = CAT_PROFILS[m], so = CAT_SON[m], sim = m.indexOf('SIM') >= 0;
+    const dit = [];
+    if (p && p.port_nom) dit.push(p.port_nom);
+    if (so && so.entree) dit.push(caCourt(so.entree));
+    const ligne = sim ? 'rien n’est ouvert' : p && p.absent ? 'adaptateur non branché' : dit.length ? dit.join(' · ') : 'pas encore réglé';
+    const pas = m === co ? ['ok', sim ? '✓ simulé' : '✓ connecté'] : (p && p.absent) ? ['warn', '! absent'] : (p || so) ? ['mem', '● mémorisé'] : ['', ''];
+    const l = b.querySelector('.cat-l'), q = b.querySelector('.cat-p');
+    if (l.textContent !== ligne) { l.textContent = ligne; l.title = ligne; }
+    if (q.textContent !== pas[1]) q.textContent = pas[1];
+    q.className = 'cat-p ' + pas[0];
+  });
+}
+function catCartesMaj() {
+  const m = g('cat-modele').value;
+  g('cat-cartes').querySelectorAll('.cat-c').forEach(function (b) {
+    b.classList.toggle('actif', b.dataset.m === m); b.setAttribute('aria-pressed', String(b.dataset.m === m));
+  });
+  if (m.indexOf('SIM') >= 0) g('cat-sim').open = true;
+  catCartesEtat();
+  const ch = CAT_CARTES.filter(function (x) { return x[0] === m; })[0];
+  txt('cat-choisi', ch ? 'réglé ici : ' + ch[1] : '');
+  txt('cat-titre-poste', ch ? ' : ' + caNomPoste(m) : '');
+  const c = CAT_CARTES.filter(function (x) { return x[0] === m; })[0];
+  const carte = g('cat-modele').closest('.carte'); if (carte && c) carte.style.borderLeft = '4px solid ' + c[2];
+  const carteSon = g('sp-carte'); if (carteSon && c) carteSon.style.borderLeft = '4px solid ' + c[2];
+  const p = CAT_PROFILS[m], so = CAT_SON[m], a = g('cat-garde');
+  a.hidden = !p && !so;
+  if (p || so) {
+    const court = function (c) { return c ? c.replace(/\s*\[[^\]]*\]\s*$/, '') : 'automatique'; };
+    const dit = [];
+    if (p) dit.push('port ' + (p.absent ? 'absent (adaptateur non branché)' : (p.port_nom || 'retenu')) + (p.baud ? ', ' + p.baud + ' bauds' : ''));
+    if (so) dit.push('son entrée ' + court(so.entree) + (so.entreeAbsente ? ' (absente)' : '') + ', sortie ' + court(so.sortie) + (so.sortieAbsente ? ' (absente)' : ''));
+    a.innerHTML = 'Configuration retenue pour ce poste : ' + esc(dit.join(' · ')) + ' — reprise quand tu le choisis. ' +
+      (so && so.message ? '<b style="color:#EF9A9A">' + esc(so.message) + '</b> ' : '') +
+      '<button type="button" class="petit" onclick="catOublie()">Oublier</button>';
+  }
+}
+async function catOublie(m0) {
+  const m = typeof m0 === 'string' ? m0 : g('cat-modele').value;
+  if (!m || !(await msgDemande('Oublier la configuration retenue (port, vitesse, son) pour ce poste ?'))) return;
+  try { await fetch('api/poste/oublie?modele=' + enc(m), { method: 'POST' }); } catch (x) {}
+  catProfilsCharge();
+}
+/** Choosing a rig brings back what it had (its adapter found by identity, its speed, the pair's sides): one configuration per rig. */
+function catProfilApplique() {
+  const so = CAT_SON[g('cat-modele').value];
+  // An Icom's link (USB or network) comes back with it, written at once: the connection reads it from the station.
+  if (so && so.liaison && g('cat-liaison').value !== so.liaison) { g('cat-liaison').value = so.liaison; irLiaison(); }
+  const p = CAT_PROFILS[g('cat-modele').value];
+  if (!p || p.absent) return;
+  if (ports.length && p.port >= 0 && p.port < ports.length) g('cat-port').value = String(p.port);
+  if (p.baud && [].some.call(g('cat-baud').options, function (o) { return o.value === String(p.baud); })) g('cat-baud').value = String(p.baud);
+  if (g('cat-modele').value === 'PAIRE') {
+    if (ports.length && p.portTx >= 0 && p.portTx < ports.length) g('cat-port-tx').value = String(p.portTx);
+    g('cat-rx-type').value = p.rxIc705 ? '1' : '0'; g('cat-tx-type').value = p.txIc705 ? '1' : '0';
+  }
+  if (g('cat-modele').value === 'THD72') g('cat-bande').value = String(p.bandeTx || 0);
+}
+async function catProfilsCharge() {
+  try { const j = await (await fetch('api/poste/profils')).json(); CAT_PROFILS = j.profils || {}; CAT_SON = j.son || {}; } catch (x) {}
+  catCartesMaj(); catAssocRend();
+}
+// ---- Réglages › Poste › « Son du poste » suit le poste choisi : la carte retenue pour lui, branché ou non, reprise à sa connexion ----
+const CA_HUMAIN = [[/^CODEC\b/i, 'USB Audio CODEC de l’IC-9700'], [/^Device\b/i, 'carte USB externe'], [/^PCH\b/i, 'carte interne'], [/^NVidia\b/i, 'carte interne HDMI']];
+function caCourt(c) { return String(c || '').replace(/\s*\[[^\]]*\]\s*$/, '').trim(); }
+/** « Device [plughw:3,0] » → « Device (carte USB externe) » : the name Linux gives, then what the operator recognises. */
+function caLib(c) {
+  if (!c) return 'aucune';
+  const k = CA_HUMAIN.filter(function (h) { return h[0].test(caCourt(c)); })[0];
+  return caCourt(c) + (k ? ' (' + k[1] + ')' : '');
+}
+function caNomPoste(m) {
+  const c = CAT_CARTES.filter(function (x) { return x[0] === m; })[0];
+  return c ? c[1].replace(/^(Icom|Kenwood) /, '').replace(/ simulé$/, ' simulé') : m;
+}
+function caPresente(voulue) {
+  const l = (S && S.cartes) || [];
+  return l.filter(function (c) { return c.nom === voulue; })[0] || l.filter(function (c) { return voulue && caCourt(c.nom) === caCourt(voulue); })[0] || null;
+}
+/** « Son du poste » follows the rig chosen in the form. true: it is not the one connected, so its remembered cards are shown and edited, nothing is opened. */
+function spMemoire() {
+  const m = g('cat-modele').value, c = E && E.cat;
+  return !!m && !/SIM$/.test(m) && !(c && c.connecte && (c.modele + (c.simule ? 'SIM' : '')) === m);
+}
+/** The two lists of a rig that is not connected: the cards present, plus its remembered one if absent. */
+function spRendMem() {
+  const m = g('cat-modele').value, so = CAT_SON[m] || null, cartes = (S && S.cartes) || [];
+  const sel = so ? caPresente(so.entree) : null, selS = so && so.sortie ? caPresente(so.sortie) || (SP_SORTIES.indexOf(so.sortie) >= 0 ? { nom: so.sortie } : null) : null;
+  const lib = function (c) { return caLib(c.nom) + (c.poste ? ' · reconnue comme celle du poste' : ''); };
+  const eo = [['', 'aucune / à choisir']].concat(cartes.map(function (c) { return [c.nom, lib(c)]; }));
+  if (so && so.entree && !sel) eo.push([so.entree, caLib(so.entree) + ' — absente']);
+  const sorties = [['meme', 'la même que l’entrée'], ['auto', 'automatique (carte du poste reconnue)']].concat(cartes.map(function (c) { return [c.nom, lib(c)]; }))
+    .concat(SP_SORTIES.map(function (n) { return [n, 'Sortie : ' + n]; }));
+  if (so && so.sortie && !selS) sorties.push([so.sortie, caLib(so.sortie) + ' — absente']);
+  const vs = !so ? 'meme' : !so.sortie ? (so.entree ? 'auto' : 'meme') : (so.sortie === so.entree || (sel && selS && sel.nom === selS.nom)) ? 'meme' : selS ? selS.nom : so.sortie;
+  const rempli = function (id, l, v) {
+    const e = g(id), h = l.map(function (o) { return o[0] + '|' + o[1]; }).join('\n') + '#' + m;
+    if (e.dataset.mode !== 'memoire' || e.dataset.h !== h) { e.dataset.mode = 'memoire'; e.dataset.h = h; e.innerHTML = l.map(function (o) { return '<option value="' + escA(o[0]) + '">' + esc(o[1]) + '</option>'; }).join(''); }
+    if (document.activeElement !== e) e.value = v;
+  };
+  rempli('sp-entree', eo, !so ? '' : sel ? sel.nom : so.entree);
+  rempli('ptxr-carte-son', sorties, vs);
+  g('ptxr-carte-son').disabled = false;
+  g('sp-sortie-col').hidden = false;
+  txt('sp-sortie-note', '');
+  txt('sp-etat', '');
+  const n = g('sp-note'); n.hidden = false;
+  n.textContent = 'Ce poste n’est pas connecté : gardé pour le ' + caNomPoste(m) + ', pris à sa connexion.';
+  txt('sp-msg', '');
+}
+/** Back to a connected rig: the lists are the live ones again. */
+function spRendVif() {
+  g('sp-note').hidden = true;
+  const e = g('sp-entree'), s = g('ptxr-carte-son');
+  if (e.dataset.mode === 'memoire') { e.dataset.mode = ''; e.dataset.h = ''; }
+  if (s.dataset.mode === 'memoire') { s.dataset.mode = ''; pxCartes(); }
+}
+async function spSonMemoire() {
+  const m = g('cat-modele').value; if (!m) return;
+  let j = null;
+  try { j = await (await fetch('api/poste/son?modele=' + enc(m) + '&entree=' + enc(v('sp-entree')) + '&sortie=' + enc(v('ptxr-carte-son')), { method: 'POST' })).json(); } catch (x) {}
+  txt('sp-msg', j && j.ok ? (j.message || '') : 'Refusé : ' + (j ? j.erreur : 'pas de réponse'));
+  await catProfilsCharge();
+}
+/** The cards that only play (Windows: the playback side of a card has its own name), from api/icomreseau/cartes. */
+var SP_SORTIES = [];
+/** « Sorties vues… »: what the PC shows as playback cards, in a box to copy; a second click folds it. */
+async function spSortiesVues() {
+  const p = g('sp-diag'); if (!p.hidden) { p.hidden = true; return; }
+  let j = null;
+  try { j = await (await fetch('api/poste/emission?sorties=1')).json(); } catch (x) {}
+  p.textContent = j && j.texte ? j.texte : 'Liste illisible.';
+  p.hidden = false;
+}
+function spSortie(nom) { if (spMemoire()) spSonMemoire(); else pxRegle('carte=' + enc(nom)); }
+/** The footer of « Son du poste »: one line, and the other rigs kept (folded). */
+function catAssocRend() {
+  const r = g('sp-retenu'); if (!r) return;
+  const m = g('cat-modele').value, so = CAT_SON[m] || null;
+  r.hidden = !(so && so.entree);
+  r.textContent = so && so.entree ? 'Retenu pour ce poste ✓' + (so.entreeAbsente ? ' — carte absente (non branchée)' : '') : '';
+  const l = Object.keys(CAT_SON).filter(function (x) { return x !== m && CAT_SON[x] && CAT_SON[x].entree; });
+  g('sp-autres').hidden = !l.length;
+  g('sp-autres-l').innerHTML = l.map(function (x) {
+    return '<span class="ca-liste-i"><b>' + esc(caNomPoste(x)) + '</b> ↔ ' + esc(caLib(CAT_SON[x].entree).replace(/ \(.*$/, '')) + ' · <a href="#" onclick="event.preventDefault(); catOublie(\'' + x + '\')">Oublier</a></span>';
+  }).join('');
+}
+catCartesDessine();
+g('cat-cartes').addEventListener('click', function (ev) {
+  const b = ev.target.closest('.cat-c'); if (!b) return;
+  g('cat-modele').value = b.dataset.m; catTouche = true;
+  g('cat-modele').onchange();
+});
 function catConnecte() {
   const u = catRequete();
   if (!u) { cxEchec('poste', g('cat-modele').value ? 'aucun port choisi' : 'modèle non choisi'); return; }
   cxConnecte('poste', u);
+  setTimeout(catProfilsCharge, 5000);
 }
 /** The connection asked, as the form stands (null: a serial rig with no port chosen). */
 function catRequete() {
@@ -7456,6 +8171,10 @@ function irMontre() {
   // The rig's sound, AF or IF: an IC-9700's (by the network or its USB card).
   g('cat-fi-ligne').hidden = !(icom || g('cat-modele').value === 'SIM') || !IR || IR.absent;
   g('cat-fi-detail').hidden = g('cat-son-fi').value !== 'fi';
+  // The choice lives in Son du poste; the rig's card only reads it back.
+  const lec = g('cat-son-lecture');
+  lec.hidden = g('cat-fi-ligne').hidden;
+  lec.innerHTML = 'Son : ' + (g('cat-son-fi').value === 'fi' ? 'FI' : 'AF') + ' — <a href="#" onclick="event.preventDefault(); spOuvre()">régler dans Son du poste</a>';
   g('cat-fi-carte').hidden = g('cat-fi-transport').value !== 'usb';
   const r = irReseau();
   g('ir-panneau').hidden = !r;
@@ -7496,10 +8215,10 @@ async function irCharge(remplir) {
     l.push('son : ' + IR.audioRecus + ' paquets, ' + IR.audioPerdus + ' perdus' + (IR.redemandes ? ', ' + IR.redemandes + ' redemandés' : ''));
     l.push((IR.cat ? 'CAT' : '') + (IR.cat && IR.audio ? ' + ' : '') + (IR.audio ? 'son' : ''));
   } else if (!IR.pret && IR.manque) l.push(IR.manque);
-  if (IR.sonFi && !IR.fiChoisie) l.push('⚠ le poste semble envoyer sa FI (IF) et non le son : sur l’IC-9700, régler la sortie audio LAN/USB sur AF, ou choisir « FI » (Son, ci-dessus)');
+  if (IR.sonFi && !IR.fiChoisie) l.push('⚠ le poste semble envoyer sa FI (IF) et non le son : sur l’IC-9700, régler la sortie audio LAN/USB sur AF, ou choisir « FI » (Réglages › Poste › Son du poste)');
   // The choice and what the rig sends, both ways.
   txt('cat-fi-avert', IR.fiChoisie && IR.sonAf ? '⚠ FI choisie, mais le poste semble envoyer son son démodulé (AF) : régler sa sortie sur IF (Output Select)' :
-    !IR.fiChoisie && IR.sonFi ? '⚠ le poste semble envoyer sa FI : choisir « FI » ici, ou régler sa sortie sur AF' : '');
+    !IR.fiChoisie && IR.sonFi ? '⚠ le poste semble envoyer sa FI : choisir « FI » (Ce que le poste envoie), ou régler sa sortie sur AF' : '');
   if (IR.refus) l.push('refusé : ' + IR.refus);
   if (IR.journal && IR.trace) l.push('trace : ' + IR.trace.split(/[\\/]/).pop() + ' (dossier des réglages)');
   txt('ir-etat', l.filter(x => x).join(' · '));
@@ -7575,10 +8294,27 @@ setInterval(() => {
 }, 1000);
 setInterval(irSpectre, 300);
 irCharge(true);
+// The S.A.T.'s own state (its /track, read by SatMe-PC every 3 s): idle or tracking by itself, where the mast is, a reason SatMe holds back.
+let rotSatVu = 0;
+async function rotSatEtat(r) {
+  const el = g('rot-sat-etat'); if (!el) return;
+  if (!(r && r.sat && r.lien === 'ROTCTLD' && !r.simule)) { el.hidden = true; return; }
+  if (Date.now() - rotSatVu < 3000) return; rotSatVu = Date.now();
+  let j; try { j = await (await fetch('api/rotor/sat')).json(); } catch (x) { return; }
+  el.hidden = !j || !j.actif; if (el.hidden) return;
+  if (!j.joignable) { el.innerHTML = '<span style="color:var(--ambre)">S.A.T. : ' + esc(j.erreur || 'pas encore de réponse') + '</span>'; return; }
+  const f = v => v == null ? '—' : Math.round(v) + '°';
+  el.innerHTML = 'S.A.T. : ' + (j.suitSeul ? '<b>suit ' + esc(j.satNom || 'un satellite') + ' tout seul</b>' + (j.dansLos != null && j.dansLos > 0 ? ' (LOS dans ' + f8Mmss(j.dansLos * 1000) + ')' : '') : 'au repos') +
+    ' · mât az ' + f(j.az) + ' el ' + f(j.el) + (j.retourne ? ' (retourné)' : '') + (j.rotorActif === false ? ' · <span style="color:var(--ambre)">rotor désactivé sur le S.A.T.</span>' : '') +
+    (j.message ? ' · ' + esc(j.message) : '') + (j.conflit ? '<br><span style="color:var(--rose)">⚠ ' + esc(j.conflit) + '</span>' : '');
+}
 function lienRotor() {
   const l = g('rot-lien').value;
   g('rot-serie').style.display = l === 'GS232' ? '' : 'none';
-  g('rot-tcp').style.display = l === 'ROTCTLD' ? '' : 'none';
+  g('rot-tcp').style.display = l === 'ROTCTLD' || l === 'SAT' ? '' : 'none';
+  g('rot-sat-aide').hidden = l !== 'SAT';
+  // Chosen by the operator: the box's name and its Hamlib port, unless an address is already typed.
+  if (l === 'SAT' && document.activeElement === g('rot-lien')) { if (!v('rot-hote') || v('rot-hote') === '192.168.1.10') g('rot-hote').value = 'rotator.local'; if (!v('rot-tcpport')) g('rot-tcpport').value = '4533'; }
 }
 /** « Connecter » of the rotor (Réglages, the Suivi and status bar badges): the form as it stands, nothing else (no move asked). */
 function rotConnecte() {
@@ -7590,7 +8326,7 @@ function rotConnecte() {
 function rotRequete() {
   const l = g('rot-lien').value;
   if (l === 'GS232' && (!ports.length || g('rot-port').value === '-1')) return null;
-  return 'api/rotor/connecter?lien=' + (l === 'ROTCTLD' ? 'ROTCTLD' : 'GS232') + '&sim=' + (l === 'SIM' ? 1 : 0) +
+  return 'api/rotor/connecter?lien=' + (l === 'ROTCTLD' || l === 'SAT' ? 'ROTCTLD' : 'GS232') + (l === 'SAT' ? '&sat=1' : l === 'ROTCTLD' ? '&sat=0' : '') + '&sim=' + (l === 'SIM' ? 1 : 0) +
        '&port=' + enc(g('rot-port').value) + '&baud=' + g('rot-baud').value + '&hote=' + enc(v('rot-hote')) + '&tcp=' + enc(v('rot-tcpport'));
 }
 g('emetteur').onchange = () => {
@@ -7617,7 +8353,7 @@ async function persoOk() {
   const q = 'dl=' + encodeURIComponent(g('perso-dl').value) + '&ul=' + encodeURIComponent(g('perso-ul').value) + '&mode=' + encodeURIComponent(g('perso-mode').value);
   try {
     const r = await (await fetch('api/emetteur/perso?' + q, { method: 'POST' })).json();
-    if (r.ok === false) { txt('perso-msg', r.erreur || 'refusé'); return; }
+    if (r.ok === false) { txt('perso-msg', msgRaison(r)); return; }
     g('perso-l').hidden = true; dernierEmetteurs = '';
   } catch (x) { txt('perso-msg', 'pas de réponse'); }
 }
@@ -7650,10 +8386,12 @@ function vue(n) {
   if (n === 'agenda') { ticVeille(); apVu = ''; apCharge(); acVu = ''; acCharge(); if (g('ag-p-cal') && !g('ag-p-cal').hidden) calCharge(true); }
   if (n === 'aprs') { ticAprs(); ticTrophees(); }
   if (n === 'ft8') ticFt8();
+  if (n === 'cw') cw2Tic();
   if (n === 'tlm' || n === 'qo100') tlmTic(true);
   if (n === 'carres') chargeCarres();
   if (n === 'frise') chargeFrise();
   if (n === 'sked') { prepareSked(); setTimeout(() => { dessineSked(); if (kVue === 'globe' && KT) majVueSked(); }); }
+  if (n === 'planning') planningOuvre();
   if (n === 'orbites') Orbites.montre();
   if (n === 'station' && ecranStation === 'globe') Orbites.suivi(g('st-globe'));
   if (n === 'qo100') { chargeQo100(true); ticQualite(); tqAide(); tqTic(); ticCw(); ticPhonie(true); tqFt8(); bxLit(); }
@@ -7667,6 +8405,8 @@ function vue(n) {
   if (n === 'espace') { ticEspace(); setTimeout(ticEspace, 300); }
   if (n === 'carte') { CG.libre = false; cgTic(); setTimeout(dessineCg); }
   if (n === 'montage') mtOuvre();
+  if (n === 'reglages') catProfilsCharge();
+  if (n === 'poste') { fpOuvre(); cdOuvre(); }
   if (n === 'noeud') { nxRend(); HX.t.noeud = 0; ticTete(); }
   if (window.MT) mtPopMaj(n);
 }
@@ -7739,6 +8479,7 @@ async function chargeCarnet() {
   try {
     const j = await (await fetch('api/carnet')).json();
     C = j.contacts;
+    if (typeof cvxPrepare === 'function') cvxPrepare();
     txt('c-nb', String(j.total)); txt('c-auto', j.auto || ''); txt('c-carres', String(j.carres)); txt('c-attente', String(j.nonDeposes));
     txt('c-modifies', String(j.modifies || 0)); g('c-modifies-b').hidden = !j.modifies;
     dessineCarnet();
@@ -7801,16 +8542,17 @@ const qslEnAttente = e => e.qsl && ['lotw', 'eqsl', 'papier'].some(k => e.qsl[k]
 function dessineCarnet() {
   const f = v('c-filtre').toUpperCase();
   const attente = g('c-qsl-attente') && g('c-qsl-attente').checked;
-  const tous = C.filter(e => (!f || [e.c, e.l, e.sat, e.nm, e.qth].join(' ').toUpperCase().includes(f)) && (!attente || qslEnAttente(e)));
+  const tous = C.filter(e => (!f || [e.c, e.l, e.sat, e.nm, e.qth].join(' ').toUpperCase().includes(f)) && (!attente || qslEnAttente(e)) && (typeof cvxPasse !== 'function' || cvxPasse(e)));
   // A thousand lines at most: beyond that, the filter finds faster than the eye.
   const reste = tous.length > 1000 ? '<tr><td colspan="8" class="petit">… et ' + (tous.length - 1000) + ' autres : filtre pour les voir</td></tr>' : '';
   vusCarnet = tous.slice(0, 1000).map(e => e.t);
   g('c-liste').innerHTML = tous.slice(0, 1000).map(e =>
-    '<tr><td><input type="checkbox" class="c-coche" data-t="' + e.t + '"' + (coches.has(e.t) ? ' checked' : '') + ' onchange="coche(' + e.t + ', this.checked)"></td><td style="white-space:nowrap">' + new Date(e.t).toISOString().slice(0, 16).replace('T', ' ') + '</td><td>' + drC(e) + '<b>' + esc(e.c) + '</b>' + (e.nm ? '<div class="c-nm" title="' + esc(e.nm).replace(/"/g, '&quot;') + '">' + esc(e.nm) + '</div>' : '') + qslPills(e) + '</td><td>' + esc(e.l) +
+    '<tr><td><input type="checkbox" class="c-coche" data-t="' + e.t + '"' + (coches.has(e.t) ? ' checked' : '') + ' onchange="coche(' + e.t + ', this.checked)"></td><td style="white-space:nowrap">' + new Date(e.t).toISOString().slice(0, 16).replace('T', ' ') + '</td><td>' + drC(e) + '<b>' + esc(e.c) + '</b>' + (typeof cvxFois === 'function' ? cvxFois(e) : '') + (e.nm ? '<div class="c-nm" title="' + esc(e.nm).replace(/"/g, '&quot;') + '">' + esc(e.nm) + '</div>' : '') + qslPills(e) + '</td><td>' + esc(e.l) +
     '</td><td>' + esc(e.sat) + '</td><td>' + esc(e.md) + '</td><td>' + esc(e.rs) + '/' + esc(e.rr) +
     '</td><td class="act">' + envoiCarnet(e) + (e.sat ? '<button title="Son passage et le chemin du rotor (journal des passages)" onclick="cheminContact(this, ' + e.t + ', ' + JSON.stringify(String(e.sat)).replace(/"/g, '&quot;') + ')">⌖</button> ' : '') +
     siteBouton('qso', e.t) + '<button title="Modifier" onclick="edite(' + e.t + ')">✎</button> <button title="Supprimer ce contact" onclick="supprimeContacts([' + e.t + '])">🗑</button></td></tr>').join('') + reste ||
     '<tr><td colspan="8" class="petit">aucun contact</td></tr>';
+  if (typeof cvxBilan === 'function') cvxBilan(tous.length);
   majSelection();
 }
 // Online: sent (✓), waiting for its delay (⏱ and the pause), held back (▶ to release), or to send by hand (⬆).
@@ -7846,7 +8588,7 @@ function majSelection() {
 }
 async function supprimeContacts(l) {
   const qui = l.length === 1 ? (C.find(e => e.t === l[0]) || {}).c || 'ce contact' : l.length + ' contacts';
-  if (!confirm('Supprimer ' + qui + ' du carnet ?\n\nCeux déjà déposés au carnet en ligne y restent.')) return false;
+  if (!(await msgDemande('Supprimer ' + qui + ' du carnet ?\n\nCeux déjà déposés au carnet en ligne y restent.'))) return false;
   await post('api/carnet/supprime?t=' + l.join(','));
   l.forEach(t => coches.delete(t)); chargeCarnet(); return true;
 }
@@ -7948,6 +8690,9 @@ function vueCarnet(q) {
   g('cr-station').hidden = q !== 'station'; g('cr-contacts').hidden = q !== 'contacts'; g('cr-records').hidden = q !== 'records';
   g('cv-station').classList.toggle('actif', q === 'station'); g('cv-contacts').classList.toggle('actif', q === 'contacts');
   g('cv-records').classList.toggle('actif', q === 'records');
+  ['dxcc', 'fun'].forEach(k => { const p = g('cr-' + k), b = g('cv-' + k); if (p) p.hidden = q !== k; if (b) b.classList.toggle('actif', q === k); });
+  if (q === 'dxcc' && typeof cvxDxcc === 'function') cvxDxcc();
+  if (q === 'fun' && typeof cvxFun === 'function') cvxFun();
   if (q === 'records') chargeRecords();
   if (q === 'station') dessineStationDirect();
 }
@@ -8416,10 +9161,10 @@ async function metAJour(t) {
   const main = '« ' + e.c + ' » a changé depuis l’envoi :\n' + e.modif.split(' ; ').join('\n') +
     '\n\nWavelog ne le reçoit pas une deuxième fois (il l’ignorerait, ou créerait un doublon). Corrigez-le dans Wavelog, puis OK pour le noter comme corrigé.';
   if (e.modifMain || !REG_JETON_V2) {
-    if (!confirm(main + (REG_JETON_V2 ? '' : '\n\n(Avec un jeton APIv2 de Wavelog dans Réglages, SatMe-PC peut le faire.)'))) return;
+    if (!(await msgDemande(main + (REG_JETON_V2 ? '' : '\n\n(Avec un jeton APIv2 de Wavelog dans Réglages, SatMe-PC peut le faire.)')))) return;
     const j = await post('api/carnet/metajour?main=1&t=' + t); txt('c-depot', j && j.dit ? j.dit : ''); chargeCarnet(); return;
   }
-  if (!confirm('Mettre à jour « ' + e.c + ' » dans Wavelog ?\n\n' + e.modif.split(' ; ').join('\n') + '\n\nLe contact y est retrouvé par son ancien indicatif et son ancienne heure, puis seuls ces champs sont changés.')) return;
+  if (!(await msgDemande('Mettre à jour « ' + e.c + ' » dans Wavelog ?\n\n' + e.modif.split(' ; ').join('\n') + '\n\nLe contact y est retrouvé par son ancien indicatif et son ancienne heure, puis seuls ces champs sont changés.'))) return;
   txt('c-depot', 'mise à jour…');
   const j = await post('api/carnet/metajour?t=' + t);
   txt('c-depot', j && j.dit ? j.dit : '');
@@ -8438,7 +9183,7 @@ async function chargeReglages() {
   try {
     const r = await (await fetch('api/reglages')).json();
     g('indicatif').value = r.c; g('locator').value = r.l; g('minEl').value = r.minEl;
-    horizonDe(r); chargeDoppler(); chargeLien(); chargeRig(); chargeMol(); chargeAnn(); chargePx();
+    horizonDe(r); chargeDoppler(); chargeLien(); chargeRig(); chargeMol(); chargeBn3(); chargeAnn(); chargePx();
     g('qrzFiche').checked = r.fiche; ficheVoulue = r.fiche;
     g('qrzUser').value = r.qrzUser; g('qrzMdp').placeholder = r.qrzMdp ? 'mot de passe enregistré' : 'Mot de passe';
     REG_JETON_V2 = !!r.carnetJetonV2; g('carnetJetonV2').placeholder = r.carnetJetonV2 ? 'jeton APIv2 enregistré' : 'Jeton APIv2 (wl2_…, facultatif)'; g('carnetJetonV2-x').hidden = !r.carnetJetonV2;
@@ -8448,6 +9193,7 @@ async function chargeReglages() {
     g('amsatAuto').checked = !!r.amsatAuto;
     txt('amsatEtat', r.amsatEtat || (r.amsatAuto ? 'Les contacts faits depuis que c’est coché seront signalés.' : 'Coupé : rien n’est envoyé sans toi (bouton « Entendu » de l’onglet Station).'));
     g('pskReporter').checked = !!r.pskReporter;
+    g('wsjtxUdp').checked = !!r.wsjtxUdp; g('nomsLotw').checked = r.nomsLotw !== false; if (document.activeElement !== g('wsjtxCible')) g('wsjtxCible').value = r.wsjtxCible || ''; txt('wsjtxEtat', r.wsjtxEtat || '');
     txt('pskEtat', r.pskEtat || (r.pskReporter ? 'Activé : premier envoi 5 minutes après la première station entendue.' : 'Coupé : rien n’est envoyé.'));
     const d = g('carnetDelai');
     if (d.options.length !== r.delais.length) d.innerHTML = r.delais.map(s => '<option value="' + s + '">' + (s < 60 ? s + ' s' : s / 60 + ' min') + '</option>').join('');
@@ -8555,6 +9301,44 @@ async function relaisMol() {
 async function coupeRelais() { await post('api/molette/relais/coupe'); chargeMol(); }
 async function regleMol(q) { const j = await post('api/molette?' + q); if (j && j.dispo !== undefined) rendMol(j); else chargeMol(); HX.t.mol = 0; }
 setInterval(() => { if (ouverte('reglages') && !g('mol-carte').hidden && g('mol-carte').offsetParent) chargeMol(); }, 1000);
+${EditeurBoitierJs.CODE}
+// ------------------------------------------------------------------ the box of keys on the desk (Mirabox N3, Linux)
+
+async function chargeBn3() {
+  let j = null;
+  try { j = await (await fetch('api/boitier')).json(); } catch (x) {}
+  rendBn3(j);
+}
+function rendBn3(j) {
+  if (!j || j.absent || j.dispo === undefined) { g('bn3-carte').hidden = true; return; }
+  g('bn3-carte').hidden = false;
+  g('bn3-nd').hidden = !!j.dispo; g('bn3-corps').hidden = !j.dispo;
+  if (!j.dispo) { txt('bn3-nd', j.message || ''); return; }
+  g('bn3-on').checked = !!j.on;
+  const a = j.appareil;
+  txt('bn3-etat', (j.message || '') + (a ? ' · ' + a.ecrans + ' touches à écran (' + a.taille + ' px), ' + a.boutons + ' boutons, ' + a.rotatifs + ' molettes' : ''));
+  g('bn3-udev').hidden = !j.udev; txt('bn3-udev-c', j.udev || '');
+  if (document.activeElement !== g('bn3-lum')) g('bn3-lum').value = j.lum;
+  txt('bn3-lum-v', j.lum + ' %');
+  molSel('bn3-pas', j.pas); molSel('bn3-pas-t', j.pas_t);
+  g('bn3-att').checked = !!j.att; g('bn3-att-anim').checked = !!j.att_anim; molSel('bn3-att-freq', j.att_freq);
+  for (const k of ['lum', 'dim', 'off']) if (document.activeElement !== g('bn3-att-' + k)) g('bn3-att-' + k).value = j['att_' + k];
+  if (document.activeElement !== g('bn3-reseaux')) g('bn3-reseaux').value = j.reseaux || '';
+  txt('bn3-reseaux-m', j.erreur_reseaux || '');
+  g('bn3-tellus').checked = !!j.tellus; txt('bn3-profil', { satme: 'SatMe-PC', tellus: 'TellusMe', neutre: 'aucune page n\'a le focus : écrans éteints' }[j.profil] || '');
+  txt('bn3-dernier', 'Dernière action : ' + (j.dernier ? hm(j.dernier_ms, true) + ' · ' + j.dernier : '—') + (j.choisi ? ' · satellite affiché : ' + j.choisi : ''));
+}
+async function regleBn3(q) { const j = await post('api/boitier?' + q); if (j && j.dispo !== undefined) rendBn3(j); else chargeBn3(); }
+// The page tells the box of keys it has the focus (visible tab, window in front), every 2 s; at once when it loses it.
+let bn3Foc = false;
+function bn3Focus(force) {
+  const f = document.hasFocus() && !document.hidden;
+  if (f || f !== bn3Foc || force) fetch('api/boitier/focus?app=satme&focus=' + (f ? 1 : 0) + '&ui=' + encodeURIComponent(document.documentElement.dataset.ui || ''), { method: 'POST' }).catch(() => {});
+  bn3Foc = f;
+}
+setInterval(() => bn3Focus(false), 2000);
+['focus', 'blur', 'visibilitychange'].forEach(e => (e === 'visibilitychange' ? document : window).addEventListener(e, () => bn3Focus(true)));
+setInterval(() => { if (ouverte('reglages') && !g('bn3-carte').hidden && g('bn3-carte').offsetParent) chargeBn3(); }, 1000);
 // ------------------------------------------------------------------ the Icom RC-28, through WebHID (Rc28Js)
 // Its knob turns as the USB knob does (api/molette/tourne: the same target, the same step), F-1 / F-2 as chosen.
 // TRANSMIT never transmits: nothing, or the knob locked.
@@ -8576,7 +9360,7 @@ function rcRegle(k, val) {
 }
 /** POST without an alert (a key of the knob is no time for a dialog box); the answer, or null. */
 async function rcPost(u) {
-  try { const r = await fetch(u, { method: 'POST' }); const j = await r.json(); if (j && j.ok === false) rcMsg = j.erreur || 'refusé'; return j; } catch (x) { return null; }
+  try { const r = await fetch(u, { method: 'POST' }); const j = await r.json(); if (j && j.ok === false) rcMsg = msgRaison(j); return j; } catch (x) { return null; }
 }
 /** The page read again soon after a turn (once for a whole spin). */
 function rcTic() { if (!rcTicT) rcTicT = setTimeout(() => { rcTicT = null; tic(); }, 150); }
@@ -8679,7 +9463,7 @@ async function polCharge() {
 async function polPost(u) {
   let j = null;
   try { j = await (await fetch(u, { method: 'POST' })).json(); } catch (x) {}
-  POL_ERR = j && j.ok === false ? (j.erreur || 'refusé') : '';
+  POL_ERR = j && j.ok === false ? msgRaison(j) : '';
   if (j && j.connexion !== undefined) POL = j;
   polRend();
   return j;
@@ -8709,7 +9493,7 @@ async function polStats() {
   g('polr-efface-sim').hidden = !j.simulees;
 }
 async function polEfface(tout) {
-  if (tout && !confirm('Oublier toutes les mesures de polarisation ?')) return;
+  if (tout && !(await msgDemande('Oublier toutes les mesures de polarisation ?'))) return;
   await polPost('api/polar/efface?tout=' + (tout ? 1 : 0));
   polStats(); polCharge();
 }
@@ -9343,7 +10127,7 @@ function dPtSonMaj() {
 }
 async function dPtRaz() { try { await fetch('api/datv/pointage/raz', { method: 'POST' }); } catch (x) {} dPtTic(); }
 async function dPtMarque() {
-  const t = prompt('La retouche (par exemple « azimut + », « tête 5 mm vers l’avant ») :', '');
+  const t = (await msgSaisie('La retouche (par exemple « azimut + », « tête 5 mm vers l’avant ») :', ''));
   if (t === null) return;
   try { await fetch('api/datv/pointage/marque?texte=' + enc(t), { method: 'POST' }); } catch (x) {}
   dhTic(true);
@@ -9746,7 +10530,7 @@ async function wbAccorde(s) {
   txt('d-msg', 'accord sur ' + mhz3(s.centre) + ' MHz · ' + wbSr(s.sr) + '…');
   let j = null;
   try { j = await (await fetch('api/datv/large/accorde?khz=' + s.centre + '&sr=' + s.sr, { method: 'POST' })).json(); } catch (x) {}
-  txt('d-msg', j && j.ok === false ? (j.erreur || 'refusé') : j ? '' : 'pas de réponse de SatMe-PC');
+  txt('d-msg', j && j.ok === false ? msgRaison(j) : j ? '' : 'pas de réponse de SatMe-PC');
   setTimeout(() => ticDatv(), 200); wbDernier = 0; setTimeout(ticLarge, 300);
 }
 async function wbRegle(q) {
@@ -9816,7 +10600,7 @@ async function dAccordUdp() {
   let j = null;
   try { j = await (await fetch('api/datv/accord-udp?on=' + (g('d-ua-on').checked ? 1 : 0) + '&port=' + enc(v('d-ua-port')) +
     '&reseau=' + (g('d-ua-res').checked ? 1 : 0), { method: 'POST' })).json(); } catch (x) {}
-  if (j && j.ok === false) txt('d-ua-etat', j.erreur || 'refusé');
+  if (j && j.ok === false) txt('d-ua-etat', msgRaison(j));
   else setTimeout(() => ticAccordUdp(true), 150);
 }
 // ------------------------------------------------------------------ DATV: the wide band chat (read only until « Envoyer »)
@@ -9853,7 +10637,7 @@ async function dChatEnvoie() {
   let j = null;
   try { j = await (await fetch('api/datv/chat/envoie?texte=' + enc(t), { method: 'POST' })).json(); } catch (x) {}
   if (j && j.ok) { g('d-chat-texte').value = ''; setTimeout(() => ticChat(true), 400); }
-  else txt('d-chat-etat', j ? (j.erreur || 'refusé') : 'pas de réponse de SatMe-PC');
+  else txt('d-chat-etat', j ? msgRaison(j) : 'pas de réponse de SatMe-PC');
 }
 function dChatRapport() { if (dCh && dCh.rapport) { g('d-chat-texte').value = dCh.rapport; g('d-chat-texte').focus(); } }
 // The stations heard lately: when, where; a click goes back there.
@@ -10369,7 +11153,7 @@ async function eBanc() {
   await eRegle();
   let j = null;
   try { j = await (await fetch('api/datv/emission/banc', { method: 'POST' })).json(); } catch (x) {}
-  if (j && j.ok === false) txt('e-banc', j.erreur || 'refusé');
+  if (j && j.ok === false) txt('e-banc', msgRaison(j));
   setTimeout(ticEmission, 300);
 }
 async function eBancApplique(h) { g('e-hevc').value = String(h); await eRegle(); }
@@ -10390,13 +11174,13 @@ function ePuissance(j) {
 async function eRampe(sens) {
   let j = null;
   try { j = await (await fetch('api/datv/emission/rampe?sens=' + sens, { method: 'POST' })).json(); } catch (x) {}
-  if (j && j.ok === false) txt('e-msg', j.erreur || 'refusé');
+  if (j && j.ok === false) txt('e-msg', msgRaison(j));
   setTimeout(ticEmission, 200);
 }
 async function eCalibration(oublie) {
   let j = null;
   try { j = await (await fetch('api/datv/emission/calibration?oublie=' + oublie, { method: 'POST' })).json(); } catch (x) {}
-  if (j && j.ok === false) txt('e-msg', j.erreur || 'refusé');
+  if (j && j.ok === false) txt('e-msg', msgRaison(j));
   ePremier = true; setTimeout(ticEmission, 200);
 }
 // The MODCOD fitted to our reception: what is sent, what the MER allows, the next decision, the changes made.
@@ -10484,16 +11268,16 @@ async function ePre(nom) {
   ePremier = true; g('e-pre').blur(); setTimeout(ticEmission, 100);
 }
 async function ePreGarde() {
-  const nom = prompt('Nom du préréglage (norme, MODCOD, débit, roll-off, trames, pilotes ; jamais le gain) :', '');
+  const nom = (await msgSaisie('Nom du préréglage (norme, MODCOD, débit, roll-off, trames, pilotes ; jamais le gain) :', ''));
   if (!nom) return;
-  const f = confirm('Garder aussi la fréquence (' + v('e-mhz') + ' MHz) dans ce préréglage ?\n\nOK : oui · Annuler : la fréquence restera celle du moment');
+  const f = (await msgDemande('Garder aussi la fréquence (' + v('e-mhz') + ' MHz) dans ce préréglage ?\n\nOK : oui · Annuler : la fréquence restera celle du moment'));
   let r = null;
   try { r = await (await fetch('api/datv/emission/reglage?prereglageGarde=' + enc(nom) + '&avecFreq=' + (f ? 1 : 0), { method: 'POST' })).json(); } catch (x) {}
   txt('e-pre-info', r ? (r.ok === false ? 'Refusé : ' + r.erreur : 'préréglage « ' + nom + ' » gardé') : 'pas de réponse');
   setTimeout(ticEmission, 100);
 }
 async function ePreRetire() {
-  const nom = v('e-pre'); if (!nom || !confirm('Retirer le préréglage « ' + nom + ' » ?')) return;
+  const nom = v('e-pre'); if (!nom || !(await msgDemande('Retirer le préréglage « ' + nom + ' » ?'))) return;
   try { await fetch('api/datv/emission/reglage?prereglageRetire=' + enc(nom), { method: 'POST' }); } catch (x) {}
   setTimeout(ticEmission, 100);
 }
@@ -10817,7 +11601,7 @@ async function fdEnvois() {
     x.onclick = () => fdChoisit(f.chemin);
     x.querySelector('.fd-x').onclick = async ev => {
       ev.stopPropagation();
-      if (!confirm('Supprimer « ' + f.nom + ' » des fichiers envoyés ?')) return;
+      if (!(await msgDemande('Supprimer « ' + f.nom + ' » des fichiers envoyés ?'))) return;
       try { await fetch('api/datv/sources/supprime?nom=' + enc(f.nom), { method: 'POST' }); } catch (x2) {}
       fdEnvois();
     };
@@ -10864,8 +11648,52 @@ async function chargeSources() {
   g('gpServeur').value = SRC.serveur; g('gpSeul').checked = SRC.seul;
   g('gpSources').innerHTML = SRC.sources.map(s => '<label class="petit" title="' + esc(s.detail).replace(/"/g, '&quot;') + '"><input type="checkbox" class="gp-src" value="' + s.id + '"' +
     (s.actif ? ' checked' : '') + ' data-celestrak="' + (s.celestrak ? 1 : 0) + '"> ' + esc(s.nom) + (s.celestrak ? ' <span class="gp-ct">(par le serveur)</span>' : '') + '</label>').join('');
-  majSources();
+  majSources(); msLis();
 }
+// « Mes satellites »: the satellites typed by hand (elements and transmitters), kept on this PC.
+let MESSAT = null;
+// The numbers of the satellites typed by hand: marked « perso » in the lists, the badge opens their card to change or remove them.
+let PERSO = new Set();
+function badgePerso(n) {
+  return PERSO.has(n) ? ' <span class="perso" title="Satellite ajouté à la main (Réglages › Satellites › Mes satellites) : cliquer pour le modifier ou le retirer" onclick="event.stopPropagation(); montreMesSatellites(' + n + ')">perso</span>' : '';
+}
+async function montreMesSatellites(n) {
+  vue('reglages'); montreReglages('satellites');
+  await chargeSources();
+  const c = g('mes-sat-carte'); if (c) c.scrollIntoView({ block: 'center' });
+  msModifie(n);
+}
+function msSource() { const q = v('ms-source'); g('ms-texte').hidden = q !== 'elements'; g('ms-url').hidden = q !== 'url'; }
+async function msLis() {
+  try { MESSAT = await (await fetch('api/mes-satellites')).json(); } catch (x) { return; }
+  const l = MESSAT.satellites || [];
+  PERSO = new Set(l.map(e => e.norad)); majTous();
+  g('ms-liste').innerHTML = l.length ? l.map(e => '<div class="ligne" style="gap:6px;flex-wrap:wrap"><b>' + esc(e.nom || ('#' + e.norad)) + '</b><span class="petit">#' + e.norad + ' · ' +
+    (e.elements ? 'éléments reçus' : '<span style="color:var(--ambre, #FFB454)">pas encore d\'éléments</span>') + ' · ' + e.nbEmetteurs + ' émetteur(s)</span>' +
+    '<button onclick="msModifie(' + e.norad + ')">Modifier</button><button onclick="msSupprime(' + e.norad + ')">Supprimer</button></div>').join('') :
+    '<div class="petit aide">Aucun satellite ajouté.</div>';
+  if ((MESSAT.extra || []).length) g('ms-liste').innerHTML += '<div class="petit aide">Le groupe « extra » du serveur apporte aussi des émetteurs pour : ' + MESSAT.extra.join(', ') + '.</div>';
+}
+function msModifie(n) {
+  const e = ((MESSAT && MESSAT.satellites) || []).find(x => x.norad === n); if (!e) return;
+  g('ms-nom').value = e.nom; g('ms-norad').value = e.norad; g('ms-source').value = e.source; msSource();
+  g('ms-texte').value = e.texte || ''; g('ms-url').value = e.url || ''; g('ms-em').value = e.emetteurs || ''; txt('ms-msg', 'modifiez puis « Ajouter ou remplacer »');
+}
+async function msFait(q) {
+  try {
+    const j = await (await fetch('api/mes-satellites?' + q, { method: 'POST' })).json();
+    txt('ms-msg', j.ok === false ? msgRaison(j) : (j.dit || 'fait'));
+    msLis(); return j;
+  } catch (x) { txt('ms-msg', 'pas de réponse'); return null; }
+}
+async function msAjoute() {
+  const n = v('ms-norad').trim();
+  const j = await msFait('action=ajoute&nom=' + enc(v('ms-nom')) + (n ? '&norad=' + enc(n) : '') + '&source=' + enc(v('ms-source')) +
+    '&texte=' + enc(v('ms-texte')) + '&url=' + enc(v('ms-url')) + '&emetteurs=' + enc(v('ms-em')));
+  if (j && j.ok) { g('ms-nom').value = ''; g('ms-norad').value = ''; g('ms-texte').value = ''; g('ms-url').value = ''; g('ms-em').value = ''; }
+}
+async function msSupprime(n) { if ((await msgDemande('Retirer ce satellite de Mes satellites ?'))) msFait('action=supprime&norad=' + n); }
+function msActualise() { txt('ms-msg', 'demande en cours…'); msFait('action=actualise'); }
 // CelesTrak refuses this PC: its groups only through the server, so without one they cannot be ticked.
 function majSources() {
   const sans = !v('gpServeur');
@@ -10876,7 +11704,7 @@ function majSources() {
 g('gpServeur').addEventListener('input', majSources);
 async function enregistreSources() {
   const ids = [...document.querySelectorAll('.gp-src')].filter(c => c.checked).map(c => c.value);
-  if (!ids.length) { alert('Au moins une source.'); return; }
+  if (!ids.length) { msgAvertit('Au moins une source.'); return; }
   await post('api/sources?ids=' + enc(ids.join(',')) + '&serveur=' + enc(v('gpServeur')) + '&seul=' + (g('gpSeul').checked ? 1 : 0));
   txt('gp-essai', '');
 }
@@ -10946,6 +11774,16 @@ function sonPerduTxt(p) {
   const s = p.ms < 1000 ? p.ms + ' ms' : (p.ms / 1000).toFixed(1).replace('.', ',') + ' s';
   return ' · son perdu : ' + s + ' (' + p.n + ' trou' + (p.n > 1 ? 's' : '') + ', dernier ' + hm(p.dernier) + ')';
 }
+// « Carte son muette » and a card taken again: a banner that never blocks (closed until the sound comes back and goes again).
+let sonAlerteFermee = false;
+function sonAlerteFerme() { sonAlerteFermee = true; g('son-alerte').hidden = true; }
+function sonAlerteMaj() {
+  const a = S.alerteSon || {}, texte = (S.reprise || '') || (a.reglage ? a.texte || '' : '');
+  if (!texte) sonAlerteFermee = false;
+  g('son-alerte').hidden = !texte || sonAlerteFermee;
+  if (texte) txt('son-alerte-t', texte);
+  if (document.activeElement !== g('so-alerte-muette')) g('so-alerte-muette').checked = a.reglage !== false;
+}
 function sonPerduImage(ms) { return ms ? (ms < 1000 ? ms + ' ms' : (ms / 1000).toFixed(1).replace('.', ',') + ' s') : ''; }
 async function ticSon() {
   if (!(fluxOk && S)) { try { S = await (await fetch('api/son')).json(); } catch (x) { return; } }
@@ -10956,21 +11794,19 @@ function rendSon() {
   // The header says it whatever the tab: a recording under way.
   g('rec').style.display = S.enregistrement ? '' : 'none';
   txt('rec', S.enregistrement ? '● REC ' + duree(S.secondes * 1000) : '');
+  sonAlerteMaj();
   const cartes = JSON.stringify(S.cartes);
   if (cartes !== cartesVues) {
     cartesVues = cartes;
-    g('s-carte').innerHTML = S.cartes.map(c => '<option value="' + esc(c.nom).replace(/"/g, '&quot;') + '" title="' + esc(c.nom + (c.desc ? ' — ' + c.desc : '')).replace(/"/g, '&quot;') + '">' +
-      esc(nomCarte(c.nom)) + (nomCarte(c.nom) === c.nom && c.desc ? ' — ' + esc(c.desc.slice(0, 60)) : '') + '</option>').join('') || '<option value="">aucune carte son</option>';
-    // Nothing chosen yet: the rig's own card first.
-    if (!S.carte && S.carteDuPoste && document.activeElement !== g('s-carte')) g('s-carte').value = S.carteDuPoste;
     sstvSources();
   }
-  if (document.activeElement !== g('s-carte') && S.carte) g('s-carte').value = S.carte;
+  txt('s-source', spNomSource(S.actif ? S.appareil || '' : sonCarteADemarrer()));
   g('s-niveau').style.width = Math.round(Math.min(1, S.niveau) * 100) + '%';
   g('s-niveau').style.background = S.niveau > 0.9 ? 'var(--rose)' : 'var(--vert)';
-  txt('s-etat', S.erreur || (S.actif ? nomCarte(S.appareil || S.carte) + ' · ' + S.rate + ' Hz' + sonPerduTxt(S.sonPerdu) : 'arrêtée'));
+  txt('s-etat', S.erreur ? S.erreur + (S.occupee ? ' — libère-la dans l’autre logiciel : elle se rouvre seule' : '') : (S.actif ? nomCarte(S.appareil || S.carte) + ' · ' + S.rate + ' Hz' + sonPerduTxt(S.sonPerdu) : window.SATME_TELEPHONE ? 'arrêtée' : 'déconnectée'));
   g('s-etat').title = S.sonPerdu && S.sonPerdu.n ? 'Son perdu par la capture (PC surchargé) : chaque trou est comblé de silence pour que la suite garde son heure (une image SSTV montre une bande vide au lieu d’être déchirée). Détail : api/son/bilan' : '';
   etatMarche('son', S.actif, 's-etat');
+  ecRend();
   txt('s-rec', S.enregistrement ? '■ Arrêter' : '● Enregistrer');
   txt('s-duree', S.enregistrement ? duree(S.secondes * 1000) + (S.auto ? ' (passage)' : '') : '');
   if (document.activeElement !== g('s-auto')) g('s-auto').checked = S.enregAuto;
@@ -10978,8 +11814,9 @@ function rendSon() {
   document.querySelectorAll('.rec-b').forEach(b => b.textContent = S.enregistrement ? '■ Arrêter l’enregistrement' : '● Enregistrer le son');
   document.querySelectorAll('.rec-d').forEach(d => d.textContent = S.enregistrement ? duree(S.secondes * 1000) : '');
   document.querySelectorAll('.rec-m').forEach(d => d.textContent = S.enregistrement ? (S.auto ? 'passage' : '') : S.actif ? (S.armePassage ? 'armé pour l’AOS' : '')
-    : S.aPrendre === undefined ? 'carte son arrêtée (onglet Son)' : S.aPrendre ? 'démarrera ' + nomCarte(S.aPrendre) : 'aucune source (« Son » en haut)');
+    : S.aPrendre === undefined ? 'son déconnecté (Réglages › Son du poste)' : S.aPrendre ? 'démarrera ' + nomCarte(S.aPrendre) : 'aucune source (« Son » en haut)');
   document.querySelectorAll('.rec-los').forEach(c => { if (document.activeElement !== c) c.checked = !!S.coupeLos; });
+  // « Couper à la fin du passage » is set in one place: the Son tab's Enregistrement.
   document.querySelectorAll('.rec-los-l').forEach(l => l.hidden = S.coupeLos === null || S.coupeLos === undefined);
   if (document.activeElement !== g('s-sstv')) g('s-sstv').checked = S.sstv;
   if (document.activeElement !== g('s-aprs')) g('s-aprs').checked = S.aprs;
@@ -11048,6 +11885,7 @@ function sstvTuile(i, n, genre) {
   return '<a href="sstv/' + enc(i.nom) + '" onclick="voisImage(' + n + '); return false" style="text-decoration:none;color:inherit">' +
     '<img src="sstv/' + enc(i.nom) + '" style="width:100%;border-radius:6px" loading="lazy">' + (genre ? '<span class="gal-type sstv">SSTV</span>' : '') + clBadge(clGroupeDe(i.nom)) + '<div class="petit">' + esc(i.sat) + ' · ' + esc(i.mode) +
     ' · ' + (i.t ? galQuand(i.t) : '') + (i.complete ? '' : ' · partielle') +
+    (i.idFin ? ' · <span title="Identifiant de fin : l’indicatif envoyé en FSK après l’image">ID <b>' + esc(i.idFin) + '</b></span>' : '') +
     (i.redecode ? ' · redécodée' : '') + (i.sonPerdu ? ' · <b class="badge-hors" title="Son perdu pendant l’image : ' + sonPerduImage(i.sonPerdu) + ' (PC surchargé) — comblé de silence : une bande vide au lieu d’une image déchirée">son perdu ' + sonPerduImage(i.sonPerdu) + '</b>' : '') + (i.source === 'relecture' ? ' · <b class="badge-hors" title="Décodée d’un enregistrement I/Q rejoué, à la date de cet enregistrement">relecture</b>' : '') + (i.son ? ' · ♪' : '') +
     (i.couleur ? ' · <span title="Couleurs corrigées (une version à part)">🎨</span>' : '') + (i.ia ? ' · <b class="badge-ia" title="' + (i.iaAuto ? 'Débruitage appris (IA), fait automatiquement' : 'Débruitage appris (IA) demandé pour cette image') + '">IA</b>' : '') + '</div></a>';
 }
@@ -11151,28 +11989,60 @@ async function clTic(force) {
   const cle = S && S.images ? S.images.map(i => i.nom).join('|') : '';
   if (clEnCours || (!force && cle === clCle && Date.now() - clMs < (CL && CL.restent ? 3000 : 15000))) return;
   clEnCours = true;
-  try { const j = await (await fetch('api/sstv/classement')).json(); if (!j.absent) { CL = j; clCle = cle; clMs = Date.now(); clVu = ''; rendSon(); clSerie(); } }
+  try { const j = await (await fetch('api/sstv/classement')).json(); if (!j.absent) { CL = j; clCle = cle; clMs = Date.now(); clVu = ''; rendSon(); clSerie(); clTherm(); } }
   catch (x) {} finally { clEnCours = false; }
 }
 function clEtoiles(n) { return n < 0 ? '' : '★'.repeat(Math.round(n / 20 + 0.0001)) + '☆'.repeat(5 - Math.round(n / 20 + 0.0001)); }
 function clNomDiapo(gr) {
   if (!gr.diapo) return 'Diapo ?';
-  const o = gr.origine === 'estime' ? ' (estimée)' : gr.origine === 'lu' ? ' (lue)' : gr.origine === 'main' ? '' : '';
+  const o = gr.origine === 'estime' ? ' (déduite)' : gr.origine === 'lu' ? ' (lue)' : gr.origine === 'main' ? '' : '';
   return 'Diapo ' + (gr.origine === 'estime' ? '≈' : '') + gr.diapo + '/' + gr.total + o;
 }
 // The slide's badge: « 2/12 » read, « 2/12✎ » by hand, « ≈2/12 » estimated from the timetable.
 function clBadge(gr) {
   if (!gr || !gr.diapo || !gr.origine) return '';
-  const t = gr.origine === 'estime' ? '≈' + gr.diapo + '/' + gr.total : gr.diapo + '/' + gr.total + (gr.origine === 'main' ? '✎' : '');
-  const q = gr.origine === 'estime' ? 'numéro estimé d’après l’horaire' : gr.origine === 'lu' ? 'numéro lu au bas de la diapo' : 'numéro donné à la main';
+  const src = gr.source || 1;
+  const t = gr.origine === 'estime' ? '≈' + gr.diapo + '/' + gr.total : gr.diapo + '/' + gr.total + (gr.origine === 'main' ? '✎' : gr.origine === 'lu' && src === 3 ? ' IA' : gr.origine === 'lu' && src === 2 ? ' ⚙' : '');
+  const q = gr.origine === 'estime' ? 'numéro déduit de l’horaire (jamais lu sur l’image)' : gr.origine === 'lu' ? (src === 3 ? 'numéro lu par l’IA locale, accepté car il colle à l’horaire' : src === 2 ? 'numéro lu avec un gabarit appris par ce poste' : 'numéro lu au bas de la diapo') : 'numéro donné à la main';
   return '<span class="cl-badge o-' + gr.origine + '" title="' + q + '">' + esc(t) + '</span>';
 }
+// The thermometer beside « Relancer l'analyse »: the measuring of the pictures, then the AI's reading of the numbers.
+let CLIA = null, clTotal = 0;
+function clDuree(s) { s = Math.round(s); return s < 60 ? s + ' s' : s < 3600 ? Math.round(s / 60) + ' min' : Math.floor(s / 3600) + ' h ' + String(Math.round(s % 3600 / 60)).padStart(2, '0'); }
+function clTherm() {
+  const el = g('cl-therm'); if (!el) return;
+  const restent = CL && CL.restent || 0;
+  if (restent > clTotal) clTotal = restent;
+  if (!restent) clTotal = 0;
+  const j = CLIA, lot = j && j.lot, att = j ? j.enAttente : 0;
+  let pct = 0, t = '';
+  if (restent) { pct = Math.round(100 * (clTotal - restent) / clTotal); t = 'Mesure ' + (clTotal - restent) + '/' + clTotal + ' images'; }
+  else if (att && lot && lot.total) {
+    pct = Math.round(100 * lot.faits / lot.total);
+    t = 'Lecture IA ' + lot.faits + '/' + lot.total;
+    if (j.pause) t += ' · en pause (' + ({passage: 'passage', decodeur: 'réception en cours', charge: 'machine chargée'}[j.pause] || j.pause) + '), reprise ensuite';
+    else if (j.enCours) t += ' · une image lue depuis ' + clDuree((Date.now() - lot.enCoursDepuisMs) / 1000) + (lot.etaS >= 0 ? ' · reste ≈ ' + clDuree(lot.etaS) : '');
+    else t += ' · en attente de son tour';
+  } else { el.style.display = 'none'; return; }
+  el.style.display = 'inline-flex';
+  g('cl-therm-b').style.width = pct + '%';
+  txt('cl-therm-t', t);
+}
+async function clThermTic() {
+  if (document.hidden) return;
+  const actif = (CL && CL.restent) || (CLIA && CLIA.enAttente);
+  if (!actif && Date.now() - (clThermTic.dernier || 0) < 15000) return;
+  clThermTic.dernier = Date.now();
+  try { const j = await (await fetch('api/sstv/lecture-ia')).json(); CLIA = j && !j.absent ? j : null; } catch (x) {}
+  clTherm();
+}
+setInterval(clThermTic, 3000);
 // « Relancer l'analyse »: every picture measured again (Shift: the hand's numbers and groups forgotten too).
 async function clRelance(ev) {
   const oublie = ev && ev.shiftKey;
-  if (oublie && !confirm('Oublier aussi tous les numéros et groupes donnés à la main ?')) return;
+  if (oublie && !(await msgDemande('Oublier aussi tous les numéros et groupes donnés à la main ?'))) return;
   const j = await post('api/sstv/relance?oublie=' + (oublie ? 1 : 0));
-  if (j && j.ok !== false) { txt('cl-calcul', 'tri : ' + j.n + ' images à mesurer…'); clMs = 0; clTic(true); }
+  if (j && j.ok !== false) { txt('cl-calcul', 'tri : ' + j.n + ' images à mesurer…'); clMs = 0; clTic(true); clThermTic.dernier = 0; clThermTic(); }
 }
 function clGroupesMontres(filtre) {
   const l = CL.groupes.filter(gr => !filtre || gr.sat === filtre);
@@ -11357,7 +12227,7 @@ async function sstvSource(v) {
 function rendSstv() {
   const D = S.sstvDetail;
   g('sstv-source').hidden = g('sstv-source-l').hidden = !D || !D.source;
-  if (document.activeElement !== g('sstv-actif')) g('sstv-actif').checked = S.sstv;
+  txt('sstv-actif', S.sstv ? APT('sstv_direct_on', 'en marche') : APT('sstv_direct_off', 'arrêté'));
   if (!D) { txt('sstv-statut', ''); return; }
   if (D.modes && JSON.stringify(D.modes) !== modesSstvVus) {
     modesSstvVus = JSON.stringify(D.modes);
@@ -11367,6 +12237,10 @@ function rendSstv() {
   if (D.source && document.activeElement !== g('sstv-source')) g('sstv-source').value = sstvSourceValeur(D.source);
   if (document.activeElement !== g('sstv-continu')) g('sstv-continu').checked = D.continu;
   if (document.activeElement !== g('sstv-nettoyage')) g('sstv-nettoyage').checked = D.nettoyage;
+  if (document.activeElement !== g('sstv-vis')) g('sstv-vis').checked = D.visCorrection !== false;
+  txt('sstv-vis-note', D.visNote || '');
+  const att = (D.attendus || []).map(l => '<div>' + esc(l.sat) + ' : ' + esc(l.modes.join(', ')) + ' <span class="aide-texte">— ' + esc(l.periode) + '</span>' + (l.aVerifier ? ' <b class="badge-hors" title="Pas confirmé : à vérifier">à vérifier</b>' : '') + '</div>').join('');
+  if (att !== g('sstv-attendus').dataset.vu) { g('sstv-attendus').dataset.vu = att; g('sstv-attendus').innerHTML = att; }
   afcSstv(D.afc);
   g('sstv-caler').hidden = D.decodage; g('sstv-abandon').hidden = !D.decodage;
   g('sstv-caler').disabled = !D.force;
@@ -11381,6 +12255,9 @@ function rendSstv() {
   const conseil = [D.conseil, D.erreur].filter(x => x).join(' · ');
   g('sstv-conseil').hidden = !conseil; txt('sstv-conseil', conseil);
   txt('sstv-source-active', D.sourceActive);
+  // The callsign sent in FSK after the picture: said, and offered to the log's entry on a click (nothing by itself).
+  const idf = D.idFin ? 'Identifiant de fin : <b>' + esc(D.idFin) + '</b> <button class="discret petit" onclick="ckSaisie(\'' + esc(D.idFin).replace(/[^A-Z0-9\/-]/g, '') + '\')" title="Mettre cet indicatif dans la saisie du carnet (rien n’est enregistré sans toi)">→ carnet</button>' : '';
+  if (g('sstv-idfin').dataset.vu !== idf) { g('sstv-idfin').dataset.vu = idf; g('sstv-idfin').innerHTML = idf; g('sstv-idfin').hidden = !idf; }
   g('sstv-niveau').style.width = Math.round(Math.min(1, D.niveau) * 100) + '%';
   g('sstv-niveau').style.background = D.niveau > 0.95 ? 'var(--rose)' : D.niveau < 0.003 ? 'var(--ambre)' : 'var(--vert)';
   g('sstv-barre').style.width = (D.decodage ? Math.round(D.progres * 100) : 0) + '%';
@@ -11479,6 +12356,7 @@ setInterval(() => {
   const e = typeof AP !== 'undefined' && AP && AP.enCours;
   piRend(g('ap-prochaine'), e && e.prochaine && e.phase !== 'PRET' ? Object.assign({ visible: true, sat: e.sat }, e.prochaine) : null);
 }, 250);
+${SstvQo100Js.JS}
 ${EncartSstvJs.JS}// The sound from 900 to 2600 Hz, the SSTV tones marked: the sync line shows where the receiver is tuned.
 function spectreSstv(D) {
   const c = g('sstv-spectre'), x = c.getContext('2d'), w = c.width, h = c.height;
@@ -11503,6 +12381,7 @@ function voisImage(n) {
   txt('vi-txt', (viN + 1) + '/' + l.length + ' · ' + [i.sat, i.mode, i.t ? new Date(i.t).toISOString().slice(0, 16).replace('T', ' ') + ' UTC' : '', i.complete ? '' : 'partielle',
     i.redecode ? 'redécodée' + (i.enregistrement ? ' de ' + i.enregistrement : '') : '', i.source === 'relecture' ? 'relecture I/Q' + (i.enregistrement ? ' de ' + i.enregistrement : '') : '',
     i.reunion ? 'réunie de ' + i.reunion.length + ' images partielles' : '', i.trous ? 'lignes perdues ' + i.trous.replace(/;/g, ', ').replace(/-/g, '–') : '',
+    i.idFin ? 'identifiant de fin : ' + i.idFin : '',
     i.sonPerdu ? 'son perdu pendant l’image : ' + sonPerduImage(i.sonPerdu) + ' (PC surchargé ; comblé de silence)' : ''].filter(x => x).join(' · '));
   viNom = i.nom; viSonVu = '';
   voisOutils();
@@ -11736,7 +12615,7 @@ async function viRetReglage(k, v) {
 function viFusionne() { viCorrPost('api/sstv/fusionner?nom=' + enc(viNom), 'fus'); }
 async function viSatellite() {
   const i = ((S && S.images) || []).find(x => x.nom === viNom); if (!i) return;
-  const v = prompt('Satellite de cette image (QO-100, ISS…) :', i.sat || '');
+  const v = (await msgSaisie('Satellite de cette image (QO-100, ISS…) :', i.sat || ''));
   if (v == null || !v.trim() || v.trim() === i.sat) return;
   const j = await post('api/sstv/satellite?nom=' + enc(viNom) + '&sat=' + enc(v.trim()));
   if (j && j.ok !== false) { i.sat = v.trim(); imagesVus = ''; voisImage(viN); }
@@ -11751,7 +12630,7 @@ async function viReunit() {
   if (j && j.ok && j.nom) { imagesVus = ''; await viOuvreNom(j.nom); }
 }
 async function viSepare() {
-  if (!viNom || !confirm('Séparer ' + viNom + ' ? L’image réunie est supprimée, les deux images partielles reviennent.')) return;
+  if (!viNom || !(await msgDemande('Séparer ' + viNom + ' ? L’image réunie est supprimée, les deux images partielles reviennent.'))) return;
   const j = await post('api/sstv/separer?nom=' + enc(viNom));
   if (j && j.ok !== false) { g('visionneuse').close(); imagesVus = ''; }
 }
@@ -11765,7 +12644,7 @@ async function viOuvreNom(nom) {
   }
 }
 async function viSupprime() {
-  if (!viNom || !confirm('Supprimer ' + viNom + ' (avec son son, son GIF, sa version corrigée et sa marque « à garder ») ?')) return;
+  if (!viNom || !(await msgDemande('Supprimer ' + viNom + ' (avec son son, son GIF, sa version corrigée et sa marque « à garder ») ?'))) return;
   const j = await post('api/sstv/supprime?nom=' + enc(viNom));
   if (j && j.ok !== false) { g('visionneuse').close(); imagesVus = ''; }
 }
@@ -11780,14 +12659,15 @@ async function soCharge() {
   g('so-carte').hidden = false;
   const r = SO.reglages;
   g('so-couleur-carte').hidden = false;
+  soLecCharge();
   [['so-couleur', r.couleur], ['so-c_dominante', r.c_dominante], ['so-c_chroma', r.c_chroma], ['so-c_niveaux', r.c_niveaux], ['so-c_saturation', r.c_saturation],
-    ['so-ia_auto', r.ia_auto], ['so-ia_seuil_on', r.ia_seuil_on]]
+    ['so-ia_auto', r.ia_auto], ['so-mention_ia', r.mention_ia !== false], ['so-ia_seuil_on', r.ia_seuil_on]]
     .forEach(([i, b]) => { if (document.activeElement !== g(i)) g(i).checked = !!b; });
-  [['so-ia_seuil', r.ia_seuil], ['so-ia_force', r.ia_force], ['so-ia_avant', r.ia_avant ? '1' : '0']].forEach(([i, x]) => { if (document.activeElement !== g(i)) g(i).value = x; });
-  txt('so-ia_force-v', r.ia_force + ' %'); g('so-ia_seuil').disabled = !r.ia_seuil_on;
+  [['so-ia_seuil', r.ia_seuil], ['so-ia_force', r.ia_force], ['so-ia_nettete', r.ia_nettete != null ? r.ia_nettete : 80], ['so-ia_avant', r.ia_avant ? '1' : '0']].forEach(([i, x]) => { if (document.activeElement !== g(i)) g(i).value = x; });
+  txt('so-ia_force-v', r.ia_force + ' %'); txt('so-ia_nettete-v', (r.ia_nettete != null ? r.ia_nettete : 80) + ' %'); g('so-ia_seuil').disabled = !r.ia_seuil_on;
   soIaR = r;
   soIaCharge();
-  [['so-alerte', r.alerte], ['so-enreg', r.enreg], ['so-redecode', r.redecode], ['so-journal', r.journal], ['so-satme', r.satme], ['so-jpeg', r.jpeg]].forEach(([i, b]) => { if (document.activeElement !== g(i)) g(i).checked = b; });
+  [['so-alerte', r.alerte], ['so-enreg', r.enreg], ['so-redecode', r.redecode], ['so-bande', r.bande !== false], ['so-journal', r.journal], ['so-satme', r.satme], ['so-jpeg', r.jpeg]].forEach(([i, b]) => { if (document.activeElement !== g(i)) g(i).checked = b; });
   [['so-avant', r.avant], ['so-note', r.note], ['so-jours', r.jours], ['so-mo', r.mo], ['so-dispo', r.dispo]].forEach(([i, v]) => { if (document.activeElement !== g(i)) g(i).value = v; });
   txt('so-enreg-etat', SO.enregistreMaintenant ? '— en cours pour ce passage' : '');
   g('so-prochaines').innerHTML = !r.activites ? '<span class="ambre">« Activités à venir » est coupé : aucune alerte.</span>' :
@@ -11798,6 +12678,74 @@ async function soCharge() {
   txt('so-station', 'Indicatif et locator de la QSL : ceux de l’image, sinon Réglages › Ma station (' + (r.indicatif || '—') + ', ' + (r.locator || '—') + ').');
   viQslMaj();
 }
+// The AI reading of the slides' numbers: its light, its switch, what the station learnt.
+async function soLecCharge() {
+  let j = null;
+  try { j = await (await fetch('api/sstv/lecture-ia')).json(); } catch (x) {}
+  if (!j || j.absent) { txt('so-lec-etat', ''); return; }
+  if (!g('so-lec-install').miaId) miaBloc(g('so-lec-install'), 'ollama', '', soLecCharge);
+  const v = !j.joignable ? '🔴 Ollama injoignable (' + j.url + ')' : !j.modelePresent ? '🟠 Ollama est là, mais le modèle ' + j.modele + ' n’est pas installé' : j.autorisee ? '🟢 active : ' + j.modele : '⚪ coupée';
+  const ap = Object.keys(j.appris || {}).map(s => 'style ' + s + ' : ' + Object.keys(j.appris[s]).map(n => n + '×' + j.appris[s][n]).join(' ')).join(' · ');
+  txt('so-lec-etat', v + (j.pause ? ' · en pause (' + ({passage: 'passage', decodeur: 'réception en cours', charge: 'machine chargée'}[j.pause] || j.pause) + ')' : '') + (j.enAttente ? ' · ' + j.enAttente + ' image(s) en attente' : '') + (j.lues ? ' · ' + j.lues + ' lecture(s) IA' : '') + (ap ? ' · appris — ' + ap : ''));
+  g('so-lec-on').checked = !!j.autorisee;
+  if (document.activeElement !== g('so-lec-url')) g('so-lec-url').value = j.url;
+  if (document.activeElement !== g('so-lec-mod')) g('so-lec-mod').value = j.modele;
+}
+async function soLecRegle(q) { await post('api/sstv/lecture-ia/reglage?' + q); soLecCharge(); }
+// « Zone du numéro »: the frame drawn on the picture (320-wide coordinates), its preview, kept per series.
+let ZONE = null, zoneImg = null, zoneDeb = null;
+const ZONE_E = 3;
+function zoneOuvre() {
+  if (!viNom) return;
+  zoneImg = new Image();
+  zoneImg.onload = () => { ZONE = null; zoneDessine(); zoneListe(); g('zone-dlg').showModal(); };
+  zoneImg.src = g('vi-img').src;
+}
+function zoneEchelle() { return zoneImg && zoneImg.naturalWidth ? 320 / zoneImg.naturalWidth : 1; }
+function zoneDessine() {
+  const cv = g('zone-cv'), c = cv.getContext('2d');
+  cv.width = 320 * ZONE_E; cv.height = Math.max(1, Math.round(zoneImg.naturalHeight * zoneEchelle() * ZONE_E));
+  c.imageSmoothingEnabled = false; c.drawImage(zoneImg, 0, 0, cv.width, cv.height);
+  if (ZONE) { c.strokeStyle = '#ffc21a'; c.lineWidth = 2; c.strokeRect(ZONE.x * ZONE_E, ZONE.y * ZONE_E, ZONE.w * ZONE_E, ZONE.h * ZONE_E); }
+  const a = g('zone-aper'), d = a.getContext('2d');
+  d.clearRect(0, 0, a.width, a.height);
+  if (ZONE && ZONE.w > 0 && ZONE.h > 0) {
+    const k = Math.min(a.width / ZONE.w, a.height / ZONE.h), sc = zoneEchelle();
+    d.imageSmoothingEnabled = false;
+    d.drawImage(zoneImg, ZONE.x / sc, ZONE.y / sc, ZONE.w / sc, ZONE.h / sc, 0, 0, ZONE.w * k, ZONE.h * k);
+  }
+  txt('zone-txt', ZONE ? 'Cadre : x ' + ZONE.x + ', y ' + ZONE.y + ', ' + ZONE.w + '×' + ZONE.h + ' (aperçu à gauche : ce que SatMe lira)' : 'Aucun cadre.');
+}
+function zonePt(e) {
+  const r = g('zone-cv').getBoundingClientRect();
+  return { x: Math.round((e.clientX - r.left) / r.width * 320), y: Math.round((e.clientY - r.top) / r.height * (g('zone-cv').height / ZONE_E)) };
+}
+(function () {
+  const cv = g('zone-cv');
+  cv.addEventListener('pointerdown', e => { zoneDeb = zonePt(e); cv.setPointerCapture(e.pointerId); });
+  cv.addEventListener('pointermove', e => {
+    if (!zoneDeb) return;
+    const p = zonePt(e);
+    ZONE = { x: Math.max(0, Math.min(zoneDeb.x, p.x)), y: Math.max(0, Math.min(zoneDeb.y, p.y)), w: Math.abs(p.x - zoneDeb.x), h: Math.abs(p.y - zoneDeb.y) };
+    zoneDessine();
+  });
+  cv.addEventListener('pointerup', () => { zoneDeb = null; });
+})();
+async function zoneEnregistre() {
+  if (!ZONE || ZONE.w < 6 || ZONE.h < 6) { txt('zone-txt', 'Tracez d’abord un cadre autour du numéro.'); return; }
+  const n = g('zone-n').value, serie = g('zone-serie').value;
+  const j = await post('api/sstv/zone?nom=' + enc(viNom) + '&x=' + ZONE.x + '&y=' + ZONE.y + '&w=' + ZONE.w + '&h=' + ZONE.h + '&n=' + enc(n || '0') + '&sur=' + enc(g('zone-sur').value || '12') + '&serie=' + enc(serie || '0'));
+  txt('zone-txt', j && j.ok ? '✓ Zone retenue pour ' + j.cle + (n ? ', diapo ' + n + ' confirmée' : '') : '✗ ' + ((j && j.erreur) || 'refusée'));
+  zoneListe(); clMs = 0; clTic(true);
+}
+async function zoneListe() {
+  let j = null; try { j = await (await fetch('api/sstv/zones')).json(); } catch (x) {}
+  const l = (j && j.zones) || [];
+  g('zone-liste').innerHTML = !l.length ? '' : 'Zones retenues : ' + l.map(z => '<b>' + esc(z.cle) + '</b> (' + z.w + '×' + z.h + ', appris : ' + (Object.keys(z.appris).join(' ') || 'rien') + ') <a href="#" onclick="zoneEfface(\'' + esc(z.cle) + '\'); return false">effacer</a>').join(' · ');
+}
+async function zoneEfface(cle) { await post('api/sstv/zone/efface?cle=' + enc(cle)); zoneListe(); clMs = 0; clTic(true); }
+async function soLecHistorique() { const j = await post('api/sstv/lecture-ia/historique'); txt('so-lec-hist', j && j.ok ? j.n + ' image(s) mises en file (lues quand rien n’est en ondes)' : ''); soLecCharge(); }
+async function soLecOublie() { if (!(await msgDemande('Oublier les gabarits appris et les lectures de l’IA ? Les images seront relues.'))) return; await post('api/sstv/lecture-ia/oublier'); soLecCharge(); clMs = 0; clTic(true); }
 async function soReglage(k, v) { await post('api/sstv-options/reglage?k=' + k + '&v=' + enc(String(v))); soCharge(); if (k === 'couleur' || k.startsWith('c_') || k.startsWith('ia_')) viRetCle = ''; }
 // The « IA »'s model: its files, their sizes, the download (asked again while it runs).
 let soIaMinuterie = 0;
@@ -11863,12 +12811,12 @@ g('so-ia-essai-cadre').addEventListener('pointermove', e => {
 });
 async function soIaInstalle() { await post('api/sstv-options/ia/installer'); soIaCharge(); }
 async function soIaSupprime() {
-  if (!confirm('Supprimer le modèle IA (environ 170 Mo dans ia/) ? Les images déjà passées par l’IA restent ; aucune nouvelle ne l’est plus.')) return;
+  if (!(await msgDemande('Supprimer le modèle IA (environ 170 Mo dans ia/) ? Les images déjà passées par l’IA restent ; aucune nouvelle ne l’est plus.'))) return;
   await post('api/sstv-options/ia/supprimer'); soIaCharge(); viRetCle = '';
 }
 async function soRetention() {
   const R = SO && SO.retention; if (!R || !R.supprimer.length) return;
-  if (!confirm('Supprimer ' + R.supprimer.length + ' enregistrement(s) SSTV ?\n\n' + R.supprimer.slice(0, 12).join('\n') + (R.supprimer.length > 12 ? '\n…' : ''))) return;
+  if (!(await msgDemande('Supprimer ' + R.supprimer.length + ' enregistrement(s) SSTV ?\n\n' + R.supprimer.slice(0, 12).join('\n') + (R.supprimer.length > 12 ? '\n…' : '')))) return;
   const j = await post('api/sstv-options/retention'); toast((j && j.supprimes || 0) + ' enregistrement(s) supprimé(s)'); soCharge();
 }
 function viQslMaj() {
@@ -11983,7 +12931,7 @@ function centreSur(k) { const [lo, la] = coin(k); qcx = wxq(lo + 1); qcy = wyq(l
 function qTuile(z, x, y) {
   const n = 1 << z, xw = ((x % n) + n) % n, k = z + '/' + xw + '/' + y;
   let i = qTuiles.get(k);
-  if (!i) { i = new Image(); i.onload = () => { dessineCarres(); dessineSked(); dessineCarteStation(); if (!g('v-carnet').hidden && CSH) dessineStation(); }; i.src = 'journal/tuile?z=' + z + '&x=' + xw + '&y=' + y; qTuiles.set(k, i);
+  if (!i) { i = new Image(); i.onload = () => { dessineCarres(); dessineSked(); dessineCarteStation(); if (!g('v-carnet').hidden && CSH) dessineStation(); cwfCarte(true); }; i.src = 'journal/tuile?z=' + z + '&x=' + xw + '&y=' + y; qTuiles.set(k, i);
     if (qTuiles.size > 500) qTuiles.delete(qTuiles.keys().next().value); }
   return i.complete && i.naturalWidth ? i : null;
 }
@@ -12033,6 +12981,7 @@ function dessineCarres() {
   window.addEventListener('resize', dessineCarres);
 })();
 
+${OngletsCreuxPagePc.SCRIPT}
 // ------------------------------------------------------------------ timeline
 let F = null;
 async function chargeFrise() {
@@ -12041,13 +12990,14 @@ async function chargeFrise() {
 }
 function dessineFrise() {
   const c = g('f-canvas'); if (!F || g('v-frise').hidden) return;
-  const ligneH = 44, haut = 26, gauche = 120, n = F.lignes.length;
+  const haut = 26, gauche = 120, n = F.lignes.length, ligneH = cxFriseLigne(n, haut);
   const w = c.clientWidth, h = haut + Math.max(1, n) * ligneH + 6, dpr = window.devicePixelRatio || 1;
   c.style.height = h + 'px'; c.width = Math.round(w * dpr); c.height = Math.round(h * dpr);
   const x = c.getContext('2d'); x.setTransform(dpr, 0, 0, dpr, 0, 0);
   x.fillStyle = '#131C24'; x.fillRect(0, 0, w, h);
   const minutes = F.lignes.length ? F.lignes[0].el.length : (+g('f-h').value) * 60;
   const tx = k => gauche + (w - gauche - 8) * k / minutes;
+  cxFriseDessinee({ haut: haut, gauche: gauche, ligneH: ligneH, minutes: minutes, w: w });
   // The hours.
   x.font = '11px Drapeaux,system-ui'; x.fillStyle = '#9AA7B4'; x.textAlign = 'center';
   for (let k = 0; k <= minutes; k++) {
@@ -12058,7 +13008,7 @@ function dessineFrise() {
     x.strokeStyle = '#22303B'; x.beginPath(); x.moveTo(tx(k), haut - 6); x.lineTo(tx(k), h); x.stroke();
     x.fillText(String(hh).padStart(2, '0') + 'h', tx(k), 14);
   }
-  if (!n) { x.textAlign = 'left'; x.fillText('Aucun satellite : marque des ★ favoris (onglet Station).', gauche, haut + 24); return; }
+  if (!n) { x.textAlign = 'left'; x.fillText(APT('cx_f_canvas', 'Aucun satellite : marque des ★ favoris (onglet Suivi).'), gauche, haut + 24); return; }
   F.lignes.forEach((l, i) => {
     const y0 = haut + i * ligneH, base = y0 + ligneH - 6;
     x.textAlign = 'left'; x.font = (E && E.suivi && E.suivi.catnum === l.catnum ? 'bold ' : '') + '13px Drapeaux,system-ui';
@@ -12096,10 +13046,11 @@ setInterval(() => { if (!g('v-frise').hidden) chargeFrise(); }, 60000);
 window.addEventListener('resize', dessineFrise);
 
 ${OngletSked.JS}
+${OngletPlanning.JS}
 ${VideoSkedJs.JS}
 majVueSked();
 
-${SiteWebJs.JS}
+${SiteWebJs.JS}${TelemetrieSiteJs.JS}
 ${CommandesJs.JS}
 // ------------------------------------------------------------------ the followed satellite's map
 let ecranStation = 'ciel';
@@ -12500,7 +13451,12 @@ function dessineCarteCarnet() {
 }
 attacheCarte(g('cr-carte'), CV, dessineCarteCarnet, cadreCarnet, 0);
 montreEcran(ecranStation)
-async function skedAgenda(i) { const w = K[i]; await post('api/agenda/sked?catnum=' + g('k-sat').value + '&loc=' + enc(v('k-loc')) + '&de=' + w.de + '&a=' + w.a); alert('Sked mis à l’agenda.'); }
+async function skedAgenda(i) {
+  const w = K[i], j = await post('api/agenda/sked?catnum=' + (w.catnum || g('k-sat').value) + '&loc=' + enc(kLoc || v('k-loc')) + '&ind=' + enc(v('k-ind').toUpperCase()) + '&note=' + enc(v('k-note')) + '&de=' + w.de + '&a=' + w.a);
+  if (j && j.ok !== false) annonce('Sked mis à l’agenda.');
+}
+/* The Sked tab's additions (several satellites, a period, the panel, planning, exports): SatMe-PC's server has their routes, the phone's not. */
+function skedPlus() { return !window.SATME_TELEPHONE; }
 
 // ------------------------------------------------------------------ ADS-B (the Avions tab): receive only
 let AV = null, avVues = new Set(), avPremier = true, avN = 0;
@@ -12544,6 +13500,7 @@ async function ticAvions() {
     '</td><td>' + (a.lat != null ? a.lat.toFixed(3) + ', ' + a.lon.toFixed(3) + (a.sure ? '' : ' <span class="petit" title="placé par rapport à la station, pas encore confirmé">?</span>') : '') +
     '</td><td>' + (a.km != null ? Math.round(a.km) + ' km · ' + a.az + '°' : '') + '</td><td>' + Math.round(a.vu / 1000) + ' s</td><td>' + a.messages + '</td><td>' + a.rssi.toFixed(1) + '</td></tr>').join('') ||
     '<tr><td colspan="10" class="petit">' + (j.actif ? 'aucun avion entendu encore' : 'réception arrêtée') + '</td></tr>';
+  cxAvions(j);
   const d = j.diffusion || {};
   if (document.activeElement !== g('av-cible')) g('av-cible').value = d.cible || '';
   pose('av-bande', d.bande); pose('av-rayon', d.rayonKm); pose('av-horizon', d.horizonMin); pose('av-hmoi', d.hMoi); pose('av-hlui', d.hLui); pose('av-altmin', d.altMin);
@@ -12590,6 +13547,7 @@ async function ticAis() {
     '</td><td>' + (n.route != null ? Math.round(n.route) + '°' : n.cap != null ? n.cap + '° <span class="petit">cap</span>' : '') + '</td><td>' + (n.km != null ? n.km.toFixed(1) + ' km · ' + n.az + '°' : '') +
     '</td><td>' + duree(n.vu) + '</td><td>' + n.canaux + ' <span class="petit">' + n.messages + '</span></td></tr>').join('') ||
     '<tr><td colspan="10" class="petit">' + (j.actif ? 'aucun navire entendu encore' : 'réception arrêtée') + '</td></tr>';
+  cxNavires(j);
 }
 setInterval(() => { if (!g('v-ais').hidden && !mdSaute('ais', 5000)) ticAis(); }, 1000);
 
@@ -12719,11 +13677,11 @@ setTimeout(ticEspace, 2500);
 const CG = { cx: 0.5, cy: 0.35, z: 2, libre: false };
 let cgTraits = null, cgCouches = null, cgCarres = null, cgCarresVu = 0, cgPts = [];
 const cgOsmTuiles = new Map();
-const CGC = { sat: 1, aprs: 1, sonde: 1, avions: 1, navires: 1, datv: 1, carres: 0, moi: 1, nuit: 1, aurore: 1, diff: 1 };
+const CGC = { sat: 1, aprs: 1, sonde: 1, avions: 1, navires: 1, datv: 1, carres: 0, moi: 1, nuit: 1, aurore: 1, diff: 1, lune: 0 };
 try { Object.assign(CGC, JSON.parse(localStorage.getItem('cg-couches') || '{}')); } catch (x) {}
 document.querySelectorAll('[data-cg]').forEach(b => {
   b.checked = !!CGC[b.dataset.cg];
-  b.onchange = () => { CGC[b.dataset.cg] = b.checked ? 1 : 0; try { localStorage.setItem('cg-couches', JSON.stringify(CGC)); } catch (x) {} if (b.dataset.cg === 'carres' && b.checked) cgChargeCarres(); dessineCg(); };
+  b.onchange = () => { CGC[b.dataset.cg] = b.checked ? 1 : 0; try { localStorage.setItem('cg-couches', JSON.stringify(CGC)); } catch (x) {} if (b.dataset.cg === 'carres' && b.checked) cgChargeCarres(); if (b.dataset.cg === 'lune' && b.checked) cgChargeLune(); dessineCg(); };
 });
 try { g('cg-cercles').value = localStorage.getItem('cg-cercles') || '500'; } catch (x) {}
 g('cg-cercles').onchange = () => { try { localStorage.setItem('cg-cercles', v('cg-cercles')); } catch (x) {} dessineCg(); };
@@ -12747,7 +13705,35 @@ async function cgTic() {
   try { cgCouches = await (await fetch('api/carte/couches')).json(); } catch (x) {}
   if (CGC.carres && Date.now() - cgCarresVu > 60000) cgChargeCarres();
   if (CGC.aurore && Date.now() - cgAuroreVu > 300000) cgChargeAurore();
+  if (cgLuneOn() && Date.now() - cgLuneVu > 60000) cgChargeLune();
   dessineCg();
+}
+// The Moon on the map (the EME module's, off by default): fetched only while ticked, once a minute (it moves half a degree).
+let cgLune = null, cgLuneVu = 0;
+function cgLuneOn() { return !!CGC.lune && (typeof modOn !== 'function' || modOn('eme')); }
+function cgLuneDx() { const e = g('eme-dx'); return e ? e.value.trim().toUpperCase() : ''; }
+async function cgChargeLune() {
+  cgLuneVu = Date.now();
+  try { const j = await (await fetch('api/eme/carte?dx=' + enc(cgLuneDx()))).json(); cgLune = j && j.ok ? j : null; } catch (x) { cgLune = null; }
+  dessineCg();
+}
+function cgDessineLune(m, pt) {
+  const L = cgLune, x = m.x;
+  if (L.dx && L.dx.loc !== cgLuneDx()) cgLuneVu = 0;
+  // The cap that sees the Moon: shaded lightly, its edge dashed, a turn each side too.
+  const zone = cercle(L.lat, L.lon, L.rayon * Math.PI / 180), d0 = m.L(L.lon) - L.lon;
+  for (const d of [-360, 0, 360]) {
+    x.fillStyle = 'rgba(200,210,235,.07)'; x.beginPath(); zone.forEach((p, k) => k ? x.lineTo(m.px(p[1] + d0 + d), m.py(p[0])) : x.moveTo(m.px(p[1] + d0 + d), m.py(p[0]))); x.closePath(); x.fill();
+    traceCarte(m, zone.slice(0, 91).map(p => [p[0], p[1] + d0 + d]), 'rgba(220,228,245,.6)', 1.2, [6, 4]);
+  }
+  const [X, Y] = pt(L.lat, L.lon, 'Lune au zénith · ' + Math.round(L.dist).toLocaleString('fr-FR') + ' km' + (L.moi ? ' · chez moi az ' + Math.round(L.moi.az) + '° él ' + Math.round(L.moi.el) + '°' : ''));
+  x.fillStyle = '#E8F0F7'; x.strokeStyle = '#FFB454'; x.lineWidth = 2; x.beginPath(); x.arc(X, Y, 7, 0, 7); x.fill(); x.stroke();
+  cgEtiquette(m, X, Y, '🌙 Lune' + (L.moi ? ' · él. ' + Math.round(L.moi.el) + '° ici' : ''), '#E8F0F7');
+  if (L.dx) {
+    const [dx, dy] = pt(L.dx.lat, L.dx.lon, 'DX ' + L.dx.loc + ' · Lune az ' + Math.round(L.dx.az) + '° él ' + Math.round(L.dx.el) + '°');
+    x.strokeStyle = '#E8F0F7'; x.lineWidth = 2; x.beginPath(); x.moveTo(dx - 5, dy - 5); x.lineTo(dx + 5, dy + 5); x.moveTo(dx + 5, dy - 5); x.lineTo(dx - 5, dy + 5); x.stroke();
+    cgEtiquette(m, dx, dy, L.dx.loc + ' · él. ' + Math.round(L.dx.el) + '°', L.dx.el >= 0 ? '#5BD68A' : '#9AA7B4');
+  }
 }
 setInterval(() => { if (!mdSaute('carte', 10000)) cgTic(); }, 2000);
 // The aurora forecast on the map: its oval, from the space weather's last copy (nothing fetched for the map itself).
@@ -12879,6 +13865,7 @@ function dessineCg() {
   const pt = (lat, lon, texte) => { const X = m.px(m.L(lon)), Y = m.py(lat); cgPts.push([X, Y, texte]); return [X, Y]; };
   if (CGC.nuit) cgNuit(m);
   if (CGC.aurore && cgAurore && cgAurore.length) cgOvale(m);
+  if (cgLuneOn() && cgLune) cgDessineLune(m, pt);
   // Worked squares.
   if (CGC.carres && cgCarres && cgCarres.carres) {
     x.fillStyle = 'rgba(63,224,200,.22)'; x.strokeStyle = 'rgba(63,224,200,.7)'; x.lineWidth = 1;
@@ -13056,6 +14043,32 @@ async function ticQualite() {
     '<tr><td class="petit">rien au-dessus du bruit</td></tr>';
 }
 setInterval(ticQualite, 2000);
+/**
+ * « Caler FT8 »: the beacon measured and the offset applied (up to 3 times, until within 30 Hz), then the receiver on
+ * 10 489,540 USB, FT8's usual dial on QO-100, with the FT8 decoder started. Receive only: nothing goes up.
+ */
+async function qCaleFt8(b) {
+  const dit = m => { if (typeof toast === 'function') toast(m); };
+  if (b) b.disabled = true;
+  try {
+    let ecart = null;
+    for (let i = 0; i < 3; i++) {
+      let p = null; try { p = await (await fetch('api/qo100/panorama?n=256')).json(); } catch (x) {}
+      ecart = p && p.balise && p.balise.ecart != null ? p.balise.ecart : null;
+      if (ecart != null && Math.abs(ecart) <= 30) break;
+      // Only a small residual is applied: a reading kHz away is another signal taken for the beacon (seen 07/12: −15,5 kHz
+      // with FT8 decoding fine), never a reason to move the calibration.
+      if (ecart == null || Math.abs(ecart) > 2000) { dit('Caler FT8 : balise pas mesurée avec certitude, calage gardé tel quel'); break; }
+      const j = await post('api/qo100/caler-mesure');
+      if (j && j.ok === false) { dit('Caler FT8 : ' + (j.erreur || 'balise non vue') + ' — réglage de fréquence fait quand même'); break; }
+      await new Promise(r => setTimeout(r, 4000));
+    }
+    await post('api/qo100/accorde?hz=10489541500&classe=ft8');
+    await post('api/qo100/frequence?hz=10489540000');
+    await chargeQo100();
+    dit('📡 Calé : réception 10 489,540 USB, décodeur FT8 lancé' + (ecart != null ? ' (balise à ' + ecart + ' Hz)' : ''));
+  } finally { if (b) b.disabled = false; }
+}
 async function qCaleMesure() { const j = await qPost('caler-mesure'); if (j && j.ok === false && j.erreur) txt('o-cmsg', j.erreur); }
 function qOl(sens, ol) { qPost('ol?sens=' + sens + '&hz=' + ol); }
 async function qCale() {
@@ -13148,18 +14161,21 @@ function dessineQo100() {
   txt('o-cmsg2', !O.cleAtteignable ? 'hors de la plage de la clé : vérifie le LNB' : O.aLaCle && !(OPan && OPan.sdr) ? 'clé arrêtée (onglet SDR)' : '');
   dessineReglette(); dessineLoupe(); dessinePano();
 }
-// The panorama: the dongle's whole band on the ruler's scale, newest row on top.
-let OPan = null, oPanHist = [], oPanTrames = -1, oPanZoom = '', oPanImg = null, oPanU = null;
+// The panorama: the transponder as the receiver sees it, newest row on top, skimmer-like: a theme palette, the band plan
+// as a coloured strip, a clean frequency axis, the VFO marked, a cursor with its frequency, the signals labelled (fading in and out).
+// Each row keeps the window it was taken in: zoom and drag redraw the history in place instead of wiping it.
+let OPan = null, oPanHist = [], oPanTrames = -1, oPanZoom = '', oPanImg = null, oPanU = null, oPanFond = null, oPanCle = '', oCur = null, tqBoites = [];
 async function ticPano() {
   if (g('v-qo100').hidden) return;
   const fz = tqFenetre(), zq = fz && !fz.plein ? '&bas=' + fz.b + '&haut=' + fz.t : '';
-  if (zq !== oPanZoom) { oPanZoom = zq; oPanHist = []; }
+  oPanZoom = zq;
   try { OPan = await (await fetch('api/qo100/panorama?n=' + Math.max(128, Math.min(1024, g('o-pano').clientWidth)) + zq)).json(); } catch (x) { return; }
   if (zq !== oPanZoom) return;
   if (OPan.colonnes && OPan.trames !== oPanTrames) {
     oPanTrames = OPan.trames;
-    if (oPanHist.length && oPanHist[0].length !== OPan.colonnes.length) oPanHist = [];
-    oPanHist.unshift(OPan.colonnes); if (oPanHist.length > 200) oPanHist.length = 200;
+    const rb = OPan.bas != null ? OPan.bas : fz ? fz.b : null, rt = OPan.haut != null ? OPan.haut : fz ? fz.t : null;
+    if (rb != null && rt != null) { oPanHist.unshift({ c: OPan.colonnes, b: rb, t: rt }); if (oPanHist.length > 200) oPanHist.length = 200; }
+    oPanCle = '';
     if (fz) rbRecoit('qo100', fz.b, fz.t, OPan.colonnes);
   }
   const b = OPan.balise;
@@ -13171,50 +14187,99 @@ async function ticPano() {
   g('o-bmesure').disabled = !b || b.ok;
   dessinePano();
 }
-setInterval(() => { if (!mdSaute('pano', 1000)) ticPano(); }, 300);
+setInterval(() => { if (!mdSaute('pano', 1000)) ticPano(); }, 250);
+/** Light theme or dark, as the FT8 tab reads it. */
+function qoClair() { try { return ftvClair(); } catch (x) { return false; } }
+/** The waterfall's colours: with the classic palette, the FT8 tab's (one for the dark theme, one for the light); else the palette chosen in « Affichage ». */
+let QO_LUT = { cle: '', t: null };
+function qoLut() {
+  if (AFF.pal !== 'classique' || typeof FTV_STOPS_SOMBRE === 'undefined') return palLut(AFF.pal);
+  const clair = qoClair(), k = String(clair);
+  if (QO_LUT.cle !== k) {
+    const p = clair ? FTV_STOPS_CLAIR : FTV_STOPS_SOMBRE, t = new Uint32Array(257);
+    for (let i = 0; i < 256; i++) {
+      const q = i / 255 * (p.length - 1), a = Math.min(p.length - 2, Math.floor(q)), f = q - a, c = j => Math.round(p[a][j] + (p[a + 1][j] - p[a][j]) * f);
+      t[i] = (255 << 24 | c(2) << 16 | c(1) << 8 | c(0)) >>> 0;
+    }
+    t[256] = clair ? (255 << 24 | 214 << 16 | 206 << 8 | 200) >>> 0 : (255 << 24 | 20 << 16 | 14 << 8 | 10) >>> 0;
+    QO_LUT = { cle: k, t: t };
+  }
+  return QO_LUT.t;
+}
+const QO_PLAN_NOM = { BALISE: 'balise', CW: 'CW', NUMERIQUE: 'numérique', PHONIE: 'BLU', DIFFUSION: 'diffusion', URGENCE: 'URGENCE', MIXTE: 'mixte' };
+const QO_HAUT_PLAN = 13, QO_HAUT_AXE = 17;
 function dessinePano() {
   if (!OP || g('v-qo100').hidden) return;
-  const c = g('o-pano'), w = c.clientWidth, h = c.clientHeight, dpr = window.devicePixelRatio || 1;
+  const c = g('o-pano'), w = c.clientWidth, h = c.clientHeight, dpr = window.devicePixelRatio || 1, clair = qoClair();
   const [x] = toile(c);
-  x.fillStyle = '#06131A'; x.fillRect(0, 0, w, h);
+  const fondCss = clair ? '#EEF2F6' : '#06131A', encre = clair ? 'rgba(22,32,42,.85)' : 'rgba(232,240,247,.8)';
+  x.fillStyle = fondCss; x.fillRect(0, 0, w, h);
   txt('o-pano-msg', oPanHist.length ? '' : (OPan && OPan.sdr ? 'La cascade arrive…' : 'La cascade du transpondeur : « Démarrer la réception QO-100 », en haut, et elle se remplit ici.'));
-  if (!oPanHist.length) return;
-  // The scale: at least 20 dB, or plain noise would paint as a busy transponder.
-  let lo = 1e9, hi = -1e9;
-  for (const r of oPanHist) for (const v of r) if (v != null) { if (v < lo) lo = v; if (v > hi) hi = v; }
-  if (hi < lo + 20) hi = lo + 20;
-  // Two pixels a row: the waterfall fills twice as fast. The palette, contrast and brightness of « Affichage ».
-  const n = oPanHist[0].length, rows = Math.min(oPanHist.length * 2, h), W = Math.max(1, Math.round((w - 8) * dpr)), H = Math.max(1, Math.round(rows * dpr));
-  if (!oPanImg || oPanImg.width !== W || oPanImg.height !== H) { oPanImg = x.createImageData(W, H); oPanU = new Uint32Array(oPanImg.data.buffer); }
-  const u = oPanU, lut = palLut(AFF.pal), [k1, k0] = palEchelle(lo, hi), vide = (255 << 24 | 44 << 16 | 40 << 8 | 40) >>> 0;
-  for (let yy = 0; yy < H; yy++) {
-    const r = oPanHist[Math.min(oPanHist.length - 1, Math.floor(yy / dpr / 2))], o = yy * W;
-    for (let xx = 0; xx < W; xx++) {
-      const v = r[Math.min(n - 1, Math.floor(xx * n / W))];
-      if (v == null) { u[o + xx] = vide; continue; }
-      let k = v * k1 + k0; k = k < 0 ? 0 : k > 255 ? 255 : k | 0; u[o + xx] = lut[k];
-    }
-  }
-  x.setTransform(1, 0, 0, 1, 0, 0); x.putImageData(oPanImg, Math.round(4 * dpr), 0); x.setTransform(dpr, 0, 0, dpr, 0, 0);
-  // The beacons, the frequency listened to, the signals named.
   const fz = tqFenetre(), b = fz.b, t = fz.t, X = f => 4 + (w - 8) * (f - b) / (t - b);
-  // The band plan, a strip on top, in the ruler's colours.
+  const y0 = QO_HAUT_PLAN, hc = Math.max(10, h - QO_HAUT_PLAN - QO_HAUT_AXE);
+  if (oPanHist.length) {
+    // The picture made again only when something changed (a row, the window, the size, the palette, the theme): the labels fade over it at no cost.
+    const W = Math.max(1, Math.round((w - 8) * dpr)), H = Math.max(1, Math.round(hc * dpr));
+    const cle = [b, t, W, H, AFF.pal, AFF.contraste, AFF.lum, clair].join('|');
+    if (cle !== oPanCle || !oPanFond) {
+      oPanCle = cle;
+      if (!oPanFond) oPanFond = document.createElement('canvas');
+      if (oPanFond.width !== W || oPanFond.height !== H) { oPanFond.width = W; oPanFond.height = H; oPanImg = null; }
+      const fx = oPanFond.getContext('2d');
+      if (!oPanImg || oPanImg.width !== W || oPanImg.height !== H) { oPanImg = fx.createImageData(W, H); oPanU = new Uint32Array(oPanImg.data.buffer); }
+      // The scale: at least 20 dB, or plain noise would paint as a busy transponder.
+      let lo = 1e9, hi = -1e9;
+      for (const r of oPanHist) for (const v of r.c) if (v != null) { if (v < lo) lo = v; if (v > hi) hi = v; }
+      if (hi < lo + 20) hi = lo + 20;
+      const u = oPanU, lut = qoLut(), [k1, k0] = palEchelle(lo, hi), vide = lut[256], lignes = Math.min(oPanHist.length * 2, hc);
+      for (let yy = 0; yy < H; yy++) {
+        const o = yy * W, ry = Math.floor(yy / dpr / 2);
+        if (ry >= oPanHist.length || yy / dpr >= lignes) { u.fill(vide, o, o + W); continue; }
+        const r = oPanHist[ry], n = r.c.length, kk = n / (r.t - r.b);
+        for (let xx = 0; xx < W; xx++) {
+          const i = Math.floor((b + (t - b) * (xx + .5) / W - r.b) * kk), v = i >= 0 && i < n ? r.c[i] : null;
+          if (v == null) { u[o + xx] = vide; continue; }
+          let k = v * k1 + k0; k = k < 0 ? 0 : k > 255 ? 255 : k | 0; u[o + xx] = lut[k];
+        }
+      }
+      fx.putImageData(oPanImg, 0, 0);
+    }
+    x.drawImage(oPanFond, 4, y0, w - 8, hc);
+  }
+  // The band plan, a coloured strip with its names on top.
+  x.font = '600 9px Drapeaux,system-ui'; x.textAlign = 'center'; x.textBaseline = 'middle';
   for (const s of OP.segments) {
     if (s.haut < b || s.bas > t) continue;
-    x.fillStyle = COUL_USAGE[s.usage] || '#9AA7B4'; x.globalAlpha = s.usage === 'URGENCE' ? 1 : .7;
-    x.fillRect(X(Math.max(b, s.bas)), 0, Math.max(1, X(Math.min(t, s.haut)) - X(Math.max(b, s.bas)) - 1), s.usage === 'URGENCE' ? 6 : 4); x.globalAlpha = 1;
-    if (s.usage === 'URGENCE' && X(s.haut) - X(s.bas) > 30) { x.fillStyle = '#FF6A60'; x.font = 'bold 9px Drapeaux,system-ui'; x.textAlign = 'center'; x.fillText('URGENCE', (X(Math.max(b, s.bas)) + X(Math.min(t, s.haut))) / 2, 16); }
+    const a = X(Math.max(b, s.bas)), z = X(Math.min(t, s.haut)), coul = COUL_USAGE[s.usage] || '#9AA7B4';
+    x.fillStyle = coul; x.globalAlpha = s.usage === 'URGENCE' ? 1 : clair ? .55 : .7; x.fillRect(a, 0, Math.max(1, z - a - 1), QO_HAUT_PLAN - 2); x.globalAlpha = 1;
+    const nom = QO_PLAN_NOM[s.usage] || '';
+    if (nom && z - a > x.measureText(nom).width + 6) { x.fillStyle = '#06131A'; x.fillText(nom, (a + z) / 2, (QO_HAUT_PLAN - 2) / 2 + .5); }
   }
   x.strokeStyle = 'rgba(229,72,229,.8)'; x.setLineDash([3, 3]);
-  for (const s of OP.segments) if (s.usage === 'BALISE' && s.repere && s.repere >= b && s.repere <= t) { x.beginPath(); x.moveTo(X(s.repere), 0); x.lineTo(X(s.repere), h); x.stroke(); }
-  x.setLineDash([]); x.strokeStyle = '#FFFFFF'; x.lineWidth = 1.5; x.beginPath(); x.moveTo(X(O.descente), 0); x.lineTo(X(O.descente), 10); x.stroke(); x.lineWidth = 1;
-  // The scale, kHz above 10 489 MHz.
-  const pas = t - b > 200000 ? 50000 : t - b > 60000 ? 10000 : 5000;
-  x.fillStyle = 'rgba(232,240,247,.75)'; x.font = '10px Drapeaux,system-ui'; x.textAlign = 'center';
-  for (let f = Math.ceil(b / pas) * pas; f <= t; f += pas) if (X(f) > 14 && X(f) < w - 14) x.fillText(String((f - 10489000000) / 1000), X(f), h - 4);
-  qoDrapeaux(x, X, b, t, 7);
-  tqEtiquettes(x, w, X, b, t);
-  muMarques(x, X, b, t, h);
+  for (const s of OP.segments) if (s.usage === 'BALISE' && s.repere && s.repere >= b && s.repere <= t) { x.beginPath(); x.moveTo(X(s.repere), y0); x.lineTo(X(s.repere), y0 + hc); x.stroke(); }
+  x.setLineDash([]);
+  // The receiver's VFO: its passband shaded, a line, a tab on top.
+  if (O && O.descente >= b && O.descente <= t) {
+    const v = X(O.descente), bp = Math.max(2, X(O.descente + 2700) - v);
+    x.fillStyle = clair ? 'rgba(22,32,42,.10)' : 'rgba(255,255,255,.10)'; x.fillRect(v, y0, bp, hc);
+    x.strokeStyle = clair ? 'rgba(22,32,42,.9)' : 'rgba(255,255,255,.9)'; x.lineWidth = 1.5; x.beginPath(); x.moveTo(v, y0); x.lineTo(v, y0 + hc); x.stroke(); x.lineWidth = 1;
+    x.fillStyle = x.strokeStyle; x.beginPath(); x.moveTo(v, y0 + 7); x.lineTo(v - 5, y0); x.lineTo(v + 5, y0); x.fill();
+  }
+  // The frequency axis: ticks every step, kHz above 10 489 MHz.
+  const ya = y0 + hc;
+  x.fillStyle = fondCss; x.fillRect(0, ya, w, QO_HAUT_AXE);
+  const span = t - b, pas = span > 200000 ? 50000 : span > 60000 ? 10000 : span > 25000 ? 5000 : span > 10000 ? 2000 : 1000;
+  x.strokeStyle = encre; x.fillStyle = encre; x.font = '10px Drapeaux,system-ui'; x.textAlign = 'center'; x.textBaseline = 'alphabetic';
+  for (let f = Math.ceil(b / (pas / 5)) * (pas / 5); f <= t; f += pas / 5) {
+    const px = Math.round(X(f)) + .5, grand = f % pas === 0;
+    x.beginPath(); x.moveTo(px, ya); x.lineTo(px, ya + (grand ? 5 : 2)); x.stroke();
+    if (grand && px > 16 && px < w - 16) x.fillText(String((f - 10489000000) / 1000).replace('.', ','), px, ya + 15);
+  }
+  qoDrapeaux(x, X, b, t, y0 + 2);
+  tqEtiquettes(x, w, X, b, t, clair);
+  muMarques(x, X, b, t, ya);
+  // The cursor: a thin line where the pointer is (its frequency in the bubble).
+  if (oCur && oCur.x >= 4 && oCur.x <= w - 4) { x.strokeStyle = clair ? 'rgba(22,32,42,.5)' : 'rgba(255,255,255,.45)'; x.setLineDash([2, 2]); x.beginPath(); x.moveTo(oCur.x + .5, y0); x.lineTo(oCur.x + .5, ya); x.stroke(); x.setLineDash([]); }
 }
 /** The receiver's memories on a QO-100 scale: a coloured flag each (the names in the tooltip). */
 function qoDrapeaux(x, X, b, t, y) {
@@ -13304,15 +14369,26 @@ function dessineLoupe() {
   r.addEventListener('pointerup', ev => { if (tire) qPost('frequence?hz=' + f(ev)); tire = false; });
   const bulle = (c, hz) => { const t = qFmt(Math.round(hz / 100) * 100) + qRegle(Math.round(hz)); if (c.title !== t) c.title = t; };
   r.addEventListener('mousemove', ev => { if (OP) bulle(r, f(ev)); });
-  g('o-pano').addEventListener('mousemove', ev => { if (!OP) return; const fz = tqFenetre(), bb = g('o-pano').getBoundingClientRect();
-    const X = f => 4 + (bb.width - 8) * (f - fz.b) / (fz.t - fz.b), m = ev.clientY - bb.top < 18 ? qoMemoireA(ev.clientX - bb.left, X, fz.b, fz.t) : null;
-    if (m) { const t = m.nom + ' — ' + qFmt(m.hz) + (m.etiquette ? ' · ' + m.etiquette : '') + ' (cliquer pour s’y accorder)'; if (g('o-pano').title !== t) g('o-pano').title = t; return; }
-    bulle(g('o-pano'), fz.b + (fz.t - fz.b) * (ev.clientX - bb.left - 4) / (bb.width - 8)); });
+  // The cursor: a line on the waterfall, a bubble with the frequency (the label or memory under it named).
+  g('o-pano').addEventListener('mousemove', ev => { if (!OP) return; const fz = tqFenetre(), bb = g('o-pano').getBoundingClientRect(), px = ev.clientX - bb.left, py = ev.clientY - bb.top;
+    const X = f => 4 + (bb.width - 8) * (f - fz.b) / (fz.t - fz.b), m = py < 24 ? qoMemoireA(px, X, fz.b, fz.t) : null, q = tqBoiteA(px, py);
+    const hz = fz.b + (fz.t - fz.b) * (px - 4) / (bb.width - 8);
+    const t = m ? esc(m.nom) + ' — ' + qFmt(m.hz) + ' · clic : s’y accorder'
+      : q ? (q.s.picto ? q.s.picto + ' ' : '') + '<b>' + esc(tqNom(q.s)) + '</b>' + (q.s.texte ? ' · ' + esc(q.s.texte) : '') + ' · ' + qFmt(Math.round(q.s.hz + tqCorr())) +
+        (q.s.ligne ? '<br><i>' + esc(q.s.ligne) + '</i>' : '') + '<br>' + (q.decode ? 'clic : le décoder sur un canal à part' : 'clic : y accorder le récepteur') + ' · sûr à ' + Math.round(q.s.confiance * 100) + ' %'
+      : '<b>' + qFmt(Math.round(hz / 10) * 10) + '</b>' + esc(qRegle(Math.round(hz))) + '<br><span class="petit">molette : zoom · glisser : déplacer · double-clic : recentrer</span>';
+    const e = g('o-pano-bulle'); if (e.dataset.vu !== t) { e.dataset.vu = t; e.innerHTML = t; }
+    e.hidden = false; e.style.left = Math.min(innerWidth - e.offsetWidth - 6, ev.clientX + 14) + 'px'; e.style.top = Math.max(4, ev.clientY - e.offsetHeight - 10) + 'px';
+    pn.style.cursor = q ? 'pointer' : 'crosshair';
+    oCur = { x: px }; dessinePano(); });
   // The waterfall: a signal named near the click is tuned in its mode; elsewhere, the frequency clicked.
   g('o-pano').addEventListener('click', ev => {
     if (!OP) return;
+    if (oSautClic) { oSautClic = false; return; }
     if (ev.shiftKey && MU && !MU.absent) { muMenu(ev); return; }
     const fz = tqFenetre(), bb = g('o-pano').getBoundingClientRect();
+    const lb = tqBoiteA(ev.clientX - bb.left, ev.clientY - bb.top);
+    if (lb) { if (lb.decode) tqDecode(lb.s); else tqAccorde(lb.s); return; }
     const X = f => 4 + (bb.width - 8) * (f - fz.b) / (fz.t - fz.b), mf = ev.clientY - bb.top < 18 ? qoMemoireA(ev.clientX - bb.left, X, fz.b, fz.t) : null;
     if (mf) { memAccorde(mf, 'qo100'); return; }
     const hz = fz.b + (fz.t - fz.b) * (ev.clientX - bb.left - 4) / (bb.width - 8);
@@ -13328,7 +14404,26 @@ function dessineLoupe() {
   l.addEventListener('click', ev => { if (!O) return; const b = l.getBoundingClientRect();
     qPost('frequence?hz=' + Math.round((O.descente + LOUPE * (ev.clientX - b.left - b.width / 2) / (b.width / 2 - 4)) / 100) * 100); });
   // The wheel: on the frequency, the ruler or the loupe.
-  for (const e of [g('o-dl'), r, l, g('o-pano')]) e.addEventListener('wheel', ev => { ev.preventDefault(); qPas((ev.deltaY < 0 ? 1 : -1) * (ev.shiftKey ? 1000 : 100)); }, { passive: false });
+  for (const e of [g('o-dl'), r, l]) e.addEventListener('wheel', ev => { ev.preventDefault(); qPas((ev.deltaY < 0 ? 1 : -1) * (ev.shiftKey ? 1000 : 100)); }, { passive: false });
+  // The waterfall: the wheel zooms around the pointer (Maj + molette : accorde ±100 Hz), a drag moves the view.
+  const pn = g('o-pano'), fPx = (fz, bb, cx) => fz.b + (fz.t - fz.b) * (cx - bb.left - 4) / (bb.width - 8);
+  pn.addEventListener('wheel', ev => { ev.preventDefault(); if (!OP) return;
+    if (ev.shiftKey) { qPas((ev.deltaY < 0 ? 1 : -1) * 100); return; }
+    const fz = tqFenetre(), bb = pn.getBoundingClientRect(); tqZoomA(ev.deltaY < 0 ? 1 / 1.25 : 1.25, fPx(fz, bb, ev.clientX)); }, { passive: false });
+  let gl = null;
+  pn.addEventListener('pointerdown', ev => { if (!OP || ev.button !== 0) return; const fz = tqFenetre(); gl = { x: ev.clientX, b: fz.b, t: fz.t, bouge: false }; });
+  pn.addEventListener('pointermove', ev => {
+    if (!gl) return;
+    const dx = ev.clientX - gl.x; if (!gl.bouge && Math.abs(dx) < 5) return;
+    if (!gl.bouge) { gl.bouge = true; pn.setPointerCapture(ev.pointerId); }
+    const bb = pn.getBoundingClientRect(), span = gl.t - gl.b, B = OP.regletteBas, T = OP.regletteHaut;
+    const b0 = Math.max(B, Math.min(T - span, Math.round(gl.b - dx * span / Math.max(1, bb.width - 8))));
+    tqFen = { b: b0, t: b0 + span, z: tqZ, libre: true }; dessinePano(); dessineReglette();
+  });
+  const finGl = () => { if (gl && gl.bouge) { oSautClic = true; ticPano(); } gl = null; };
+  pn.addEventListener('pointerup', finGl); pn.addEventListener('pointercancel', () => { gl = null; });
+  pn.addEventListener('dblclick', ev => { tqFen = null; ev.preventDefault(); dessineQo100(); ticPano(); });
+  pn.addEventListener('mouseleave', () => { oCur = null; g('o-pano-bulle').hidden = true; dessinePano(); });
   // The arrows, when nothing is being typed.
   document.addEventListener('keydown', ev => {
     if (g('v-qo100').hidden || /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) return;
@@ -13345,15 +14440,24 @@ let TQ = null, TQS = null, tqDecAuto = '', tqDock = 'auto', tqZ = 500000, tqFen 
 try { tqDock = localStorage.getItem('tq-dock') || 'auto'; tqZ = +(localStorage.getItem('tq-zoom') || 500000) || 500000; } catch (x) {}
 g('tq-zoom').value = String(tqZ);
 const TQ_COUL = { blu: '#3FE0C8', cw: '#6F8CFF', ft8: '#B07CFF', ft4: '#D58CFF', psk31: '#FF8FD0', rtty: '#FFD166', sstv: '#FFB454', porteuse: '#9AA7B4',
-  balise: '#E5484D', numerique_large: '#8BC34A', inconnu: '#6B7C8F' };
-const TQ_NOM = { blu: 'BLU', cw: 'CW', ft8: 'FT8', ft4: 'FT4', psk31: 'PSK31', rtty: 'RTTY', sstv: 'SSTV', porteuse: 'porteuse', balise: 'balise', numerique_large: 'numérique', inconnu: '?' };
+  balise: '#E5484D', numerique_large: '#8BC34A', inconnu: '#6B7C8F', psk: '#FF8FD0', numerique: '#8BC34A', freedv: '#4FC3F7', vara: '#FFA94D' };
+const TQ_NOM = { blu: 'BLU', cw: 'CW', ft8: 'FT8', ft4: 'FT4', psk31: 'PSK31', rtty: 'RTTY', sstv: 'SSTV', porteuse: 'porteuse', balise: 'balise', numerique_large: 'numérique', freedv: 'FreeDV', vara: 'VARA ?', inconnu: '?' };
 const TQ_DEC_MODE = { SSB: 'phonie', CW: 'cw', FT8: 'ft8', FT4: 'ft8', SSTV: 'sstv', PSK31: 'psk31', RTTY: 'rtty' };
 /** The signals worth a label: judged with some confidence (the doubtful ones would only clutter the waterfall). */
 const TQ_SUR = 0.3;
 /** Where the receiver hears a signal: its sky frequency plus what the calibration does not hold yet (0 once the LNB is calibrated). */
 const tqCorr = () => (TQS && TQS.correction) || 0;
-const tqNommes = () => (TQS && TQS.signaux ? TQS.signaux : []).filter(s => s.confiance >= TQ_SUR && s.classe !== 'inconnu');
-g('tq-legende').innerHTML = Object.keys(TQ_NOM).filter(k => k !== 'inconnu').map(k => '<span><i style="background:' + TQ_COUL[k] + '"></i>' + TQ_NOM[k] + '</span>').join('');
+/** The server's verdict ([TypeEmissionQo100]: analyser, shape, band plan, decoders) as the cockpit's class, for tuning and colours. */
+const TQ_TYPE_CLASSE = { blu: 'blu', cw: 'cw', ft8: 'ft8', ft4: 'ft4', psk: 'psk31', rtty: 'rtty', sstv: 'sstv', porteuse: 'porteuse', balise: 'balise', numerique: 'numerique_large', freedv: 'freedv', vara: 'vara', inconnu: 'inconnu' };
+const tqNommes = () => (TQS && TQS.signaux ? TQS.signaux : []).map(s => s.type ? Object.assign({}, s, { classe: TQ_TYPE_CLASSE[s.type] || s.classe, confiance: s.typeConfiance }) : s)
+  .filter(s => s.confiance >= TQ_SUR && s.classe !== 'inconnu' && !(s.type === 'numerique' && s.confiance < 0.5));
+const tqCoul = s => TQ_COUL[s.type] || TQ_COUL[s.classe] || '#9AA7B4';
+const tqNom = s => s.typeLibelle || TQ_NOM[s.classe] || s.classe;
+/** The label's word on the waterfall, short. */
+const TQ_COURT = { blu: 'BLU', numerique: 'num. ?', porteuse: 'porteuse' };
+const tqCourt = s => (s.type === 'freedv' || s.type === 'balise' || s.type === 'vara' ? s.typeLibelle : TQ_COURT[s.type]) || tqNom(s);
+g('tq-legende').innerHTML = [['blu', '🎙 BLU/SSB'], ['cw', '·– CW'], ['ft8', '▦ FT8'], ['ft4', '▥ FT4'], ['psk', '∿ PSK'], ['rtty', '⌨ RTTY'], ['sstv', '▣ SSTV'], ['freedv', '🗣 FreeDV'], ['vara', '✉ VARA ?'], ['numerique', '▒ numérique inconnu'], ['porteuse', '│ porteuse'], ['balise', '◎ balise']]
+  .map(k => '<span><i style="background:' + TQ_COUL[k[0]] + '"></i>' + k[1] + '</span>').join('');
 /** A gesture without the alert box: the cockpit says what went wrong in its own words. */
 async function tqPost(u) {
   try { const r = await fetch(u, { method: 'POST' }); const j = await r.json(); setTimeout(tic, 150); return j; } catch (x) { return null; }
@@ -13389,8 +14493,10 @@ function carnetRend() {
   g('c-satligne').hidden = !!(c && c.qo100) && !apres;
   if (c) {
     g('c-vers').classList.toggle('qo', !!c.qo100);
-    txt('c-vers-sat', c.satellite || 'aucun satellite');
-    txt('c-vers-pq', c.mot ? '· ' + c.mot : '');
+    // « Direct (sans satellite) »: unless a satellite is chosen in the form (or the cockpit's own form is used), the contact is the ground's.
+    const direct = typeof DRC !== 'undefined' && DRC.on && !carnetChoix && !carnetAuCockpit();
+    txt('c-vers-sat', direct ? 'terrestre' : (c.satellite || 'aucun satellite'));
+    txt('c-vers-pq', direct ? '· mode direct (fréquence et mode du poste)' : (c.mot ? '· ' + c.mot : ''));
     const b = g('c-vers-bascule'), vers = c.qo100 ? k.suivi : 'QO-100';
     b.hidden = !k.bascule || !vers;
     txt('c-vers-bascule', '⇄ ' + vers);
@@ -13534,7 +14640,7 @@ async function tqSignaux() {
   if (g('v-qo100').hidden) return;
   if (!TQ || !TQ.classifieur || !TQ.recoit) TQS = null;
   else { try { const j = await (await fetch('api/qo100/signaux')).json(); TQS = j && !j.absent ? j : null; } catch (x) { TQS = null; } }
-  tqSignauxRend();
+  tqSignauxRend(); tqSpotsRend(); tqEtiqMaj();
 }
 setInterval(tqSignaux, 1000);
 function tqSignauxRend() {
@@ -13545,17 +14651,31 @@ function tqSignauxRend() {
     : TQS && TQS.actif ? l.length + ' signal(aux) reconnu(s)' + (tous > l.length ? ' (' + (tous - l.length) + ' douteux non étiquetés)' : '') + ' · un clic pour s’y accorder' : 'analyse des signaux en route…');
   const ici = (O ? O.descente : 0) - tqCorr();
   const h = l.map(s => {
-    const c = TQ_COUL[s.classe] || '#9AA7B4', a = Math.abs(s.hz - ici) < 3000;
+    const c = tqCoul(s), a = Math.abs(s.hz - ici) < 3000;
     return '<button class="' + (a ? 'ici' : '') + '" style="border-color:' + c + ';color:' + c + ';opacity:' + (0.5 + 0.5 * Math.min(1, s.confiance)).toFixed(2) + '" title="' +
       esc(s.libelle) + ' · sûr à ' + Math.round(s.confiance * 100) + ' % · ' + (s.largeurHz / 1000).toFixed(1) + ' kHz · ' + Math.round(s.snrBandeDb != null ? s.snrBandeDb : s.snrDb) + ' dB' + (s.details ? ' · ' + esc(s.details) : '') +
-      '" onclick="tqAccordeId(' + s.id + ')">' + (TQ_NOM[s.classe] || esc(s.classe)) + ' · ' + (s.hz / 1e6).toFixed(4).replace('.', ',') + ' · ' + Math.round(s.confiance * 100) + ' %</button>';
+      '" onclick="tqAccordeId(' + s.id + ')">' + (s.picto ? s.picto + ' ' : '') + esc(tqNom(s)) + (s.texte ? ' ' + esc(s.texte.slice(0, 16)) : '') + ' · ' + (s.hz / 1e6).toFixed(4).replace('.', ',') + ' · ' + Math.round(s.confiance * 100) + ' %</button>';
   }).join('');
   if (g('tq-signaux').innerHTML !== h) g('tq-signaux').innerHTML = h;
 }
-function tqAccordeId(id) { const s = TQS && TQS.signaux ? TQS.signaux.find(x => x.id === id) : null; if (s) tqAccorde(s); }
+/** « Spots CW »: what the skimmer of the CW segment validated (call, frequency, speed, time, CQ); a click on a call tunes the receiver there (receive only). */
+function tqSpotsRend() {
+  const l = (TQS && TQS.spotsCw) || [], sk = TQS && TQS.skimmerCw, e = g('tq-spots');
+  e.hidden = !(sk && sk.actif) && !l.length;
+  if (e.hidden) return;
+  const h = '<div class="tq-spots-t"><b>Spots CW</b> <span class="petit">skimmer du segment CW (10 489,505 – 10 489,540)' + (sk ? ' · ' + sk.traces + ' / ' + sk.maxTraces + ' traces · ' + String(sk.charge).replace('.', ',') + ' % d’un cœur' : '') + '</span></div>' +
+    (l.length ? '<table>' + l.slice(0, 14).map(x => '<tr><td><a href="#" class="tq-spot-c" title="' + esc((x.pays ? x.pays + ' · ' : '') + (x.ligne || '') + ' · clic : y accorder le récepteur') + '" onclick="tqAccordeCw(' + x.hz + ');return false">' + esc(x.call) + '</a></td><td>' +
+      (x.hz / 1e6).toFixed(4).replace('.', ',') + '</td><td>' + x.wpm + ' wpm</td><td class="petit">' + hm(x.vu, true) + '</td><td>' + (x.cq ? '<b class="tq-cq">CQ</b>' : '') + '</td><td class="petit tq-spot-l">' + esc(x.ligne || '') + '</td></tr>').join('') + '</table>'
+      : '<div class="petit">À l’écoute du segment CW : les indicatifs validés s’afficheront ici.</div>');
+  if (e.dataset.vu !== h) { e.dataset.vu = h; e.innerHTML = h; }
+}
+function tqAccordeCw(hz) { tqPost('api/qo100/accorde?hz=' + Math.round(hz) + '&classe=cw').then(() => { chargeQo100(); tqDecAuto = 'cw'; tqDockRend(); }); }
+function tqAccordeId(id) { const s = tqNommes().find(x => x.id === id); if (s) tqAccorde(s); }
 /** A signal clicked: tuned in its mode, its decoder opened (and started) in the dock. */
 async function tqAccorde(s) {
   const j = await tqPost('api/qo100/accorde?hz=' + (s.hz + tqCorr()) + '&classe=' + enc(s.classe));
+  // VARA: the receiver is tuned (USB, listening only); its card opens.
+  if (s.classe === 'vara' || s.type === 'vara') varaOuvre();
   if (j && j.decodeur !== undefined) {
     tqDecAuto = j.decodeur;
     if (j.decodeur === 'ft8') await tqPost('api/ft8?on=1&mode=' + (j.ft8Mode || 'FT8'));
@@ -13674,7 +14794,7 @@ function tqRange(n) {
   carnetRend();
 }
 /** A callsign picked in a decoder: into the entry, where it is (the cockpit's, else the Carnet's). */
-function versSaisie() { if (g('v-qo100').hidden) vue('carnet'); }
+function versSaisie() { if (g('v-qo100').hidden) vue('carnet'); else if (typeof tqcOuvre === 'function') tqcOuvre('c-saisie'); }
 // The zoom: the window follows the tuning, moved only when it leaves the window's middle.
 function tqFenetre() {
   if (!OP) return null;
@@ -13682,6 +14802,8 @@ function tqFenetre() {
   if (tqZ >= T - B) return { b: B, t: T, plein: true };
   const c = O ? O.descente : (B + T) / 2;
   let f = tqFen && tqFen.z === tqZ ? tqFen : null;
+  // Zoomed or moved by hand (wheel, drag): the view stays where it was put.
+  if (f && f.libre) return f;
   if (!f || c < f.b + tqZ * 0.2 || c > f.t - tqZ * 0.2) {
     const b = Math.max(B, Math.min(T - tqZ, Math.round((c - tqZ / 2) / 1000) * 1000));
     f = { b: b, t: b + tqZ, z: tqZ };
@@ -13689,30 +14811,104 @@ function tqFenetre() {
   tqFen = f;
   return f;
 }
-function tqZoom(z) { tqZ = z; tqFen = null; oPanHist = []; try { localStorage.setItem('tq-zoom', String(z)); } catch (x) {} dessineQo100(); ticPano(); }
-/** The classifier's labels over the waterfall: colour by class, paler when less sure; the strongest first, four rows at most. */
-function tqEtiquettes(x, w, X, b, t) {
-  const l = tqNommes();
-  if (!l.length) return;
-  const rangs = [];
-  x.font = '600 11px Drapeaux,system-ui'; x.textBaseline = 'top'; x.textAlign = 'center';
-  l.slice().sort((p, q) => q.snrDb - p.snrDb).forEach(s => {
-    if (s.hz + tqCorr() < b || s.hz + tqCorr() > t) return;
-    const c = TQ_COUL[s.classe] || '#9AA7B4', cx = X(s.hz + tqCorr()), lw = Math.max(3, (w - 8) * s.largeurHz / (t - b));
-    const e = (TQ_NOM[s.classe] || s.classe) + ' ' + Math.round(s.confiance * 100) + '%', tw = x.measureText(e).width + 8;
+function tqZoom(z) { tqZ = z; tqFen = null; try { localStorage.setItem('tq-zoom', String(z)); } catch (x) {} dessineQo100(); ticPano(); }
+/** The wheel's zoom: the span times [fac] around [pivot] (Hz), 5 kHz to the whole ruler; the view left where it is put. */
+function tqZoomA(fac, pivot) {
+  const B = OP.regletteBas, T = OP.regletteHaut, fz = tqFenetre(), span = Math.round(Math.max(5000, Math.min(T - B, (fz.t - fz.b) * fac)));
+  if (span >= T - B) { tqZ = T - B; tqFen = null; }
+  else { const b0 = Math.max(B, Math.min(T - span, Math.round(pivot - (pivot - fz.b) * span / (fz.t - fz.b)))); tqZ = span; tqFen = { b: b0, t: b0 + span, z: span, libre: true }; }
+  if ([...g('tq-zoom').options].some(o => +o.value === tqZ)) g('tq-zoom').value = String(tqZ);
+  dessineQo100(); ticPano();
+}
+let oSautClic = false;
+/**
+ * The labels on the waterfall: a pictogram, the kind of transmission, what was decoded (a callsign, a piece of voice), and « ▶ Décoder »
+ * on what a decoder can read. Kept by the signal's id, they fade in and out instead of blinking: one missed poll does not take a label away.
+ */
+const TQE = new Map(), TQE_ABSENT = 3;
+const TQ_DECODABLE = { cw: 1, ft8: 1, ft4: 1, psk: 1, rtty: 1, blu: 1, sstv: 1 };
+let tqAnimeEnCours = false;
+function tqEtiqMaj() {
+  const vus = new Set();
+  for (const s of tqNommes()) {
+    vus.add(s.id);
+    const e = TQE.get(s.id);
+    if (e) { e.s = s; e.cible = 1; e.absent = 0; } else TQE.set(s.id, { s: s, a: 0, cible: 1, absent: 0 });
+  }
+  for (const [id, e] of TQE) if (!vus.has(id) && ++e.absent >= TQE_ABSENT) e.cible = 0;
+  tqAnime();
+}
+function tqAnime() {
+  if (tqAnimeEnCours) return;
+  tqAnimeEnCours = true;
+  const pas = () => {
+    let encore = false;
+    for (const [id, e] of TQE) {
+      const d = e.cible - e.a;
+      if (Math.abs(d) > 0.01) { e.a += Math.sign(d) * Math.min(Math.abs(d), 0.07); encore = true; }
+      else { e.a = e.cible; if (!e.a) TQE.delete(id); }
+    }
+    dessinePano();
+    if (encore && !g('v-qo100').hidden) requestAnimationFrame(pas); else tqAnimeEnCours = false;
+  };
+  requestAnimationFrame(pas);
+}
+function tqEtiquettes(x, w, X, b, t, clair) {
+  tqBoites = [];
+  if (!TQE.size) return;
+  const rangs = [], y0 = QO_HAUT_PLAN + 3, k = tqCorr(), nr = Math.max(1, Math.min(5, Math.floor((g('o-pano').clientHeight - QO_HAUT_PLAN - QO_HAUT_AXE - 6) / 21)));
+  x.font = '600 11px Drapeaux,system-ui'; x.textBaseline = 'middle'; x.textAlign = 'left';
+  [...TQE.values()].sort((p, q) => q.s.snrDb - p.s.snrDb).forEach(e => {
+    const s = e.s, f = s.hz + k;
+    if (f < b || f > t) return;
+    const c = tqCoul(s), cx = X(f), lw = Math.max(3, (w - 8) * s.largeurHz / (t - b));
+    const tx = (s.picto ? s.picto + ' ' : '') + tqCourt(s) + (s.texte ? ' · ' + (s.texte.length > 26 ? s.texte.slice(0, 25) + '…' : s.texte) : '');
+    const dec = !!TQ_DECODABLE[s.type || s.classe], bt = '▶ Décoder';
+    const w1 = x.measureText(tx).width + 10, w2 = dec ? x.measureText(bt).width + 10 : 0, tw = w1 + w2;
+    const x0 = Math.max(2, Math.min(w - tw - 2, cx - tw / 2));
     let r = 0;
-    while (r < 4 && (rangs[r] || []).some(a => cx - tw / 2 < a[1] + 2 && cx + tw / 2 > a[0] - 2)) r++;
-    if (r >= 4) return;
-    (rangs[r] = rangs[r] || []).push([cx - tw / 2, cx + tw / 2]);
-    const y = 12 + r * 19;
-    x.globalAlpha = 0.4 + 0.6 * Math.max(0, Math.min(1, s.confiance));
-    x.fillStyle = 'rgba(6,19,26,.85)'; x.fillRect(cx - tw / 2, y, tw, 15);
-    x.strokeStyle = c; x.lineWidth = 1; x.strokeRect(cx - tw / 2 + .5, y + .5, tw - 1, 14);
-    x.fillStyle = c; x.fillText(e, cx, y + 2);
-    x.fillRect(cx - lw / 2, y + 16, lw, 2);
+    while (r < nr && (rangs[r] || []).some(a => x0 < a[1] + 3 && x0 + tw > a[0] - 3)) r++;
+    if (r >= nr) return;
+    (rangs[r] = rangs[r] || []).push([x0, x0 + tw]);
+    const y = y0 + r * 21;
+    x.globalAlpha = e.a * (0.55 + 0.45 * Math.max(0, Math.min(1, s.confiance)));
+    // Its width on the trace, a thin stem to the label.
+    x.fillStyle = c; x.fillRect(cx - lw / 2, y + 17, lw, 2);
+    x.fillStyle = clair ? 'rgba(255,255,255,.92)' : 'rgba(6,19,26,.86)';
+    x.beginPath(); x.roundRect ? x.roundRect(x0, y, tw, 16, 4) : x.rect(x0, y, tw, 16); x.fill();
+    x.strokeStyle = c; x.lineWidth = 1; x.beginPath(); x.roundRect ? x.roundRect(x0 + .5, y + .5, tw - 1, 15, 4) : x.rect(x0 + .5, y + .5, tw - 1, 15); x.stroke();
+    x.fillStyle = clair ? '#16202A' : c; x.fillText(tx, x0 + 5, y + 8.5);
+    if (dec) { x.fillStyle = c; x.fillRect(x0 + w1, y + 1, w2 - 1, 14); x.fillStyle = '#06131A'; x.fillText(bt, x0 + w1 + 5, y + 8.5); }
     x.globalAlpha = 1;
+    tqBoites.push({ x0: x0, x1: x0 + tw, xd: dec ? x0 + w1 : x0 + tw, y0: y, y1: y + 16, s: s });
   });
   x.textBaseline = 'alphabetic';
+}
+/** The label under a point of the waterfall, and whether on its « Décoder » part. */
+function tqBoiteA(px, py) {
+  for (let i = tqBoites.length - 1; i >= 0; i--) { const q = tqBoites[i]; if (px >= q.x0 && px <= q.x1 && py >= q.y0 && py <= q.y1) return { s: q.s, decode: px >= q.xd }; }
+  return null;
+}
+/**
+ * « ▶ Décoder » on a label: the signal decoded on its own channel of « Décodeurs multiples » (several at once, the main receiver left
+ * where it is); without them (the phone), the receiver tuned on it in its mode. Receive only.
+ */
+async function tqDecode(s) {
+  if (!MU || MU.absent) { tqAccorde(s); return; }
+  const j = await muPost('ajoute?hz=' + Math.round(s.hz + tqCorr()) + '&classe=' + enc(s.classe));
+  txt('tq-tout-info', j && j.ok === false ? 'Décoder : ' + msgRaison(j) : tqNom(s) + ' : décodé sur un canal (liste « Multiples »)');
+  dessinePano(); dessineLoupe();
+}
+/** « Décoder tout le transpondeur »: SatMe places the channels itself on what the waterfall shows. */
+async function tqTout(on) { await muPost('tout?on=' + (on ? 1 : 0)); tqSignaux(); }
+function tqToutRend() {
+  const m = MU && !MU.absent, e = g('tq-tout');
+  g('tq-tout-l').hidden = !m;
+  if (!m) return;
+  if (document.activeElement !== e) e.checked = !!MU.tout;
+  const ch = MU.charge != null ? ' · charge des canaux ' + String(MU.charge).replace('.', ',') + ' % d’un cœur' : '';
+  if (MU.tout) txt('tq-tout-info', (MU.canaux || []).filter(k => k.auto).length + ' canal(aux) placés par SatMe, ' + MU.plafond + ' au plus sur ce PC (' + MU.coeurs + ' cœurs)' + ch);
+  else if (g('tq-tout-info').textContent.indexOf('placés par SatMe') >= 0) txt('tq-tout-info', '');
 }
 let tqTour = 0;
 setInterval(() => { if (!g('v-qo100').hidden || ++tqTour % 3 === 0) tqTic(); }, 1000);
@@ -13734,7 +14930,7 @@ setInterval(muTic, 1000);
 async function muPost(u) {
   let j = null;
   try { j = await (await fetch('api/canaux/' + u, { method: 'POST' })).json(); } catch (x) {}
-  if (j && j.ok === false) txt('mu-msg', j.erreur || 'refusé'); else txt('mu-msg', '');
+  if (j && j.ok === false) txt('mu-msg', msgRaison(j)); else txt('mu-msg', '');
   await muTic();
   return j;
 }
@@ -13746,6 +14942,7 @@ function muOuvre(ancre) {
 }
 function muRend() {
   const m = MU, abs = !m || m.absent;
+  tqToutRend();
   g('tq-mu-b').hidden = abs;
   if (abs) { g('tq-mu').hidden = true; return; }
   g('tq-mu-b').setAttribute('aria-pressed', String(!!m.option));
@@ -13815,10 +15012,10 @@ function muMenuA(ev, hz, s) {
 async function muMenuChoix(d) {
   const m = g('mu-menu');
   const j = await muPost('ajoute?hz=' + m.dataset.hz + (m.dataset.classe ? '&classe=' + enc(m.dataset.classe) : '') + (d ? '&decodeur=' + d : ''));
-  if (j && j.ok === false) { txt('mu-menu-msg', j.erreur || 'refusé'); return; }
+  if (j && j.ok === false) { txt('mu-menu-msg', msgRaison(j)); return; }
   m.hidden = true; dessinePano(); dessineLoupe();
 }
-// ---- BPSK telemetry: the QO-100 beacon's panel, FUNcube by the main receiver, the test mode (receive only)
+${DirectTlmJs.JS}// ---- BPSK telemetry: the QO-100 beacon's panel, FUNcube by the main receiver, the test mode (receive only)
 let TLM = null, tlmBrut = false;
 const tlmVu = {};
 async function tlmTic(force) {
@@ -13833,7 +15030,7 @@ setInterval(tlmTic, 1500);
 async function tlmPost(u) {
   let j = null;
   try { j = await (await fetch('api/telemesure/' + u, { method: 'POST' })).json(); } catch (x) {}
-  if (j && j.ok === false) toast(j.erreur || 'refusé');
+  if (j && j.ok === false) toastmsgRaison(j);
   await tlmTic(true);
   galTic(true);
   if (typeof muTic === 'function') muTic();
@@ -14038,7 +15235,7 @@ function tpRend(p) {
   txt('tp-em', p.essaiEnCours ? 'Essai en cours…' : (em ? 'Émetteur du satellite suivi : ' + em.description + ' (' + em.mode + ', ' + em.debit + ' bit/s)' + (em.note ? ' — ' + em.note : '') + '. ' : 'Aucun émetteur FSK/GMSK connu pour le satellite suivi. ') +
     'Décodage à ' + p.debit + ' bit/s.');
   const it = (v, l, c) => '<span><span class="val' + (c ? ' ' + c : '') + '">' + v + '</span> <span class="petit">' + l + '</span></span>';
-  tlmPose('tp-etat', p.option && e.actif ? it(e.trames, 'trames') + it(e.crcFaux, 'CRC faux') + (e.source === 'son' ? it(Math.round(e.niveauDb) + ' dBFS', 'son', e.signal ? 'cyan' : '') :
+  tlmPose('tp-etat', p.option && e.actif ? it(e.trames, 'trames') + it(e.crcFaux, 'CRC faux') + ((e.uspTrames || e.uspEchecs) ? it(e.uspTrames + ' / ' + e.uspEchecs, 'USP trames / mots de synchro sans trame', e.uspTrames ? 'cyan' : '') : '') + (e.source === 'son' ? it(Math.round(e.niveauDb) + ' dBFS', 'son', e.signal ? 'cyan' : '') :
     it((e.afcHz > 0 ? '+' : '') + e.afcHz + ' Hz', 'AFC', e.presence ? 'cyan' : '') + it(Math.round(e.niveauDb - e.plancherDb) + ' dB', 'au-dessus du bruit')) + (e.perdus ? it(e.perdus, 'blocs perdus') : '') : '');
   const s = p.sids || {};
   if (document.activeElement !== g('tp-sids')) g('tp-sids').checked = !!s.option;
@@ -14087,7 +15284,7 @@ function tsGeoscanHtml(i) {
 }
 ${VisuSignalJs.CODE}${VisuSignalJs.PAGE}
 async function tsAbandonne(cle) {
-  if (!confirm('Abandonner cette image en cours ? Ses paquets reçus sont effacés.')) return;
+  if (!(await msgDemande('Abandonner cette image en cours ? Ses paquets reçus sont effacés.'))) return;
   await tlmPost('ssdv/abandon?cle=' + encodeURIComponent(cle));
 }
 async function tsImporte(inp) {
@@ -14097,7 +15294,7 @@ async function tsImporte(inp) {
   let j = null;
   try { j = await (await fetch('api/telemesure/ssdv/importe?nom=' + encodeURIComponent(f.name), { method: 'POST', body: f })).json(); } catch (x) {}
   inp.value = '';
-  txt('ts-imp', !j ? 'échec de l’envoi' : j.ok ? j.nouveaux + ' paquet' + (j.nouveaux > 1 ? 's' : '') + ' ajouté' + (j.nouveaux > 1 ? 's' : '') + (j.doublons ? ', ' + j.doublons + ' déjà là' : '') : (j.erreur || 'refusé'));
+  txt('ts-imp', !j ? 'échec de l’envoi' : j.ok ? j.nouveaux + ' paquet' + (j.nouveaux > 1 ? 's' : '') + ' ajouté' + (j.nouveaux > 1 ? 's' : '') + (j.doublons ? ', ' + j.doublons + ' déjà là' : '') : msgRaison(j));
   await tlmTic(true);
 }
 
@@ -14778,6 +15975,16 @@ ${EchelleSdrJs.CODE}
 // ---- a waterfall you can rewind (RembobinageJs): ⏸, ten minutes back, the time tape, « Direct »
 ${RembobinageJs.CODE}
 ${RembobinageJs.PAGE}
+// ---- the audio waterfall and the state strip's radio part (ChuteAudioJs, BandeauEtatJs: shared with TellusMe)
+${ChuteAudioJs.CODE}
+${ChuteAudioJs.PAGE}
+${BandeauEtatJs.CODE}
+${BandeauEtatJs.PAGE}
+${PuissancePosteJs.CODE}
+${FonctionsPosteJs.CODE}
+${CadranPostePagePc.SCRIPT}
+${ModeDirectJs.SCRIPT}
+${PuissancePosteJs.PAGE}
 rbVue({ source: 'qo100', toile: 'o-pano', rang: 2, marge: 4, fenetre: () => { const f = tqFenetre(); return f ? [f.b, f.t] : [0, 1]; } });
 rbVue({ source: 'sdr', toile: 'r-cascade', rang: 1, fenetre: () => { const c = (R && R.ciel) || 0; return [c + rDx - rSpan / 2, c + rDx + rSpan / 2]; } });
 for (const p of ['wb', 'tq-wb']) rbVue({ source: 'datv', toile: p + '-chute', rang: 1, hz: 1000, bas: 10000, haut: 38000, grandit: 'rb-grand', dessus: true,
@@ -14846,7 +16053,7 @@ async function rqTic() {
 async function rqPost(q) {
   try {
     const j = await (await fetch('api/sdr-iq/' + q, { method: 'POST' })).json();
-    if (j.ok === false) txt('rq-msg', j.erreur || 'refusé'); else { RQ = j; rqRend(); }
+    if (j.ok === false) txt('rq-msg', msgRaison(j)); else { RQ = j; rqRend(); }
     ticSdr(); return j;
   } catch (x) { txt('rq-msg', 'SatMe-PC ne répond pas'); return null; }
 }
@@ -14887,8 +16094,8 @@ g('rq-liste').addEventListener('click', async ev => {
     let q = 'rejoue?nom=' + encodeURIComponent(r.dataset.rejoue);
     const f = ((RQ && RQ.fichiers) || []).find(x => x.nom === r.dataset.rejoue);
     if (f && f.brut) {
-      const d = prompt('Débit de ce fichier brut (échantillons par seconde)', '1058400'); if (!d) return;
-      const m = prompt('Fréquence au centre (MHz), si connue', '') || '';
+      const d = (await msgSaisie('Débit de ce fichier brut (échantillons par seconde)', '1058400')); if (!d) return;
+      const m = (await msgSaisie('Fréquence au centre (MHz), si connue', '')) || '';
       q += '&debit=' + encodeURIComponent(d) + '&mhz=' + encodeURIComponent(m);
     }
     txt('rq-msg', 'ouverture…');
@@ -14896,7 +16103,7 @@ g('rq-liste').addEventListener('click', async ev => {
     return;
   }
   const s = ev.target.closest('[data-suppr]');
-  if (s && confirm('Supprimer « ' + s.dataset.suppr + ' » ?')) rqPost('supprime?nom=' + encodeURIComponent(s.dataset.suppr));
+  if (s && (await msgDemande('Supprimer « ' + s.dataset.suppr + ' » ?'))) rqPost('supprime?nom=' + encodeURIComponent(s.dataset.suppr));
 });
 async function rqGarde() {
   const j = await rqPost('garde'); if (!j || j.ok === false) return;
@@ -14955,7 +16162,7 @@ function genRend(tout) {
   document.querySelectorAll('#gen-pop [data-ecoute]').forEach(b => b.disabled = !ec.includes(b.dataset.ecoute) || !(R && R.actif && R.recepteur === 'generateur'));
 }
 async function genEnvoie(q) {
-  try { const j = await (await fetch('api/sdr-iq/generateur?' + q, { method: 'POST' })).json(); txt('gen-msg', j.ok === false ? (j.erreur || 'refusé') : ''); } catch (x) { txt('gen-msg', 'SatMe-PC ne répond pas'); }
+  try { const j = await (await fetch('api/sdr-iq/generateur?' + q, { method: 'POST' })).json(); txt('gen-msg', j.ok === false ? msgRaison(j) : ''); } catch (x) { txt('gen-msg', 'SatMe-PC ne répond pas'); }
   await ticSdr(); genRend(false);
 }
 g('gen-pop').addEventListener('change', ev => {
@@ -15154,11 +16361,11 @@ g('mem-liste').addEventListener('drop', ev => {
 g('mem-liste').addEventListener('dragend', () => { memTire = null; document.querySelectorAll('#mem-liste .mem-d.cible').forEach(x => x.classList.remove('cible')); });
 async function memNouveauDossier() {
   const [genre, quoi] = memPortee();
-  const n = prompt('Nom du nouveau dossier (« Satellites FM/ISS » : un sous-dossier)', genre === 'd' && quoi.indexOf('/') < 0 ? quoi + '/' : '');
+  const n = (await msgSaisie('Nom du nouveau dossier (« Satellites FM/ISS » : un sous-dossier)', genre === 'd' && quoi.indexOf('/') < 0 ? quoi + '/' : ''));
   if (n && n.trim() && !n.trim().endsWith('/')) memEnvoie('', 'api/memoires-sdr/dossier?action=cree&nom=' + enc(n.trim()));
 }
 async function memRenomme(d) {
-  const n = prompt('Nouveau nom du dossier « ' + d + ' »', d);
+  const n = (await msgSaisie('Nouveau nom du dossier « ' + d + ' »', d));
   if (!n || !n.trim() || n.trim() === d) return;
   if (await memEnvoie('', 'api/memoires-sdr/dossier?action=renomme&nom=' + enc(d) + '&nouveau=' + enc(n.trim())) && memFiltre === 'd:' + d) {
     memFiltre = 'd:' + n.trim(); try { localStorage.setItem('mem-filtre', memFiltre); } catch (x) {} memRend();
@@ -15166,7 +16373,7 @@ async function memRenomme(d) {
 }
 async function memSupprimeDossier(d) {
   const p = memParent(d), n = MEM.memoires.filter(m => memSous(m.dossier || '', d)).length;
-  if (!confirm('Supprimer le dossier « ' + d + ' » ?' + (n ? ' Ses ' + n + ' mémoire(s) iront ' + (p ? 'dans « ' + p + ' »' : 'hors de tout dossier') + ' : aucune n’est perdue.' : ''))) return;
+  if (!(await msgDemande('Supprimer le dossier « ' + d + ' » ?' + (n ? ' Ses ' + n + ' mémoire(s) iront ' + (p ? 'dans « ' + p + ' »' : 'hors de tout dossier') + ' : aucune n’est perdue.' : '')))) return;
   memEnvoie('', 'api/memoires-sdr/dossier?action=supprime&nom=' + enc(d));
 }
 /** The station's profiles (all the receive settings of a function) live in Station › Montage: shown there. */
@@ -15196,7 +16403,7 @@ async function memEnvoie(corps, u) {
   if (window.SATME_TELEPHONE) { txt('mem-msg', 'Les mémoires du récepteur se gardent sur SatMe-PC.'); return null; }
   try {
     const j = await (await fetch(u || 'api/memoires-sdr', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: corps })).json();
-    if (j.ok === false) { txt('mem-msg', j.erreur || 'refusé'); return null; }
+    if (j.ok === false) { txt('mem-msg', msgRaison(j)); return null; }
     MEM = j; memRend(); spSale(true); if (!g('v-qo100').hidden) dessineQo100(); if (!g('bal-pop').hidden) balFormRend(); return j;
   } catch (x) { txt('mem-msg', 'SatMe-PC ne répond pas'); return null; }
 }
@@ -15564,7 +16771,7 @@ async function nivRepere() {
   await nivPost('api/niveaux/repere?hz=' + Math.round(k * 1000) + '&largeur=' + g('niv-largeur').value);
   g('niv-repere').blur(); nivTic();
 }
-async function nivVide() { if (confirm('Effacer l’historique des niveaux (les quatre séries) ?')) { await nivPost('api/niveaux/vider'); nivTic(); } }
+async function nivVide() { if ((await msgDemande('Effacer l’historique des niveaux (les quatre séries) ?'))) { await nivPost('api/niveaux/vider'); nivTic(); } }
 
 // The beacon's day: its level above the noise on top, the LNB's error below, one time axis.
 function balRecoit(q) {
@@ -15655,7 +16862,7 @@ async function solReglages() {
 }
 async function solMesure(quoi) {
   const j = await nivPost('api/soleil/mesure?quoi=' + quoi);
-  if (j && j.ok === false) txt('sol-avert', j.erreur || 'refusé');
+  if (j && j.ok === false) txt('sol-avert', msgRaison(j));
   setTimeout(nivTic, 300);
 }
 async function solPost(k) { await nivPost('api/soleil/' + k); nivTic(); }
@@ -15663,10 +16870,10 @@ async function solBalaye() {
   const s = SOLD; if (!s || !s.rotor || !s.rotor.pret) return;
   const demi = +g('sol-demi').value, pas = +g('sol-pas').value, k = 2 * Math.round(demi / pas) + 1;
   const ou = s.position ? ' (az ' + nivF(s.position.az) + '°, site ' + nivF(s.position.el) + '°)' : '';
-  if (!confirm('Le rotor va bouger : une grille de ' + k + ' × ' + k + ' points au plus, ± ' + demi + '° par pas de ' + pas + '° autour du Soleil' + ou +
-    ', dans ses butées et au-dessus de son site minimum. Le suivi automatique du rotor sera arrêté ; « Arrêter » le stoppe à tout moment.\n\nLa parabole doit pouvoir tourner librement. Lancer le balayage ?')) return;
+  if (!(await msgDemande('Le rotor va bouger : une grille de ' + k + ' × ' + k + ' points au plus, ± ' + demi + '° par pas de ' + pas + '° autour du Soleil' + ou +
+    ', dans ses butées et au-dessus de son site minimum. Le suivi automatique du rotor sera arrêté ; « Arrêter » le stoppe à tout moment.\n\nLa parabole doit pouvoir tourner librement. Lancer le balayage ?'))) return;
   const j = await nivPost('api/soleil/balayer?confirme=1&demi=' + demi + '&pas=' + pas);
-  if (j && j.ok === false) txt('sol-rotor', j.erreur || 'refusé');
+  if (j && j.ok === false) txt('sol-rotor', msgRaison(j));
   setTimeout(nivTic, 300);
 }
 if (window.SATME_TELEPHONE) { g('sp-b-niv').hidden = true; g('tq-b-niv').hidden = true; }
@@ -15829,6 +17036,7 @@ async function ticMeteor() {
       g('m-lien').href = src; g('m-lien').textContent = 'Télécharger';
     } else { g('m-img').removeAttribute('src'); txt('m-titre', 'Aucune image'); txt('m-note', ''); g('m-lien').textContent = ''; }
   }
+  cxMeteor(m);
 }
 function mChoisis(nom) { mChoisie = nom; g('m-galerie').dataset.vu = ''; ticMeteor(); }
 setInterval(ticMeteor, 1000);
@@ -15851,28 +17059,40 @@ const F8_PAL = (() => {
 })();
 async function ticFt8() {
   if (g('v-ft8').hidden) return;
-  try { H = await (await fetch('api/ft8')).json(); } catch (x) { return; }
+  try { H = await (await fetch('api/ft8')).json(); H.recu = Date.now(); } catch (x) { return; }
   if (!H.present) return;
+  preMajSel();
   etatMarche('8', H.enMarche, 'aucune');
   if (document.activeElement !== g('8-mode')) g('8-mode').value = H.mode;
   if (g('8-deux')) { g('8-deux').checked = !!H.deuxModes; txt('8-deux-m', '+ ' + (H.mode === 'FT4' ? 'FT8' : 'FT4')); g('8-deux-l').hidden = H.deuxModes == null; }
   txt('8-etat', !H.carte ? carteArretee() : H.enMarche ? (S && S.actif && S.appareil ? nomCarte(S.appareil) + ' · ' : '') + H.tranches + ' créneaux · niveau ' + Math.round(H.niveau * 100) + ' %' : 'à l’arrêt');
   // The page served by the phone has no stream of rows: its whole waterfall each time.
   if (f8Complete && H.cascade) { f8Lignes = H.cascade.slice().reverse().map(b => Uint8Array.from(atob(b), ch => ch.charCodeAt(0))); f8Fin = Date.now(); f8Pas = 128; dessineCascade(); }
-  for (const f of [dessineAnneau, horlogeFt8, diagFt8, guetFt8, puces, opportunites, listeFt8, messagesFt8]) { try { f(); } catch (x) { console.error(x); } }
+  for (const f of [dessineAnneau, horlogeFt8, diagFt8, posteFt8, guetFt8, puces, opportunites, listeFt8, messagesFt8]) { try { f(); } catch (x) { console.error(x); } }
 }
 // What a line is to me, said the same in the list, the messages and the waterfall: [word, short, colour, why].
 function f8Marques(e) {
   const m = [];
-  if (e.moi) m.push(['m’appelle', 'm’appelle', '#FF5FA2', 'Ce message contient ton indicatif']);
-  if (e.guettee) m.push(['👁 guettée', '👁', '#3FE0C8', 'Une station que tu guettes']);
-  if (e.nouveauPays) m.push(['nouveau pays', 'pays', '#FFB454', 'Aucun contact de ce pays au carnet']);
-  if (e.nouveauCarre) m.push(['nouveau locator', 'locator', '#FFB454', 'Aucun contact dans ce locator au carnet']);
-  if (e.fait) m.push(['déjà contacté', '✓', '#6B7C8F', 'Déjà au carnet']);
+  if (e.moi) m.push(['m’appelle', 'm’appelle', 'var(--danger)', 'Ce message contient ton indicatif']);
+  if (e.guettee) m.push(['👁 guettée', '👁', 'var(--rx)', 'Une station que tu guettes']);
+  if (e.nouveauPays) m.push(['nouveau pays', '★ pays', 'var(--warn)', 'Aucun contact de ce pays au carnet']);
+  if (e.nouveauCarre) m.push(['nouveau locator', '★ loc.', 'var(--warn)', 'Aucun contact dans ce locator au carnet']);
+  // « ✓ déjà ce passage »: worked (in the log) or called on this pass, filled and green; « ✓ déjà »: worked another day, plain and grey.
+  // Only a contact in the log lights it: a station merely called (a contact under way, or left) is not « déjà » (15/12).
+  const dpt = e.de ? ftvDeja(e.de) : null, dp = dpt && dpt.via !== 'appel' ? dpt : null;
+  const f8Heure = H && H.passageType === 'heure', f8Jour = H && H.passageType === 'jour';
+  if (dp || e.passage) m.push(['déjà ' + (dp && dp.via === 'appel' ? 'appelé' : 'contacté') + (f8Jour ? ' aujourd’hui sur cette bande' : f8Heure ? ' dans l’heure' : ' sur ce passage'), f8Jour ? '✓ déjà aujourd’hui' : f8Heure ? '✓ déjà dans l’heure' : '✓ déjà ce passage', 'var(--ok)', 'À ' + f8Hm(dp ? dp.t : e.passage) + (dp && dp.via === 'appel' ? ', appelé sans contact noté' : ', contacté') + ' pendant ce passage (ou les 30 dernières minutes hors passage)', true]);
+  else if (e.fait) m.push(['déjà contacté', '✓ déjà', 'var(--texte-3)', 'Déjà au carnet (un autre jour)']);
+  // In a contact with another station: a click puts the call on hold until that contact ends.
+  const oc = typeof f8txOccupe === 'function' ? f8txOccupe(e.de) : '';
+  if (oc && !e.moi) m.push(['en contact avec ' + oc, '⏳ ' + oc, 'var(--rx)', 'Cette station échange avec ' + oc + ' : un double-clic met l’appel en attente, il part au créneau qui suit la fin de leur contact']);
   return m;
 }
 // [court]: the table's narrow column takes the short words, as the waterfall.
-const f8Tags = (e, court) => f8Marques(e).map(x => ' <span class="f8-tag" style="color:' + x[2] + ';border-color:' + x[2] + '" title="' + x[0] + ' : ' + x[3] + '">' + x[court ? 1 : 0] + '</span>').join('');
+const f8Tags = (e, court) => f8Marques(e).map(x => ' <span class="f8-tag' + (x[4] ? ' passage' : '') + '" style="color:' + x[2] + ';border-color:' + x[2] + '" title="' + x[0] + ' : ' + x[3] + '">' + x[court ? 1 : 0] + '</span>').join('');
+async function ft8Cale(v) {
+  try { const j = await (await fetch('api/ft8?calage=' + enc(v), { method: 'POST' })).json(); if (j && j.ok === false && j.erreur) msgAvertit(j.erreur); } catch (x) { /* nothing */ }
+}
 // Our clock read from the stations' DT: the same lateness for all is ours.
 function horlogeFt8() {
   const qui = window.SATME_TELEPHONE ? 'du téléphone' : 'du PC', o = H.horloge, el = g('8-horloge');
@@ -15881,6 +17101,12 @@ function horlogeFt8() {
   const d = o.decalage, a = Math.abs(d);
   el.textContent = 'Horloge ' + qui + ' : ' + (d > 0 ? '+' : d < 0 ? '−' : '') + a.toFixed(1).replace('.', ',') + ' s';
   el.style.color = a < 0.3 ? 'var(--vert)' : a < 1 ? 'var(--ambre)' : 'var(--rose)';
+  // The sound reaching this program late reads as a clock error on every station while WSJT-X is right: « Caler » cuts the slots later by it.
+  if (!window.SATME_TELEPHONE) {
+    const cal = H.calage || 0;
+    if (a >= 0.2 && o.decodes >= 6 && o.dispersion <= 0.4) el.innerHTML = esc(el.textContent) + ' <button class="discret" onclick="ft8Cale(\'auto\')" title="Si WSJT-X trouve le temps bon sur ce PC, le retard vient du son qui arrive tard dans SatMe : les créneaux sont coupés plus tard de ce décalage (réception seulement, l’horloge du PC et l’émission ne changent pas)">Caler l’écoute</button>';
+    if (cal) el.innerHTML = (el.innerHTML || esc(el.textContent)) + ' <span title="Les créneaux sont coupés ' + cal + ' ms plus tard (réglage « Caler »)">· calage ' + (cal > 0 ? '+' : '') + cal + ' ms <button class="discret" onclick="ft8Cale(\'0\')">retirer</button></span>';
+  }
   el.title = 'Le DT médian de ' + o.decodes + ' décodages sur les ' + o.tranches + ' dernières tranches' +
     (d > 0 ? ' : les stations arrivent en retard, notre horloge est en avance.' : d < 0 ? ' : les stations arrivent en avance, notre horloge est en retard.' : '.') +
     ' Les stations s’écartent de ±' + o.dispersion.toFixed(1).replace('.', ',') + ' s entre elles.\n' +
@@ -15895,6 +17121,31 @@ function diagFt8() {
   if (!d) return;
   el.classList.toggle('ambre', d.code === 'rien');
   el.innerHTML = '<span class="ico">' + (d.code === 'son' ? '🔇' : d.code === 'silence' ? '🔈' : '📭') + '</span><span><b>' + esc(d.titre) + '</b> — ' + esc(d.detail) + '</span>';
+}
+// What SatMe-PC just did to the rig (a module started or stopped), shown once over the page (MessagesJs › msgPoste).
+let AVP_VU = -1;
+function avisPoste(a) {
+  if (!a) return;
+  const c = g('ap-avis'); if (c && document.activeElement !== c && a.duree != null) c.value = a.duree;
+  if (a.n === AVP_VU) return;
+  AVP_VU = a.n;
+  // A notice older than a few seconds (the page opened later) is not shown again.
+  if (a.titre && a.ageMs < 8000) msgPoste(a.titre, a.texte, a.ms, a.alerte);
+}
+// Réglages › Apparence: the notice's duration (seconds, 0: never), kept by SatMe-PC.
+async function apAvisRegle(v) {
+  const j = await post('api/avis-poste?duree=' + enc(String(Math.round(+v || 0))));
+  if (j && j.ok && g('ap-avis')) g('ap-avis').value = j.duree;
+  if (j && j.ok && j.duree > 0) msgPoste('Fenêtre du poste', 'affichée ' + j.duree + ' s quand SatMe-PC change la fréquence ou le mode du poste', j.duree * 1000, false);
+}
+// The rig's mode at the operator's start of FT8/FT4 (put back in USB, or why not), or a rig left in CW while it listens.
+function posteFt8() {
+  const p = H.posteFt, el = g('8-poste-ft');
+  if (!el) return;
+  el.hidden = !p;
+  if (!p) return;
+  el.classList.toggle('fait', !!p.fait); el.classList.toggle('ambre', !p.fait);
+  el.innerHTML = '<span class="ico">' + (p.fait ? '📻' : '⚠') + '</span><span><b>' + (p.fait ? 'Mode du poste' : 'Poste en CW') + '</b> — ' + esc(p.texte) + '</span>';
 }
 // The stations waited for: typed here, kept by the station; heard lately, said discreetly.
 async function f8Guette(t) {
@@ -15923,10 +17174,10 @@ setInterval(ticCascade, 250);
 function dessineAnneau() {
   const s = f8Slot(), now = Date.now(), dans = now % s, pair = Math.floor(now / s) % 2 === 0;
   const a = dans / s * 2 * Math.PI, R = 42, x = 50 + R * Math.sin(a), y = 50 - R * Math.cos(a), grand = a > Math.PI ? 1 : 0;
-  g('8-anneau').innerHTML = '<circle cx="50" cy="50" r="42" fill="none" stroke="#1C2A36" stroke-width="9"/>' +
-    (H && H.enMarche ? '<path d="M50 8 A42 42 0 ' + grand + ' 1 ' + x.toFixed(1) + ' ' + y.toFixed(1) + '" fill="none" stroke="' + (pair ? '#3FE0C8' : '#FFB454') + '" stroke-width="9" stroke-linecap="round"/>' : '') +
-    '<text x="50" y="50" text-anchor="middle" font-size="22" font-weight="800" fill="#E8F0F7">' + Math.ceil((s - dans) / 1000) + '</text>' +
-    '<text x="50" y="68" text-anchor="middle" font-size="10" fill="' + (pair ? '#3FE0C8' : '#FFB454') + '">' + (pair ? 'PAIR' : 'IMPAIR') + '</text>';
+  g('8-anneau').innerHTML = '<circle cx="50" cy="50" r="42" fill="none" style="stroke:var(--s3)" stroke-width="9"/>' +
+    (H && H.enMarche ? '<path d="M50 8 A42 42 0 ' + grand + ' 1 ' + x.toFixed(1) + ' ' + y.toFixed(1) + '" fill="none" style="stroke:' + (pair ? 'var(--rx)' : 'var(--warn)') + '" stroke-width="9" stroke-linecap="round"/>' : '') +
+    '<text x="50" y="50" text-anchor="middle" font-size="22" font-weight="800" style="fill:var(--texte)">' + Math.ceil((s - dans) / 1000) + '</text>' +
+    '<text x="50" y="68" text-anchor="middle" font-size="10" style="fill:' + (pair ? 'var(--rx)' : 'var(--warn)') + '">' + (pair ? 'PAIR' : 'IMPAIR') + '</text>';
 }
 setInterval(() => { if (!g('v-ft8').hidden) dessineAnneau(); }, 200);
 // The session at a glance.
@@ -15935,72 +17186,271 @@ function puces() {
   const loin = l.filter(e => e.km != null).sort((a, b) => b.km - a.km)[0];
   const nv = new Set(l.filter(e => e.nouveauPays).map(e => e.pays)), cq = new Set(l.filter(e => e.cq).map(e => e.de));
   const p = (v, t, c) => '<span class="f8-puce"' + (c ? ' style="color:' + c + '"' : '') + '><b>' + v + '</b> ' + t + '</span>';
-  g('8-puces').innerHTML = p(de.size, 'stations') + p(pays.size, 'pays') + p(cont.size + '/6', 'continents') + p(cq.size, 'en CQ', '#5BD68A') +
-    (nv.size ? p(nv.size, 'pays nouveaux', '#FFB454') : '') + (loin ? p(loin.km.toLocaleString() + ' km', f8Drapeau(loin.drapeau) + ' ' + esc(loin.de), '#3FE0C8') : '');
+  g('8-puces').innerHTML = p(de.size, 'stations') + p(pays.size, 'pays') + p(cont.size + '/6', 'continents') + p(cq.size, 'en CQ', 'var(--ok)') +
+    (nv.size ? p(nv.size, 'pays nouveaux', 'var(--warn)') : '') + (loin ? p(loin.km.toLocaleString() + ' km', f8Drapeau(loin.drapeau) + ' ' + esc(loin.de), 'var(--rx)') : '');
+  g('8-puces').title = [...g('8-puces').children].map(e => e.textContent).join(' · ');
 }
+// The LOS column of the decoded list: the time each station has left with the satellite followed, read again every second (the table itself is not redrawn).
+function f8LosMaj() {
+  for (const td of g('8-liste').querySelectorAll('td.f8-los')) {
+    const st = f8Sat(td.dataset.de);
+    let h = '', c = '';
+    if (st && st.perm) { h = 'fixe'; c = 'var(--ok)'; }
+    else if (st && st.vu) { h = f8Mmss(st.restant); c = f8CoulReste(st.restant); }
+    else if (st) { h = '—'; c = 'var(--texte-3)'; }
+    if (td.dataset.v !== h) { td.dataset.v = h; td.textContent = h; td.style.color = c; td.style.fontWeight = '800'; td.style.fontSize = '12px'; td.style.background = h && h !== '—' ? f8FondReste(c) : ''; }
+  }
+}
+setInterval(() => { if (!g('v-ft8').hidden && H) f8LosMaj(); }, 1000);
 // Who to call now: each station heard in the last few minutes, valued by what it would bring.
 function valeur(e) {
   let s = 0; const r = [];
-  if (e.nouveauPays) { s += 50; r.push(['nouveau pays', '#FFB454']); }
-  if (e.nouveauCarre) { s += 20; r.push(['nouveau locator', '#FFB454']); }
-  if (e.guettee) { s += 30; r.push(['👁 guettée', '#3FE0C8']); }
-  if (e.km != null) { s += Math.min(30, e.km / 300); if (e.km > 3000) r.push(['DX ' + e.km.toLocaleString() + ' km', '#3FE0C8']); }
+  if (e.nouveauPays) { s += 50; r.push(['nouveau pays', 'var(--warn)']); }
+  if (e.nouveauCarre) { s += 20; r.push(['nouveau locator', 'var(--warn)']); }
+  if (e.guettee) { s += 30; r.push(['👁 guettée', 'var(--rx)']); }
+  if (e.km != null) { s += Math.min(30, e.km / 300); if (e.km > 3000) r.push(['DX ' + e.km.toLocaleString() + ' km', 'var(--rx)']); }
   s += Math.max(0, e.db + 24) / 2;
-  if (e.cq) { s += 15; r.push(['CQ', '#5BD68A']); }
-  if (e.vu <= 2) { s += 5; r.push(['rare ici', '#9AA7B4']); }
-  if (e.fait) { s -= 40; r.push(['déjà contacté', '#6B7C8F']); }
-  if (e.moi) { s += 100; r.push(['m’appelle', '#FF5FA2']); }
+  if (e.cq) { s += 15; r.push(['CQ', 'var(--ok)']); }
+  if (e.vu <= 2) { s += 5; r.push(['rare ici', 'var(--texte-2)']); }
+  if (e.fait) { s -= 40; r.push(['déjà contacté', 'var(--texte-3)']); }
+  if (e.moi) { s += 100; r.push(['m’appelle', 'var(--danger)']); }
   return [s, r];
 }
+// The satellite followed: for a station, its time left before it loses the satellite (its LOS) or before it rises, from the station's answer.
+let F8OP = { tri: '', neuf: false, pays: false, carre: false, vu: false };
+try { Object.assign(F8OP, JSON.parse(localStorage.getItem('f8-op') || '{}')); } catch (x) { /* nothing kept */ }
+function f8OpRegle() {
+  F8OP = { tri: v('8-op-tri'), neuf: g('8-op-neuf').checked, pays: g('8-op-pays').checked, carre: g('8-op-carre').checked, vu: g('8-op-vu').checked };
+  try { localStorage.setItem('f8-op', JSON.stringify(F8OP)); } catch (x) { /* nothing kept */ }
+  opportunites(); if (f8Carte) dessineCarte8();
+}
+function f8Sat(de) {
+  const P = H && H.priorites; if (!P || !P.sat || !P.stations || !de) return null;
+  const s = P.stations[String(de).toUpperCase()]; if (!s) return null;
+  const n = P.maintenant + (Date.now() - H.recu);
+  if (s.perm) return { vu: true, perm: true };
+  if (s.los != null && n < s.los) return { vu: true, restant: s.los - n };
+  if (s.aos != null && n < s.aos) return { vu: false, leve: s.aos - n };
+  return { vu: false };
+}
+const f8Hm = ms => { const d = new Date(ms); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+const f8Mmss = ms => { const t = Math.max(0, Math.round(ms / 1000)); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); };
+// Red under a minute, amber under five, green beyond; under 30 s the station is about to be lost.
+const f8CoulReste = ms => ms < 60000 ? 'var(--danger)' : ms < 300000 ? 'var(--warn)' : 'var(--ok)';
+const f8FondReste = c => 'color-mix(in srgb, ' + c + ' 24%, transparent)';
+function f8ResteHtml(x) {
+  if (!x) return '';
+  if (x.perm) return '<span class="f8-reste" style="color:var(--ok)" title="Voit le satellite en permanence">fixe</span>';
+  if (x.vu) return '<span class="f8-reste' + (x.restant < 30000 ? ' urg' : '') + '" style="color:' + f8CoulReste(x.restant) + ';background:' + f8FondReste(f8CoulReste(x.restant)) + '" title="Temps qui lui reste avant de perdre le satellite (LOS)">' +
+    (x.restant < 30000 ? '⚠ ' : '') + f8Mmss(x.restant) + '<small>reste</small></span>';
+  return '<span class="f8-reste" style="color:var(--texte-3)" title="Ne voit pas le satellite en ce moment' + (x.leve != null ? ' ; il se lève pour elle dans ' + f8Mmss(x.leve) : '') + '">' +
+    (x.leve != null ? f8Mmss(x.leve) + '<small>se lève</small>' : '—<small>hors vue</small>') + '</span>';
+}
+// Who to call now: each station heard in the last few minutes, valued by what it would bring, or by the time it has left with the satellite.
 function opportunites() {
-  const recent = Date.now() - 5 * 60000, vus = new Map();
+  const P = H.priorites, sat = P && P.sat;
+  const tri = F8OP.tri && (sat || F8OP.tri !== 'reste') ? F8OP.tri : (sat ? 'reste' : 'valeur');
+  if (document.activeElement !== g('8-op-tri')) g('8-op-tri').value = tri;
+  for (const [i, k] of [['8-op-neuf', 'neuf'], ['8-op-pays', 'pays'], ['8-op-carre', 'carre'], ['8-op-vu', 'vu']]) if (document.activeElement !== g(i)) g(i).checked = !!F8OP[k];
+  g('8-op-vu-l').hidden = !sat; g('8-op-tri').querySelector('option[value="reste"]').disabled = !sat;
+  let moi = '';
+  if (sat && P.moi) { const n = P.maintenant + (Date.now() - H.recu); moi = P.moi.perm ? ' · tu le vois en permanence' : P.moi.los != null && n < P.moi.los ? ' · tu le vois encore ' + f8Mmss(P.moi.los - n) : P.moi.aos != null && n < P.moi.aos ? ' · il se lève chez toi dans ' + f8Mmss(P.moi.aos - n) : ' · tu ne le vois pas'; }
+  txt('8-op-sat', sat ? sat.nom + moi : 'pas de satellite suivi');
+  const recent = Date.now() - (sat ? 10 : 5) * 60000, vus = new Map();
   for (const e of H.entendus) if (e.de && e.t >= recent && !vus.has(e.de)) vus.set(e.de, e);
-  const l = [...vus.values()].map(e => [e, ...valeur(e)]).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]).slice(0, 7);
-  g('8-opport').innerHTML = l.map(([e, s, r]) => '<div class="f8-op" onclick="noteFt8(\'' + esc(e.de) + '\',\'' + esc(e.loc) + '\',' + e.db + ')" title="Préparer ce contact dans le carnet">' +
+  let l = [...vus.values()].map(e => { const [s, r] = valeur(e); return { e, s, r, st: f8Sat(e.de) }; });
+  // Written to the log in the last hours: no longer to call.
+  l = l.filter(x => !x.e.note);
+  if (F8OP.neuf) l = l.filter(x => !x.e.fait);
+  if (F8OP.pays) l = l.filter(x => x.e.nouveauPays);
+  if (F8OP.carre) l = l.filter(x => x.e.nouveauCarre);
+  if (sat && F8OP.vu) l = l.filter(x => x.st && x.st.vu);
+  const nouv = x => (x.e.nouveauPays ? 2 : 0) + (x.e.nouveauCarre ? 1 : 0);
+  // Time left first: those who see the satellite, the soonest lost first; then those who will see it; the rest by value.
+  const rang = x => !x.st ? 3 : x.st.vu ? (x.st.perm ? 1 : 0) : x.st.leve != null ? 2 : 3;
+  const cmp = { valeur: (a, b) => b.s - a.s, signal: (a, b) => b.e.db - a.e.db, nouveau: (a, b) => nouv(b) - nouv(a) || b.s - a.s,
+    reste: (a, b) => rang(a) - rang(b) || (rang(a) === 0 ? a.st.restant - b.st.restant : rang(a) === 2 ? a.st.leve - b.st.leve : b.s - a.s) }[tri];
+  if (tri === 'valeur') l = l.filter(x => x.s > 0);
+  l = l.sort(cmp).slice(0, 12);
+  g('8-opport').innerHTML = l.map(({ e, s, r, st }) => '<div class="f8-op" onclick="noteFt8(\'' + esc(e.de) + '\',\'' + esc(e.loc) + '\',' + e.db + ')" title="Préparer ce contact dans le carnet">' +
+    (sat ? f8ResteHtml(st) : '') +
     '<span class="f8-dr">' + f8Drapeau(e.drapeau) + '</span><span style="min-width:0;flex:1"><b class="f8-call">' + esc(e.de) + '</b> <span class="petit">' + esc(e.pays || '') +
     (e.loc ? ' · ' + esc(e.loc) : '') + (e.az != null ? ' · ' + e.az + '°' : '') + ' · ' + e.hz + ' Hz · ' + (e.pair ? 'pair' : 'impair') + '</span><br>' +
-    r.map(x => '<span class="f8-tag" style="color:' + x[1] + ';border-color:' + x[1] + '">' + x[0] + '</span>').join('') + '</span>' +
+    r.map(x => '<span class="f8-tag" style="color:' + x[1] + ';border-color:' + x[1] + '">' + x[0] + '</span>').join('') +
+    (typeof f8txOccupe === 'function' && f8txOccupe(e.de) ? '<span class="f8-tag" style="color:var(--rx);border-color:var(--rx)" title="En plein contact : un appel attendrait la fin de cet échange">⏳ en contact avec ' + esc(f8txOccupe(e.de)) + '</span>' : '') + '</span>' +
     '<span class="f8-score" title="Anneau : ce qu’elle apporterait ; au centre : son signal (dB)" style="--v:' + Math.min(100, Math.round(s)) + '">' + (e.db > 0 ? '+' : '') + e.db + '</span></div>').join('') ||
-    '<div class="petit">' + (H.enMarche ? 'personne depuis 5 minutes' : 'à l’écoute, les stations s’y classeront') + '</div>';
+    '<div class="petit">' + (H.enMarche ? (sat ? 'personne (filtres ?)' : 'personne depuis 5 min') : 'à l’écoute…') + '</div>';
 }
+// « Fréquences FT4/FT8 »: the presets by satellite (delivered: RS-44 FT4 435.611 MHz, the frequency in common use), changeable; a click puts the
+// rig on the downlink and the uplink (typed, or read off the satellite's linear transponder), Doppler on both; nothing is transmitted.
+let PRE = { presets: [], supprimesLivres: [] };
+async function preLis() {
+  try { PRE = await (await fetch('api/prereglages-ft')).json(); } catch (x) { return; }
+  g('8-pre-sel').dataset.vu = ''; preMajSel(); preMajCarte();
+}
+function preLibelle(p) { return (p.nom || ('#' + p.norad)) + ' · ' + p.mode + ' · ' + mhzVirgule(p.descenteHz) + (p.monteeResolueHz ? ' ↑ ' + mhzVirgule(p.monteeResolueHz) : p.monteeHz ? ' ↑ ' + mhzVirgule(p.monteeHz) : ' ↑ ?'); }
+// The buttons of the satellite followed (all when none is), in the mode listened to.
+function preMajSel() {
+  const sel = g('8-pre-sel'); if (!sel || !PRE) return;
+  const n = E && E.suivi ? E.suivi.catnum : 0;
+  const l = (PRE.presets || []).filter(p => (!n || p.norad === n) && (!H || p.mode === H.mode));
+  const cle = JSON.stringify([n, H ? H.mode : '', l.map(p => [p.id, p.descenteHz, p.monteeResolueHz, p.monteeHz, p.nom])]);
+  if (sel.dataset.vu === cle) return;
+  sel.dataset.vu = cle; const avant = sel.value;
+  sel.innerHTML = l.length ? l.map(p => '<option value="' + esc(p.id) + '">' + esc(preLibelle(p)) + '</option>').join('') :
+    '<option value="">' + (n ? 'aucune fréquence pour ce satellite' : 'aucune fréquence') + '</option>';
+  if (avant && l.some(p => p.id === avant)) sel.value = avant;
+  g('8-pre-go').disabled = !l.length;
+}
+async function prePose() {
+  const id = v('8-pre-sel'); if (!id) return;
+  txt('8-pre-etat', 'réglage en cours…'); g('8-pre-etat').title = '';
+  try {
+    const j = await (await fetch('api/prereglages-ft?action=applique&id=' + enc(id), { method: 'POST' })).json();
+    txt('8-pre-etat', j.ok ? j.dit : msgRaison(j)); g('8-pre-etat').title = j.ok ? j.dit : (j.erreur || '');
+    g('8-pre-etat').style.color = j.ok ? '' : 'var(--rose)'; dernierEmetteurs = '';
+  } catch (x) { txt('8-pre-etat', 'pas de réponse'); }
+}
+/** The list in Settings › Satellites: every preset with its changes, and the delivered ones removed (to put back). */
+function preMajCarte() {
+  const c = g('pre-liste'); if (!c) return;
+  const l = PRE.presets || [];
+  c.innerHTML = (l.length ? l.map(p => '<div class="ligne" style="gap:6px;flex-wrap:wrap"><b>' + esc(preLibelle(p)) + '</b><span class="petit">' + esc(p.modePoste) +
+    (p.monteeHz == null ? (p.calculee ? ' · montée déduite du transpondeur' : ' · montée : transpondeur inconnu (SatNOGS)') : ' · montée tapée') +
+    (p.livre ? (p.modifie ? ' · livré, modifié' : ' · livré') : '') + '</span><span class="petit">' + esc(p.note || '') + '</span>' +
+    '<button onclick="preOuvre(\'' + esc(p.id) + '\')">Modifier</button><button onclick="preAction2(\'duplique\', \'' + esc(p.id) + '\')">Dupliquer</button><button onclick="preAction2(\'supprime\', \'' + esc(p.id) + '\')">Supprimer</button>' +
+    (p.livre && p.modifie ? '<button onclick="preAction2(\'retablis\', \'' + esc(p.id) + '\')">Rétablir</button>' : '') + '</div>').join('') : '<div class="petit aide">Aucune fréquence.</div>') +
+    (PRE.supprimesLivres || []).map(id => '<div class="ligne"><span class="petit">« ' + esc(id) + ' » livré, supprimé</span><button onclick="preAction2(\'retablis\', \'' + esc(id) + '\')">Rétablir</button></div>').join('');
+}
+async function preAction2(action, id) {
+  if (action === 'supprime' && !(await msgDemande('Retirer cette fréquence ?'))) return;
+  try {
+    const j = await (await fetch('api/prereglages-ft?action=' + action + '&id=' + enc(id), { method: 'POST' })).json();
+    txt('pre-carte-msg', j.ok === false ? msgRaison(j) : 'fait');
+  } catch (x) { txt('pre-carte-msg', 'pas de réponse'); }
+  dernierEmetteurs = ''; preLis();
+}
+let preId = '';
+/** The editor: [id] of a preset to change, or '' for a new one (the satellite followed, the mode listened to). */
+function preOuvre(id) {
+  const p = (PRE.presets || []).find(x => x.id === id);
+  preId = p ? p.id : '';
+  g('pre-dlg-t').textContent = p ? 'Modifier : ' + preLibelle(p) : 'Ajouter une fréquence FT4/FT8';
+  g('pre-sat').value = ''; g('pre-norad').value = p ? p.norad : (E && E.suivi ? E.suivi.catnum : '');
+  g('pre-nom').value = p ? p.nom : (E && E.suivi ? E.suivi.nom : '');
+  g('pre-mode').value = p ? p.mode : (H && H.mode) || 'FT4';
+  g('pre-dl').value = p ? mhzVirgule(p.descenteHz) : ''; g('pre-ul').value = p && p.monteeHz ? mhzVirgule(p.monteeHz) : '';
+  g('pre-inv').checked = !!(p && p.inverse); g('pre-poste').value = p ? p.modePoste : 'USB-D'; g('pre-note').value = p ? p.note : '';
+  g('pre-dup').hidden = !p; g('pre-sup').hidden = !p; g('pre-ret').hidden = !(p && p.livre && p.modifie);
+  txt('pre-info', p && p.monteeResolueHz && p.calculee ? 'Montée déduite du transpondeur : ' + mhzVirgule(p.monteeResolueHz) + ' MHz' + (p.inverseResolu ? ' (inverseur : le poste émet en miroir)' : '') : '');
+  txt('pre-msg', ''); g('pre-dlg').showModal();
+}
+/** The satellite typed: its number and name from the catalogue's list. */
+function preSatSaisi() {
+  const q = v('pre-sat').trim(); if (!q) return;
+  const s = (typeof tous !== 'undefined' ? tous : []).find(x => x.nom.toUpperCase() === q.toUpperCase());
+  if (s) { g('pre-norad').value = s.catnum; if (!v('pre-nom')) g('pre-nom').value = s.nom; }
+  else if (q.length <= 9 && !isNaN(Number(q)) && Number(q) > 0) g('pre-norad').value = String(Math.round(Number(q)));
+}
+async function preEnregistre() {
+  const q = 'action=enregistre&id=' + enc(preId) + '&norad=' + enc(v('pre-norad')) + '&nom=' + enc(v('pre-nom')) + '&mode=' + enc(v('pre-mode')) +
+    '&descente=' + enc(v('pre-dl')) + '&montee=' + enc(v('pre-ul')) + '&inverse=' + (g('pre-inv').checked ? 1 : 0) + '&modePoste=' + enc(v('pre-poste')) + '&note=' + enc(v('pre-note'));
+  try {
+    const j = await (await fetch('api/prereglages-ft?' + q, { method: 'POST' })).json();
+    if (j.ok === false) { txt('pre-msg', msgRaison(j)); return; }
+    g('pre-dlg').close(); dernierEmetteurs = ''; preLis();
+  } catch (x) { txt('pre-msg', 'pas de réponse'); }
+}
+async function preAction(action) {
+  if (!preId) return;
+  if (action === 'supprime' && !(await msgDemande('Retirer cette fréquence ?'))) return;
+  try {
+    const j = await (await fetch('api/prereglages-ft?action=' + action + '&id=' + enc(preId), { method: 'POST' })).json();
+    if (j.ok === false) { txt('pre-msg', msgRaison(j)); return; }
+    g('pre-dlg').close(); dernierEmetteurs = ''; preLis();
+  } catch (x) { txt('pre-msg', 'pas de réponse'); }
+}
+/** From the transmitter list: the preset of the entry chosen (same satellite, mode and downlink). */
+function preModifieEmetteur() {
+  const t = E.emetteurs[E.emetteur]; if (!t || !E.suivi) return;
+  const p = (PRE.presets || []).find(x => x.norad === E.suivi.catnum && x.descenteHz === t.dlBas && t.desc.indexOf(x.mode) === 0);
+  if (p) preOuvre(p.id);
+}
+// Marks: my own lines and the lines to me, the active contact's partner; the underline (green) is for stations already in the log.
+function f8Mien(e) { const m = (F8TX && F8TX.moi) || ''; return !!m && (e.moi || (e.de && e.de.split('/')[0] === m)); }
+function f8Part(e) { const p = F8TX && F8TX.partenaire; return !!p && e.de === p; }
+let f8AffMode = 'chrono'; try { f8AffMode = localStorage.getItem('satme-f8-vue') || 'chrono'; } catch (x) { /* nothing */ }
+function f8Aff(m) {
+  f8AffMode = m; try { localStorage.setItem('satme-f8-vue', m); } catch (x) { /* nothing */ }
+  g('8-cv-chrono').hidden = m === 'conv'; g('8-cv-liste').hidden = m !== 'conv'; g('8-miens-l').hidden = m !== 'conv';
+  g('8-v-chrono').classList.toggle('actif', m !== 'conv'); g('8-v-conv').classList.toggle('actif', m === 'conv');
+  if (m === 'conv') f8CvLis();
+}
+async function f8CvLis() {
+  if (f8AffMode !== 'conv' || g('v-ft8').hidden) return;
+  let j = null; try { j = await (await fetch('api/ft8/tx?conv=1&miens=' + (g('8-miens').checked ? 1 : 0))).json(); } catch (x) { return; }
+  if (!j || !j.conversations) return;
+  const hh = t => new Date(t).toISOString().slice(11, 19), part = F8TX && F8TX.partenaire;
+  g('8-cv-liste').innerHTML = j.conversations.length ? j.conversations.map(c => '<div class="f8-cv' + (c.miene ? ' f8-moi' : '') + '"><div class="f8-cv-t"><b>' + (c.b ? esc(c.a) + ' ⇄ ' + esc(c.b) : esc(c.a)) + '</b>' +
+    '<span class="petit"> · ' + hh(c.derniereMs) + ' · ' + (c.cle === 'CQ' ? 'appels généraux' : c.termine ? 'terminé' : 'en cours') + (c.miene && part && (c.a === part || c.b === part) ? ' · QSO actif' : '') + '</span></div>' +
+    c.lignes.map(l => '<div class="f8-cv-l"><span class="petit">' + hh(l.t) + '</span> <span style="font-family:ui-monospace,Consolas,monospace">' + esc(l.texte) + '</span></div>').join('') + '</div>').join('') : '<div class="petit">rien encore décodé</div>';
+}
+setInterval(f8CvLis, 2000);
+setTimeout(() => f8Aff(f8AffMode), 0);
+// The chronological list's order: newest at the bottom (as WSJT-X has it) or on top; kept on this browser.
+let f8EnBas = false; try { f8EnBas = localStorage.getItem('satme-f8-bas') === '1'; } catch (x) { /* nothing */ }
+function f8Bas(on) { f8EnBas = !!on; try { localStorage.setItem('satme-f8-bas', on ? '1' : '0'); } catch (x) { /* nothing */ } ft8Vu = ''; listeFt8(); const d = g('8-cv-chrono'); if (d) d.scrollTop = on ? d.scrollHeight : 0; }
+setTimeout(() => { const c = g('8-bas'); if (c) c.checked = f8EnBas; }, 0);
 function listeFt8() {
   const f = v('8-filtre').toUpperCase(), cq = g('8-cq').checked;
-  const l = H.entendus.filter(e => (!cq || e.cq) && (!f || [e.texte, e.loc, e.pays].join(' ').toUpperCase().includes(f)));
-  const cle = JSON.stringify([f, cq, l.length, l.length ? l[0].t + l[0].texte : '']);
-  if (cle === ft8Vu) { dessineRadar(); return; }
+  const garde = e => (!cq || e.cq) && (!f || [e.texte, e.loc, e.pays].join(' ').toUpperCase().includes(f));
+  // Terrestrial: our own messages (never decoded back) shown in the list, at their slot, as WSJT-X does; never in H.entendus.
+  const tx = ftvLignesTx(typeof F8TX !== 'undefined' && F8TX ? F8TX.envoisRecents : null, H.entendus, typeof F8TX !== 'undefined' && F8TX && F8TX.sansRetour, H.mode)
+    .filter(e => (!cq || /^CQ /.test(e.texte)) && (!f || e.texte.toUpperCase().includes(f)));
+  const l = H.entendus.filter(garde).concat(tx).sort((a, b) => b.t - a.t);
+  const cle = JSON.stringify([f, cq, f8EnBas, l.length, l.length ? l[0].t + l[0].texte : '', tx.length, (H.dejaPassage || []).map(d => d.c + d.t).join(), typeof F8TX !== 'undefined' && F8TX && F8TX.occupes ? JSON.stringify(F8TX.occupes) : '']);
+  if (cle === ft8Vu) { dessineRadar(); dessineCarte8(); return; }
   ft8Vu = cle;
   let avant = 0;
   f8txLignes = l.slice(0, 250);
+  // Newest at the bottom: the list follows its end, unless the operator scrolled back up to read.
+  const defile = g('8-cv-chrono'), auBout = f8EnBas && defile && defile.scrollHeight - defile.scrollTop - defile.clientHeight < 40;
+  if (f8EnBas) f8txLignes.reverse();
   g('8-liste').innerHTML = f8txLignes.map((e, i) => {
-    const cl = [avant && e.t !== avant ? 'f8-sep' : '', e.guettee ? 'f8-guettee' : ''].filter(Boolean).join(' '), sep = cl ? ' class="' + cl + '"' : ''; avant = e.t;
-    const coul = e.moi ? '#FF5FA2' : e.nouveauPays ? '#FFB454' : e.cq ? '#5BD68A' : e.fait ? '#6B7C8F' : '#E8F0F7';
-    const barre = '<span class="f8-db"><i style="width:' + Math.max(4, Math.min(100, (e.db + 24) * 3)) + '%;background:' + (e.db >= -5 ? '#5BD68A' : e.db >= -15 ? '#FFB454' : '#FF5FA2') + '"></i></span>';
+    if (e.tx) { const r = '<tr class="f8-tx' + (avant && e.t !== avant ? ' f8-sep' : '') + '" title="Mon émission (sans retour satellite, elle n’est pas décodée)"><td class="petit">' + new Date(e.t).toISOString().slice(11, 19) +
+      '</td><td></td><td class="f8-tx-moi">TX</td><td><span class="petit">TX</span></td><td class="petit">' + e.hz + '</td><td style="font-family:ui-monospace,Consolas,monospace">' + esc(e.texte) + '</td><td></td><td></td><td></td></tr>'; avant = e.t; return r; }
+    const cl = [avant && e.t !== avant ? 'f8-sep' : '', e.guettee ? 'f8-guettee' : '', f8Mien(e) ? 'f8-moi' : '', f8Part(e) ? 'f8-part' : ''].filter(Boolean).join(' '), sep = cl ? ' class="' + cl + '"' : ''; avant = e.t;
+    const coul = e.moi ? 'var(--danger)' : e.nouveauPays ? 'var(--warn)' : e.cq ? 'var(--ok)' : e.fait ? 'var(--texte-3)' : 'var(--texte)';
+    const barre = ftvSignal(e.db);
     return '<tr' + sep + ' data-i="' + i + '"' + (e.de ? ' title="Double-clic : répondre à ' + esc(e.de) + '"' : '') + '><td class="petit">' + new Date(e.t).toISOString().slice(11, 19) + '</td><td title="' + esc(e.pays || '') + (e.cont ? ' · ' + (F8_CONT[e.cont] || e.cont) : '') + '">' + f8Drapeau(e.drapeau) +
-      '</td><td style="color:' + coul + ';font-weight:700">' + esc(e.de || '') + (e.nouveauPays ? ' ★' : '') + '</td><td>' + barre + '<span class="petit">' + e.db + '</span></td><td class="petit">' + e.hz +
-      '</td><td style="font-family:ui-monospace,Consolas,monospace;color:' + coul + '">' + esc(e.texte) + f8Tags(e, true) +
-      (e.mode && e.mode !== H.mode ? ' <span class="f8-tag" style="color:#A98BFF;border-color:#A98BFF" title="Décodé dans l’autre mode (« + ' + e.mode + ' »)">' + e.mode + '</span>' : '') +
-      '</td><td class="petit">' + (e.km == null ? '' : e.km.toLocaleString() + (e.az != null ? ' · ' + e.az + '°' : '')) + '</td><td style="white-space:nowrap">' + (e.de ? '<button title="Préparer ce contact dans le carnet" onclick="noteFt8(\'' + esc(e.de) + '\',\'' + esc(e.loc) + '\',' + e.db + ')">✎</button>' + (e.mode && e.mode !== H.mode ? '' :
+      '</td><td style="color:' + coul + ';font-weight:700' + (e.fait || e.passage ? ';text-decoration:underline;text-decoration-color:var(--ok);text-decoration-thickness:2px' : '') + '"' + (e.passage ? ' class="f8-passage" title="Contactée à ' + f8Hm(e.passage) + ' pendant ce passage"' : '') + '>' + esc(e.de || '') + (e.nouveauPays ? ' ★' : '') + '</td><td>' + barre + '<span class="petit">' + e.db + '</span></td><td class="petit">' + e.hz +
+      '</td><td style="font-family:ui-monospace,Consolas,monospace;color:' + coul + '">' + ftvPicto(e) + esc(e.texte) + f8Tags(e, true) +
+      (e.mode && e.mode !== H.mode ? ' <span class="f8-tag" style="color:var(--mark);border-color:var(--mark)" title="Décodé dans l’autre mode (« + ' + e.mode + ' »)">' + e.mode + '</span>' : '') +
+      '</td><td class="petit">' + (e.km == null ? '' : e.km.toLocaleString() + (e.az != null ? ' · ' + e.az + '°' : '')) + '</td><td class="petit f8-los" data-de="' + esc(e.de || '') + '"></td><td style="white-space:nowrap">' + (e.de ? '<button title="Préparer ce contact dans le carnet" onclick="noteFt8(\'' + esc(e.de) + '\',\'' + esc(e.loc) + '\',' + e.db + ')">✎</button>' + (e.mode && e.mode !== H.mode ? '' :
         '<button class="f8-rep" title="Répondre à cette station (émission FT8/FT4)" onclick="f8txRepond(f8txLignes[' + i + '])">↩</button>') : '') + '</td></tr>';
-  }).join('') || '<tr><td colspan="8" class="petit">' + (H.enMarche ? 'rien encore décodé' : 'prêt') + '</td></tr>';
-  dessineRadar();
+  }).join('') || '<tr><td colspan="9" class="petit">' + (H.enMarche ? 'rien encore décodé' : 'prêt') + '</td></tr>';
+  if (auBout) defile.scrollTop = defile.scrollHeight;
+  f8LosMaj(); dessineRadar(); dessineCarte8();
 }
 // The waterfall: newest on top; the slots' edges; the callsigns where they sent; the free spot.
 function dessineCascade() {
-  const c = g('8-cascade'), [x, w, h] = toile(c), n = f8Lignes.length;
-  x.fillStyle = '#05070D'; x.fillRect(0, 0, w, h);
+  const c = g('8-cascade'), [x, w, h] = toile(c), n = f8Lignes.length, PAL = ftvPaletteCascade();
+  x.fillStyle = 'rgb(' + PAL[0].join(',') + ')'; x.fillRect(0, 0, w, h);
   if (!n || !H) return;
   const cols = f8Lignes[n - 1].length, img = x.createImageData(cols, n);
   for (let r = 0; r < n; r++) { const ligne = f8Lignes[n - 1 - r];
-    for (let k = 0; k < cols; k++) { const p = F8_PAL[ligne[k]], o = 4 * (r * cols + k); img.data[o] = p[0]; img.data[o + 1] = p[1]; img.data[o + 2] = p[2]; img.data[o + 3] = 255; } }
+    for (let k = 0; k < cols; k++) { const p = PAL[ligne[k]], o = 4 * (r * cols + k); img.data[o] = p[0]; img.data[o + 1] = p[1]; img.data[o + 2] = p[2]; img.data[o + 3] = 255; } }
   const tmp = document.createElement('canvas'); tmp.width = cols; tmp.height = n; tmp.getContext('2d').putImageData(img, 0, 0);
   x.imageSmoothingEnabled = false; x.drawImage(tmp, 0, 0, w, h * n / 360);
   const dureeVue = 360 * f8Pas, Y = t => (f8Fin - t) / dureeVue * h, X = hz => (hz - H.basse) / (H.haute - H.basse) * w, s = f8Slot();
   // The slots' edges, their time and parity.
   x.font = '10px Drapeaux,system-ui'; x.textAlign = 'left';
   for (let t = Math.floor(f8Fin / s) * s; t > f8Fin - dureeVue; t -= s) {
-    const y = Y(t); x.strokeStyle = 'rgba(232,240,247,.35)'; x.setLineDash([4, 4]); x.beginPath(); x.moveTo(0, y); x.lineTo(w, y); x.stroke(); x.setLineDash([]);
-    const pair = Math.floor(t / s) % 2 === 0; x.fillStyle = pair ? '#3FE0C8' : '#FFB454';
-    x.fillText(new Date(t).toISOString().slice(11, 19) + (pair ? ' pair' : ' impair'), 4, y + 12);
+    const y = Y(t); x.strokeStyle = ftvCol('texte-2', .5); x.setLineDash([4, 4]); x.beginPath(); x.moveTo(0, y); x.lineTo(w, y); x.stroke(); x.setLineDash([]);
+    const pair = Math.floor(t / s) % 2 === 0, lib = new Date(t).toISOString().slice(11, 19) + (pair ? ' pair' : ' impair');
+    // The label sits on a pill of the theme's surface: it reads on the quiet floor and on a strong line alike.
+    x.fillStyle = ftvCol('s2', .86); x.fillRect(2, y + 2, x.measureText(lib).width + 6, 13);
+    x.fillStyle = ftvCol(pair ? 'rx' : 'warn'); x.fillText(lib, 5, y + 12);
   }
   // The callsigns, in the slot they sent in, at their audio frequency.
   x.font = 'bold 11px Drapeaux,system-ui';
@@ -16018,12 +17468,12 @@ function dessineCascade() {
     while (places.some(p => Math.abs(p[1] - y) < 14 && px < p[0] + p[2] && p[0] < px + lw0)) y += 14;
     places.push([px, y, lw0]);
     if (y < 8 || y > h) continue;
-    const coul = e.moi ? '#FF5FA2' : e.guettee ? '#3FE0C8' : e.nouveauPays ? '#FFB454' : e.cq ? '#5BD68A' : e.fait ? '#9AA7B4' : '#E8F0F7';
-    x.fillStyle = e.guettee ? 'rgba(18,48,45,.9)' : 'rgba(5,7,13,.72)'; x.fillRect(px - 2, y - 11, lw0, 14); x.fillStyle = coul; x.fillText(t, px + 2, y);
+    const coul = ftvCol(e.moi ? 'danger' : e.guettee ? 'rx' : e.nouveauPays ? 'warn' : e.cq ? 'ok' : e.fait ? 'texte-2' : 'texte');
+    x.fillStyle = ftvCol('s2', .9); x.fillRect(px - 2, y - 11, lw0, 14); if (e.guettee) { x.fillStyle = ftvCol('rx', .22); x.fillRect(px - 2, y - 11, lw0, 14); } x.fillStyle = coul; x.fillText(t, px + 2, y);
     x.fillRect(px - 2, y - 11, 2, 14);
     let mx = px + lt + 6;
     x.font = 'bold 9px Drapeaux,system-ui';
-    mq.forEach((q, i) => { x.strokeStyle = q[2]; x.fillStyle = q[2]; x.strokeRect(mx + 0.5, y - 9.5, lm[i], 11); x.fillText(q[1], mx + 3, y - 1); mx += lm[i] + 3; });
+    mq.forEach((q, i) => { x.strokeStyle = ftvCss(q[2]); x.fillStyle = ftvCss(q[2]); x.strokeRect(mx + 0.5, y - 9.5, lm[i], 11); x.fillText(q[1], mx + 3, y - 1); mx += lm[i] + 3; });
     x.font = 'bold 11px Drapeaux,system-ui';
   }
   // A free spot to send: the quietest 60 Hz of the last two slots between 500 and 2 500 Hz
@@ -16042,24 +17492,127 @@ function dessineCascade() {
     if (somme < mini * 0.97 || (somme <= mini * 1.03 && meilleur != null && Math.abs(hz - 1500) < Math.abs(meilleur - 1500))) { mini = Math.min(mini, somme); meilleur = hz; }
   }
   f8Libre = meilleur;
-  if (meilleur) { const px = X(meilleur); x.fillStyle = 'rgba(91,214,138,.22)'; x.fillRect(X(meilleur - 30), 0, X(meilleur + 30) - X(meilleur - 30), h);
-    x.fillStyle = '#5BD68A'; x.font = 'bold 11px Drapeaux,system-ui'; x.fillText('▼ libre ' + meilleur + ' Hz', Math.min(w - 90, px + 4), 12); }
+  if (meilleur) { const px = X(meilleur); x.fillStyle = ftvCol('ok', .22); x.fillRect(X(meilleur - 30), 0, X(meilleur + 30) - X(meilleur - 30), h);
+    x.font = 'bold 11px Drapeaux,system-ui'; const lt = '▼ libre ' + meilleur + ' Hz', lx = Math.min(w - 90, px + 4); x.fillStyle = ftvCol('s2', .88); x.fillRect(lx - 2, 2, x.measureText(lt).width + 4, 14); x.fillStyle = ftvCol('ok'); x.fillText(lt, lx, 12); }
   txt('8-libre', meilleur ? '· place libre pour émettre : ' + meilleur + ' Hz' + (surQo ? ' (segment numérique de QO-100)' : '')
     : surQo && !pl ? '· QO-100 : pas de place proposée, l’accord n’est pas dans les segments numériques (10 489,540 – 10 489,650)' : '');
   // The audio frequencies.
-  x.fillStyle = 'rgba(232,240,247,.75)'; x.font = '10px Drapeaux,system-ui';
-  for (let f = 500; f < H.haute; f += 500) { const px = X(f); x.fillRect(px, h - 5, 1, 5); x.fillText(f, px + 2, h - 6); }
+  x.font = '10px Drapeaux,system-ui';
+  for (let f = 500; f < H.haute; f += 500) { const px = X(f); x.fillStyle = ftvCol('texte', .8); x.fillRect(px, h - 5, 1, 5); x.fillStyle = ftvCol('s2', .8); x.fillRect(px + 1, h - 17, x.measureText(f).width + 3, 11); x.fillStyle = ftvCol('texte'); x.fillText(f, px + 2, h - 8); }
   if (typeof f8txMarque === 'function') f8txMarque(x, X, h);
-  if (f8Clic) { x.strokeStyle = '#FF5FA2'; x.beginPath(); x.moveTo(X(f8Clic), 0); x.lineTo(X(f8Clic), h); x.stroke(); x.fillStyle = '#FF5FA2'; x.fillText(f8Clic + ' Hz', X(f8Clic) + 3, 26); }
+  ftvMarquesCascade(x, X, h);
+  if (f8Clic) { x.strokeStyle = ftvCol('danger'); x.beginPath(); x.moveTo(X(f8Clic), 0); x.lineTo(X(f8Clic), h); x.stroke(); x.fillStyle = ftvCol('danger'); x.fillText(f8Clic + ' Hz', X(f8Clic) + 3, 26); }
   // The spectrum: the newest row, as a line.
   const sp = g('8-spectre'), [y2, sw, sh] = toile(sp), der = f8Lignes[n - 1];
-  y2.fillStyle = '#05070D'; y2.fillRect(0, 0, sw, sh); y2.strokeStyle = '#3FE0C8'; y2.lineWidth = 1.2; y2.beginPath();
+  y2.clearRect(0, 0, sw, sh); y2.strokeStyle = ftvCol('rx'); y2.lineWidth = 1.2; y2.beginPath();
   for (let k = 0; k < der.length; k++) { const px = sw * k / der.length, py = sh - 2 - der[k] / 255 * (sh - 4); if (k) y2.lineTo(px, py); else y2.moveTo(px, py); } y2.stroke();
 }
 g('8-cascade').addEventListener('click', ev => { if (!H) return; const b = ev.currentTarget.getBoundingClientRect(); const hz = Math.round((H.basse + (ev.clientX - b.left) / b.width * (H.haute - H.basse)) / 5) * 5;
-  // Maj+clic: the TX frequency there (as in WSJT-X); a plain click only reads the frequency.
-  if (ev.shiftKey && typeof f8txPost === 'function') { f8txPost('hz=' + hz); return; }
+  // A click chooses where to transmit (the red band shows it; nothing is sent by it); Maj+clic only reads the frequency.
+  if (!ev.shiftKey && typeof f8txPost === 'function' && typeof F8TX !== 'undefined' && F8TX) { f8Clic = null; f8txPost('hz=' + hz).then(() => dessineCascade()); return; }
   f8Clic = hz; dessineCascade(); });
+// Under the mouse: where the TX band would land (amber when a station sits there).
+g('8-cascade').addEventListener('mousemove', ev => {
+  if (!H || typeof F8TX === 'undefined' || !F8TX || ev.shiftKey) { g('8-survol').hidden = true; return; }
+  const b = ev.currentTarget.getBoundingClientRect(), span = H.haute - H.basse;
+  const hz = Math.round((H.basse + (ev.clientX - b.left) / b.width * span) / 5) * 5, lg = F8TX.largeur || 50, el = g('8-survol');
+  const occ = (H.entendus || []).filter(e => e.t > Date.now() - 40000 && e.hz < hz + lg + 20 && e.hz + lg > hz - 20);
+  el.hidden = false; el.style.left = ((hz - H.basse) / span * 100) + '%'; el.style.width = (lg / span * 100) + '%';
+  el.className = 'f8-survol' + (occ.length ? ' occupe' : ''); el.textContent = hz + ' Hz' + (occ.length ? ' · ' + occ[0].de : '');
+});
+g('8-cascade').addEventListener('mouseleave', () => { g('8-survol').hidden = true; });
+g('8-libre').addEventListener('click', () => { if (f8Libre && typeof f8txPost === 'function') f8txPost('hz=' + f8Libre).then(() => dessineCascade()); });
+// The right column's tab: « Qui appeler » or the site's passes (only when there are some).
+function f8Droite(v) { const r = document.querySelector('.f8'); if (r) r.classList.toggle('f8-droite-site', v === 'site'); }
+setInterval(() => { const st = g('8-site'), bt = g('8-op-site'); if (!st || !bt) return; bt.hidden = st.hidden; if (st.hidden) f8Droite('opport'); }, 1000);
+// ------------------------------------------------------------------ the satellite followed, on the FT4/FT8 radar and map and on the APRS tab
+// Its point, its track (the part travelled dim, the part to come bright), its sky arc (a polar plot) and its footprint, from what the Suivi tab holds (E, traceSol).
+function satTraceDemande() {
+  const n = E && E.suivi ? E.suivi.catnum : 0;
+  if (n && (!traceSol || traceSol.catnum !== n || Date.now() - traceVu > 60000) && Date.now() - traceVu > 3000) { traceVu = Date.now(); chargeTraceSol(); }
+}
+function satTrace() { return E && E.suivi && traceSol && traceSol.catnum === E.suivi.catnum && traceSol.points.length > 1 ? traceSol : null; }
+/** Bearing (°) and distance (km) on the ground from [o] ({lat, lon}) to a point. */
+function satAzKm(o, lat, lon) {
+  const r = Math.PI / 180, f1 = o.lat * r, f2 = lat * r, dl = (lon - o.lon) * r;
+  const a = Math.pow(Math.sin((f2 - f1) / 2), 2) + Math.cos(f1) * Math.cos(f2) * Math.pow(Math.sin(dl / 2), 2);
+  const d = 2 * Math.asin(Math.min(1, Math.sqrt(a)));
+  return [(Math.atan2(Math.sin(dl) * Math.cos(f2), Math.cos(f1) * Math.sin(f2) - Math.sin(f1) * Math.cos(f2) * Math.cos(dl)) / r + 360) % 360, d * 6371];
+}
+/** How far on the ground a satellite of this height is seen from (km, at 0° of elevation). */
+const satHorizonKm = alt => 6371 * Math.acos(6371 / (6371 + Math.max(150, alt || 800)));
+/** The ground distance (km) the radar must reach to hold the satellite's track near the station: 0 when none is followed. */
+function satKmRadar(o) {
+  const p = E && E.position; if (!o || !p || !E.suivi) return 0;
+  const t = satTrace(), hor = satHorizonKm(p.alt); let m = Math.min(hor, satAzKm(o, p.lat, p.lon)[1]);
+  if (t) t.points.forEach(q => { const km = satAzKm(o, q[0], q[1])[1]; if (km <= hor * 1.02 && km > m) m = km; });
+  return m;
+}
+/** What the satellite does now, in words: « RS-44 · az 123° el 34° · LOS dans 6:12 » (or the next AOS). */
+function satTexte() {
+  const p = E && E.position; if (!E || !E.suivi || !p) return '';
+  const n = Date.now(), pa = E.passage;
+  const quand = pa ? (n >= pa.aos && n <= pa.los ? ' · LOS dans ' + f8Mmss(pa.los - n) : n < pa.aos ? ' · AOS dans ' + f8Mmss(pa.aos - n) + ' (az ' + Math.round(pa.azAos) + '°)' : '') : '';
+  return E.suivi.nom + ' · az ' + Math.round(p.az) + '° el ' + Math.round(p.el) + '°' + quand;
+}
+/** On a map: the footprint, the track (to come bright, travelled dashed and dim), the point named with its bearing and elevation. */
+function satSurCarte(m) {
+  const p = E && E.position; if (!p || !E.suivi) return;
+  satTraceDemande();
+  const t = satTrace();
+  if (t) for (const d of [-360, 0, 360]) {
+    const l = t.points.map(q => [q[0], q[1] + d]);
+    traceCarte(m, l.slice(0, t.ici + 1), ftvCol('sat', .5), 2.5, [5, 4]);
+    traceCarte(m, l.slice(t.ici), ftvCol('sat', .95), 2.5);
+  }
+  empreinte(m, p.lat, p.lon, p.alt);
+  for (const d of [-360, 0, 360]) pointCarte(m, p.lat, p.lon + d, ftvCol('sat'), 7, E.suivi.nom + ' ' + Math.round(p.az) + '°/' + Math.round(p.el) + '°');
+}
+/** On the radar of the stations (bearing and ground distance from the station): the track near it, the satellite, the range it is seen from. */
+function satSurRadar(x, cx, cy, rayon, o) {
+  const p = E && E.position; if (!o || !p || !E.suivi) return;
+  satTraceDemande();
+  const t = satTrace(), hor = satHorizonKm(p.alt), pos = (az, km) => { const a = az * Math.PI / 180, d = rayon(km); return [cx + d * Math.sin(a), cy - d * Math.cos(a)]; };
+  x.save(); x.lineWidth = 1.2; x.strokeStyle = ftvCol('sat', .45); x.setLineDash([3, 5]); x.beginPath(); x.arc(cx, cy, rayon(hor), 0, 7); x.stroke(); x.setLineDash([]);
+  if (t) {
+    let avant = null; x.lineWidth = 2.4; x.lineCap = 'round';
+    t.points.forEach((q, k) => {
+      const [az, km] = satAzKm(o, q[0], q[1]), pt = km <= hor * 1.02 ? pos(az, km) : null;
+      if (pt && avant) { x.strokeStyle = k <= t.ici ? ftvCol('sat', .45) : ftvCol('sat', .95); x.setLineDash(k <= t.ici ? [4, 4] : []); x.beginPath(); x.moveTo(avant[0], avant[1]); x.lineTo(pt[0], pt[1]); x.stroke(); }
+      avant = pt;
+    });
+    x.setLineDash([]);
+  }
+  const [az, km] = satAzKm(o, p.lat, p.lon), c = pos(az, km);
+  x.fillStyle = ftvCol('sat'); x.strokeStyle = ftvCol('s1'); x.lineWidth = 1.5; x.beginPath(); x.arc(c[0], c[1], 6, 0, 7); x.fill(); x.stroke();
+  x.fillStyle = ftvCol('sat'); x.font = 'bold 11px Drapeaux,system-ui'; x.textAlign = 'left'; x.fillText('🛰 ' + E.suivi.nom, c[0] + 9, c[1] + 4); x.textAlign = 'center';
+  x.restore();
+}
+/** A polar sky plot (azimuth around, elevation toward the middle) of the pass: its arc (travelled dim, to come bright), AOS, the satellite now. */
+function satPolaire(x, cx, cy, r0) {
+  if (!E || !E.suivi) return;
+  x.save(); x.fillStyle = ftvCol('s1', .88); x.beginPath(); x.arc(cx, cy, r0 + 7, 0, 7); x.fill(); x.strokeStyle = ftvCol('ligne-forte'); x.stroke();
+  x.strokeStyle = ftvCol('texte-2', .5); x.lineWidth = 1;
+  for (const el of [0, 30, 60]) { x.beginPath(); x.arc(cx, cy, r0 * (1 - el / 90), 0, 7); x.stroke(); }
+  x.beginPath(); x.moveTo(cx - r0, cy); x.lineTo(cx + r0, cy); x.moveTo(cx, cy - r0); x.lineTo(cx, cy + r0); x.stroke();
+  x.fillStyle = ftvCol('texte-2'); x.font = '9px system-ui'; x.textAlign = 'center'; x.fillText('N', cx, cy - r0 - 1); x.fillText('S', cx, cy + r0 + 8); x.fillText('E', cx + r0 + 3, cy + 3); x.fillText('O', cx - r0 - 3, cy + 3);
+  const P = (az, el) => { const r = r0 * (1 - Math.max(0, Math.min(90, el)) / 90), a = az * Math.PI / 180; return [cx + r * Math.sin(a), cy - r * Math.cos(a)]; };
+  const arc = E.arc && E.arc.length > 1 ? E.arc : null, p = E.position;
+  let ici = -1;
+  if (arc && p && p.el >= 0) { let m = 1e9; arc.forEach((q, k) => { const d = Math.pow(q[0] - p.az, 2) + Math.pow(q[1] - p.el, 2); if (d < m) { m = d; ici = k; } }); }
+  if (arc) {
+    x.lineWidth = 2.2; x.lineCap = 'round';
+    for (let k = 1; k < arc.length; k++) {
+      const a = P(arc[k - 1][0], arc[k - 1][1]), b = P(arc[k][0], arc[k][1]);
+      x.strokeStyle = k <= ici ? ftvCol('sat', .45) : ftvCol('sat', .95); x.setLineDash(k <= ici ? [3, 3] : []);
+      x.beginPath(); x.moveTo(a[0], a[1]); x.lineTo(b[0], b[1]); x.stroke();
+    }
+    x.setLineDash([]);
+    const a0 = P(arc[0][0], arc[0][1]); x.fillStyle = ftvCol('sat'); x.font = '8px system-ui'; x.fillText('AOS', a0[0], a0[1] - 4);
+  }
+  if (p && p.el >= 0) { const q = P(p.az, p.el); x.fillStyle = ftvCol('sat'); x.strokeStyle = ftvCol('s1'); x.lineWidth = 1.5; x.beginPath(); x.arc(q[0], q[1], 5, 0, 7); x.fill(); x.stroke(); }
+  x.restore();
+}
 // The radar: an azimuthal map around the station — each one at its bearing and distance.
 function dessineRadar() {
   const c = g('8-radar'); if (!c || !H) return;
@@ -16069,34 +17622,93 @@ function dessineRadar() {
   x.clearRect(0, 0, w, h);
   const vus = new Map();
   for (const e of H.entendus) if (e.de && e.km != null && e.az != null && !vus.has(e.de) && now - e.t < 60 * 60000) vus.set(e.de, e);
-  const l = [...vus.values()], maxKm = l.length ? Math.max(...l.map(e => e.km)) : 2000;
+  const l = [...vus.values()], satKm = satKmRadar(H.obs), maxKm = Math.max(l.length ? Math.max(...l.map(e => e.km)) : 2000, satKm);
   const echelle = [2000, 5000, 10000, 15000, 20000].find(k => k >= maxKm) || 20000;
-  x.strokeStyle = 'rgba(63,224,200,.18)'; x.fillStyle = 'rgba(154,167,180,.8)'; x.font = '10px Drapeaux,system-ui'; x.textAlign = 'center';
+  x.strokeStyle = ftvCol('rx', ftvClair() ? .32 : .18); x.fillStyle = ftvCol('texte-2'); x.font = '10px Drapeaux,system-ui'; x.textAlign = 'center';
   // A square-root scale: the near stations (most of them) spread out, the far ones still fit.
   const rayon = km => Math.sqrt(Math.min(1, km / echelle)) * R;
   for (const f of [0.05, 0.25, 0.5, 1]) { const r = rayon(echelle * f); x.beginPath(); x.arc(cx, cy, r, 0, 7); x.stroke(); x.fillText(Math.round(echelle * f).toLocaleString() + ' km', cx, cy - r + 11); }
   for (let a = 0; a < 360; a += 30) { const r = a * Math.PI / 180; x.beginPath(); x.moveTo(cx, cy); x.lineTo(cx + R * Math.sin(r), cy - R * Math.cos(r)); x.stroke(); }
-  x.fillStyle = '#E8F0F7'; x.font = 'bold 12px Drapeaux,system-ui';
+  x.fillStyle = ftvCol('texte'); x.font = 'bold 12px Drapeaux,system-ui';
   [['N', 0], ['E', 90], ['S', 180], ['O', 270]].forEach(([t, a]) => { const r = a * Math.PI / 180; x.fillText(t, cx + (R + 8) * Math.sin(r), cy - (R + 8) * Math.cos(r) + 4); });
   // The sweep: one turn per slot, as a radar's beam.
   const bal = (now % f8Slot()) / f8Slot() * 2 * Math.PI;
   const grad = x.createConicGradient ? x.createConicGradient(bal - Math.PI / 2 - 0.6, cx, cy) : null;
-  if (grad && H.enMarche) { grad.addColorStop(0, 'rgba(63,224,200,0)'); grad.addColorStop(0.095, 'rgba(63,224,200,.16)'); grad.addColorStop(0.1, 'rgba(63,224,200,0)');
+  if (grad && H.enMarche) { grad.addColorStop(0, ftvCol('rx', 0)); grad.addColorStop(0.095, ftvCol('rx', .2)); grad.addColorStop(0.1, ftvCol('rx', 0));
     x.fillStyle = grad; x.beginPath(); x.arc(cx, cy, R, 0, 7); x.fill(); }
-  x.fillStyle = '#FFB454'; x.beginPath(); x.arc(cx, cy, 4, 0, 7); x.fill();
+  x.fillStyle = ftvCol('warn'); x.beginPath(); x.arc(cx, cy, 4, 0, 7); x.fill();
+  satSurRadar(x, cx, cy, rayon, H.obs);
   const dernier = Math.max(0, ...H.entendus.map(e => e.t));
   l.sort((a, b) => a.t - b.t).forEach(e => {
     const r = e.az * Math.PI / 180, d = rayon(e.km), px = cx + d * Math.sin(r), py = cy - d * Math.cos(r);
     const age = Math.min(1, (now - e.t) / (60 * 60000)), alpha = 1 - age * 0.75, taille = 3 + Math.max(0, e.db + 22) / 5;
-    const coul = e.moi ? '255,95,162' : e.nouveauPays ? '255,180,84' : e.cq ? '91,214,138' : e.fait ? '107,124,143' : '63,224,200';
+    const sx = f8Sat(e.de), parSat = !!(H.priorites && H.priorites.sat);
+    const coul = e.moi ? ftvRgb('danger') : parSat ? (sx && sx.vu ? (sx.perm || sx.restant >= 180000 ? ftvRgb('ok') : sx.restant >= 60000 ? ftvRgb('warn') : ftvRgb('danger')) : ftvRgb('texte-3')) :
+      e.nouveauPays ? ftvRgb('warn') : e.cq ? ftvRgb('ok') : e.fait ? ftvRgb('texte-3') : ftvRgb('rx');
     if (e.t === dernier && H.enMarche) { const ph = (now % 1500) / 1500; x.strokeStyle = 'rgba(' + coul + ',' + (1 - ph) + ')'; x.lineWidth = 2; x.beginPath(); x.arc(px, py, taille + ph * 14, 0, 7); x.stroke(); x.lineWidth = 1; }
     x.fillStyle = 'rgba(' + coul + ',' + alpha + ')';
     if (e.nouveauPays) { x.font = (taille * 3) + 'px Drapeaux,system-ui'; x.fillText('★', px, py + taille); } else { x.beginPath(); x.arc(px, py, taille, 0, 7); x.fill(); }
-    if (now - e.t < 15 * 60000) { x.font = '10px Drapeaux,system-ui'; x.fillStyle = 'rgba(232,240,247,' + alpha + ')'; x.fillText(e.de, px, py - taille - 3); }
+    if (now - e.t < 15 * 60000) { x.font = '10px Drapeaux,system-ui'; x.lineWidth = 3; x.strokeStyle = ftvCol('s1', .8 * alpha); x.strokeText(e.de, px, py - taille - 3); x.lineWidth = 1; x.fillStyle = ftvCol('texte', Math.max(.35, alpha)); x.fillText(e.de, px, py - taille - 3); }
   });
-  txt('8-radar-info', l.length ? l.length + ' stations placées · cercle extérieur ' + echelle.toLocaleString() + ' km' : '');
+  if (E && E.suivi && E.position && w > 260) satPolaire(x, w - 62, h - 62, 48);
+  txt('8-radar-info', (l.length ? l.length + ' stations placées · cercle extérieur ' + echelle.toLocaleString() + ' km' : '') + (E && E.suivi ? (l.length ? ' · ' : '') + satTexte() + ' · pointillés : portée du satellite' : ''));
 }
-setInterval(() => { if (!g('v-ft8').hidden && H) dessineRadar(); }, 120);
+setInterval(() => { if (!g('v-ft8').hidden && H && !f8Carte) dessineRadar(); }, 120);
+// The same stations on a map (the APRS tab's: its background, the OpenStreetMap box too) instead of the radar: the choice is kept.
+let f8Carte = false; try { f8Carte = localStorage.getItem('f8-carte') === '1'; } catch (x) {}
+const F8V = { cx: 0.5, cy: 0.35, z: 2, libre: false };
+// The map's view set by hand (zoom, drag): the framing on the stations is left alone until « ⌂ ».
+let F8M = false;
+function f8Zoom(d, px, py) {
+  const c = g('8-carte'); if (!c) return;
+  if (d === 0) { F8M = false; dessineCarte8(); return; }
+  const k = 256 * Math.pow(2, F8V.z), W = c.clientWidth, Ht = c.clientHeight, ax = px == null ? W / 2 : px, ay = py == null ? Ht / 2 : py;
+  const wx = F8V.cx + (ax - W / 2) / k, wy = F8V.cy + (ay - Ht / 2) / k;
+  F8V.z = Math.max(1, Math.min(14, F8V.z + d * 0.5));
+  const k2 = 256 * Math.pow(2, F8V.z); F8V.cx = wx - (ax - W / 2) / k2; F8V.cy = wy - (ay - Ht / 2) / k2; F8M = true; dessineCarte8();
+}
+(function () {
+  const c = g('8-carte'); let pris = null;
+  c.addEventListener('wheel', ev => { ev.preventDefault(); const b = c.getBoundingClientRect(); f8Zoom(ev.deltaY < 0 ? 1 : -1, ev.clientX - b.left, ev.clientY - b.top); }, { passive: false });
+  c.addEventListener('pointerdown', ev => { pris = { x: ev.clientX, y: ev.clientY, cx: F8V.cx, cy: F8V.cy }; c.setPointerCapture(ev.pointerId); c.style.cursor = 'grabbing'; });
+  c.addEventListener('pointermove', ev => { if (!pris) return; const k = 256 * Math.pow(2, F8V.z); F8V.cx = pris.cx - (ev.clientX - pris.x) / k; F8V.cy = pris.cy - (ev.clientY - pris.y) / k; F8M = true; dessineCarte8(); });
+  const fin = () => { pris = null; c.style.cursor = ''; };
+  c.addEventListener('pointerup', fin); c.addEventListener('pointercancel', fin);
+})();
+function f8Affiche(c) {
+  f8Carte = !!c; try { localStorage.setItem('f8-carte', c ? '1' : '0'); } catch (x) {}
+  g('8-radar').hidden = f8Carte; g('8-carte').hidden = !f8Carte; g('8-zoom').hidden = !f8Carte; 
+  g('8-vue-radar').setAttribute('aria-pressed', f8Carte ? 'false' : 'true'); g('8-vue-carte').setAttribute('aria-pressed', f8Carte ? 'true' : 'false');
+  if (f8Carte) dessineCarte8(); else dessineRadar();
+}
+function dessineCarte8() {
+  const c = g('8-carte'); if (!c || !H || c.hidden || !c.clientWidth || c.offsetParent === null) return;
+  if (!cgTraits) cgChargeTraits().then(dessineCarte8);
+  const now = Date.now(), vus = new Map();
+  for (const e of H.entendus) if (e.de && e.lat != null && !vus.has(e.de) && now - e.t < 60 * 60000) vus.set(e.de, e);
+  const l = [...vus.values()], moi = H.obs;
+  // Framed on my square and the stations of the last minutes, softly; by hand (zoom, drag) the framing stops until « Recadrer » (ftvCadreCarte).
+  if (!F8M) ftvCadreCarte(c, moi, now);
+  F8V.clair = ftvClair();
+  const m = aqFond(c, F8V), x = m.x, dernier = Math.max(0, ...H.entendus.map(e => e.t));
+  satSurCarte(m);
+  x.textAlign = 'left'; x.textBaseline = 'middle';
+  l.sort((a, b) => a.t - b.t).forEach(e => {
+    const l0 = moi ? moi.lon : e.lon, X = m.px(e.lon + 360 * Math.round((l0 - e.lon) / 360)), Y = m.py(e.lat);
+    const sx = f8Sat(e.de);
+    const age = Math.min(1, (now - e.t) / (60 * 60000)), alpha = 1 - age * 0.7, taille = 3 + Math.max(0, e.db + 22) / 6;
+    const coul = e.moi ? ftvRgb('danger') : e.nouveauPays ? ftvRgb('warn') : e.cq ? ftvRgb('ok') : e.fait ? ftvRgb('texte-3') : ftvRgb('rx');
+    if (e.t === dernier && H.enMarche) { x.strokeStyle = 'rgba(' + coul + ',.9)'; x.lineWidth = 2; x.beginPath(); x.arc(X, Y, taille + 5, 0, 7); x.stroke(); x.lineWidth = 1; }
+    x.fillStyle = 'rgba(' + coul + ',' + alpha + ')'; x.strokeStyle = ftvCol('s1', .9); x.beginPath(); x.arc(X, Y, taille, 0, 7); x.fill(); x.stroke();
+    if (now - e.t < 15 * 60000) { x.font = '600 11px system-ui'; x.lineWidth = 3; x.strokeStyle = m.osm ? 'rgba(255,255,255,.9)' : ftvCol('s1', .92); x.strokeText(e.de + (sx && sx.vu && !sx.perm ? ' ' + f8Mmss(sx.restant) : ''), X + taille + 3, Y); x.lineWidth = 1; x.fillStyle = m.osm ? '#06131A' : ftvCol('texte', Math.max(.4, alpha)); x.fillText(e.de + (sx && sx.vu && !sx.perm ? ' ' + f8Mmss(sx.restant) : ''), X + taille + 3, Y); }
+  });
+  ftvCarteQso(m, x, moi, vus);
+  if (moi) { const X = m.px(moi.lon), Y = m.py(moi.lat); x.fillStyle = ftvCol('warn'); x.strokeStyle = ftvCol('s1'); x.lineWidth = 1.5; x.beginPath(); x.arc(X, Y, 6, 0, 7); x.fill(); x.stroke(); x.lineWidth = 1; }
+  if (E && E.suivi && E.position && c.clientWidth > 260) { x.textBaseline = 'alphabetic'; satPolaire(x, c.clientWidth - 62, c.clientHeight - 62, 48); }
+  txt('8-radar-info', (E && E.suivi ? satTexte() + (l.length ? ' · ' : '') : '') + (l.length ? l.length + ' stations placées' : '') + (l.length && H.priorites && H.priorites.sat ? ' · rouge : moins d’une minute avec le satellite, ambre : moins de 3, vert : plus, gris : ne le voit pas' : ''));
+}
+setInterval(() => { if (!g('v-ft8').hidden && H && f8Carte) dessineCarte8(); }, 1000);
+setTimeout(() => f8Affiche(f8Carte), 0);
 // The messages, as a messenger: the conversations between two stations (both sides gathered),
 // and the stream as it comes. Each message read for what it is: a call, a square, a report, the end.
 let f8Vue = 'tableau', f8Conv = null, f8MsgVu = '';
@@ -16139,8 +17751,8 @@ function messagesFt8() {
     liste.map(c => { const [a, b] = c.k.split('|'), der = c.msgs[c.msgs.length - 1], gr = f8Genre(der);
       return '<div class="m8-conv' + (f8Conv === c.k ? ' actif' : '') + '" onclick="f8Conv=\'' + c.k + '\';f8MsgVu=\'\';messagesFt8()">' +
         '<span class="m8-av">' + fl(a) + '<i>' + fl(b) + '</i></span><span style="flex:1;min-width:0"><b>' + esc(a) + ' ⇄ ' + esc(b) + '</b>' + (c.fin ? ' <span style="color:var(--vert)" title="QSO bouclé">✓</span>' : '') +
-        (c.msgs.some(m => m.moi) ? ' <span class="f8-tag" style="color:#FF5FA2;border-color:#FF5FA2">m’appelle</span>' : '') +
-        (c.msgs.some(m => m.guettee) ? ' <span class="f8-tag" style="color:#3FE0C8;border-color:#3FE0C8" title="Une station que tu guettes">👁</span>' : '') +
+        (c.msgs.some(m => m.moi) ? ' <span class="f8-tag" style="color:var(--danger);border-color:var(--danger)">m’appelle</span>' : '') +
+        (c.msgs.some(m => m.guettee) ? ' <span class="f8-tag" style="color:var(--rx);border-color:var(--rx)" title="Une station que tu guettes">👁</span>' : '') +
         '<br><span class="petit">' + gr[0] + ' ' + esc(der.de) + ' : ' + esc(gr[1] || der.texte) + '</span></span><span class="petit" style="text-align:right">' + heure(der.t) + '<br><span class="m8-n">' + c.msgs.length + '</span></span></div>'; }).join('');
   // The thread: one conversation as bubbles (one station left, the other right), or the stream.
   const c = f8Conv ? convs.get(f8Conv) : null;
@@ -16170,7 +17782,11 @@ function noteFt8(call, loc, db) {
 g('8-filtre').oninput = () => { ft8Vu = ''; ticFt8(); };
 g('8-cq').onchange = () => { ft8Vu = ''; ticFt8(); };
 setInterval(ticFt8, 1000);
+// FT4 with the early decode: the list is asked twice a second, so that a line read at 6.4 s of its slot is on the screen at once.
+setTimeout(function () { setInterval(function () { if (H && H.enMarche && H.mode === 'FT4' && typeof F8TX !== 'undefined' && F8TX && F8TX.anticipe) ticFt8(); }, 1000); }, 500);
 ${Ft8EmissionJs.CODE}
+${FtVisuelJs.PURES}
+${FtVisuelJs.JS}
 ${TraficLeoJs.CODE}
 ${Ft8SiteJs.JS}
 // ------------------------------------------------------------------ APRS
@@ -16185,16 +17801,27 @@ async function kConnecte() {
 function kType() {
   const t = v('kiss-type');
   g('kiss-dest').hidden = t !== 'message'; g('kiss-numero-l').hidden = t !== 'message';
+  g('kiss-pos-l').hidden = t !== 'position' || !(KS && KS.tx);
   g('kiss-texte').placeholder = t === 'message' ? 'Texte (67 caractères)' : t === 'position' ? 'Commentaire (facultatif)' : 'Statut';
 }
+// The PC's own gesture: a click on this page, marked as such (the server refuses anything else).
+async function kGeste(a) {
+  try { return await (await fetch('api/kiss/' + a, { method: 'POST', headers: { 'X-SatMe-Geste': 'clic' } })).json(); } catch (x) { return null; }
+}
 async function kEmet() {
-  const t = v('kiss-type'), quoi = t === 'message' ? 'le message à ' + v('kiss-dest').toUpperCase() : t === 'position' ? 'ta position' : 'le statut';
-  if (!confirm('Émettre maintenant ' + quoi + ' par la radio KISS (' + (KS && KS.source ? KS.source : '?') + ') ?')) return;
+  const t = v('kiss-type'), quoi = t === 'message' ? 'le message à ' + v('kiss-dest').toUpperCase() : t === 'position' ? 'ta position (' + v('kiss-pos') + ')' : 'le statut';
+  if (t === 'position' && KS && KS.tx && v('kiss-pos') === 'aucune') { txt('kiss-envoi', 'Choisir la position à joindre (floue ou exacte) : « aucune » = rien à envoyer.'); return; }
+  if (!confirm('Émettre maintenant UNE trame : ' + quoi + ', par la radio KISS (' + (KS && KS.source ? KS.source : '?') + ') ?')) return;
   txt('kiss-envoi', 'envoi…');
-  const j = await post('api/kiss/emet?type=' + t + '&dest=' + enc(v('kiss-dest')) + '&texte=' + enc(v('kiss-texte')) +
-    '&numero=' + (g('kiss-numero').checked ? 1 : 0) + '&chemin=' + v('kiss-chemin') + '&confirme=' + (g('kiss-confirme').checked ? 1 : 0));
+  const q = 'emet?type=' + t + '&dest=' + enc(v('kiss-dest')) + '&texte=' + enc(v('kiss-texte')) +
+    '&numero=' + (g('kiss-numero').checked ? 1 : 0) + '&chemin=' + v('kiss-chemin') + '&confirme=' + (g('kiss-confirme').checked ? 1 : 0) +
+    '&pos=' + (t === 'position' ? v('kiss-pos') : 'aucune');
+  // The PC: a marked gesture, the session armed. The phone's own page (no arming) posts as before.
+  const j = KS && KS.tx ? await kGeste(q) : await post('api/kiss/' + q);
   txt('kiss-envoi', j && j.ok ? (j.message || 'émis') : (j && j.erreur ? j.erreur : 'échec'));
   if (j && j.ok) g('kiss-texte').value = '';
+  // The position is chosen for one frame: back to « aucune » whatever came of it.
+  g('kiss-pos').value = 'aucune';
   ticKiss(); ticAprs();
 }
 async function ticKiss() {
@@ -16217,8 +17844,13 @@ async function ticKiss() {
   txt('kiss-source', KS.source ? '· de ' + KS.source + (KS.chemin ? ' par ' + KS.chemin : '') : '· indicatif à renseigner (Réglages)');
   const s = g('kiss-ssid'); if (!s.options.length) s.innerHTML = Array.from({ length: 16 }, (_, i) => '<option value="' + i + '">' + (i ? '-' + i : 'aucun') + '</option>').join('');
   if (document.activeElement !== s) s.value = String(KS.ssid || 0);
-  if (document.activeElement !== g('kiss-floue')) g('kiss-floue').checked = !!KS.floue;
-  if (document.activeElement !== g('kiss-balise')) g('kiss-balise').checked = !!KS.balise;
+  // The PC's guard: the callsign, its log. (The phone's page has none: KS.tx is absent there.)
+  const tx = KS.tx && !KS.tx.absent ? KS.tx : null;
+  g('kiss-arme-l').hidden = !tx; kType();
+  if (tx) {
+    const p = g('kiss-arme-p'); p.className = 'pastille ' + (tx.armee ? 'ok' : 'coupe'); p.textContent = tx.armee ? 'prête · ' + tx.indicatif : 'indicatif manquant (Réglages)';
+    txt('kiss-journal', (tx.journal || []).slice(0, 4).map(l => new Date(l.t).toLocaleTimeString('fr-FR') + ' ' + l.quoi + ' : ' + l.resultat).join(' · '));
+  }
   const lue = KS.frequence != null && (KS.fenetres || []).some(f => KS.frequence >= f[0] && KS.frequence <= f[1]);
   g('kiss-confirme-l').hidden = lue;
   if (KS.envoi && !g('kiss-envoi').textContent) txt('kiss-envoi', KS.envoi);
@@ -16229,6 +17861,12 @@ async function igPost(a) {
   const j = await post('api/igate?' + a);
   if (j && j.ok === false && j.erreur) txt('igate-reg', j.erreur); else if (j && j.ok) txt('igate-reg', 'enregistré');
   ticIGate(); return j;
+}
+// The passcode of the callsign typed, worked out by the station (the public calculation) and put in the box: « Enregistrer » keeps it.
+async function igCalcule() {
+  const j = await post('api/igate?calcul=' + enc(g('igate-indicatif').value.trim().toUpperCase()));
+  if (j && j.ok) { g('igate-passcode').value = String(j.calcul); g('igate-passcode').type = 'text'; txt('igate-reg', 'passcode ' + j.calcul + ' : Enregistrer pour le garder'); setTimeout(() => { g('igate-passcode').type = 'password'; }, 8000); }
+  else txt('igate-reg', (j && j.erreur) || 'calcul impossible');
 }
 async function igGarde() {
   const p = g('igate-passcode').value.trim();
@@ -16273,6 +17911,19 @@ async function ticPartage() {
     (s.refusees ? ' · ' + s.refusees + ' demande(s) d’émission refusée(s)' : '');
   txt('partage-etat', [l('KISS', K), l('AGWPE', W)].filter(Boolean).join(' — ') || 'Coupés : aucun port ouvert.');
 }
+/** The APRS decoder at the top of its tab: one button that says what it does, and the state beside it. */
+function aprsEcouteRend() {
+  const b = g('a-ecoute'); if (!b || !A) return;
+  const on = !!A.actif;
+  b.textContent = on ? 'Arrêter l’écoute APRS' : 'Écouter l’APRS';
+  b.className = on ? 'arret' : 'primaire';
+  txt('a-ecoute-t', on ? 'à l’écoute' + (A.recues ? ' · ' + A.recues + ' trame' + (A.recues > 1 ? 's' : '') + ' reçue' + (A.recues > 1 ? 's' : '') : ' · aucune trame encore') : 'décodeur arrêté : rien n’est décodé');
+}
+async function aprsEcouteBascule() {
+  const on = !!(A && A.actif);
+  await post('api/son/options?aprs=' + (on ? 0 : 1));
+  setTimeout(ticAprs, 300);
+}
 async function ticAprs() {
   if (!ouverte('aprs')) return;
   ticKiss();
@@ -16280,8 +17931,10 @@ async function ticAprs() {
   ticPartage();
   try { A = await (await fetch('api/aprs')).json(); } catch (x) { return; }
   if (!A.present) return;
+  aprsEcouteRend();
   txt('a-n', String(A.paquets.length)); txt('a-stations', String(A.nbStations)); txt('a-iss', String(A.viaIss));
   txt('a-loin', A.loin == null ? '—' : String(Math.round(A.loin)));
+  if (A.decodeur) txt('a-decodeur', 'Décodeur : ' + A.decodeur.ligne + (A.decodeur.marquees.length ? ' · dernière aidée : ' + A.decodeur.marquees[0].marque : ''));
   txt('a-etat', A.actif ? 'à l’écoute' : 'décodage arrêté (onglet Son : carte son et « Décoder l’APRS »)');
   dessineAprs();
 }
@@ -16291,7 +17944,7 @@ function dessineAprs() {
   const cle = JSON.stringify([f, iss, l.length, l.length ? l[0].t : 0]);
   if (cle === aVus) return;
   aVus = cle;
-  g('a-liste').innerHTML = l.map(p => '<tr><td>' + hm(p.t, true) + '</td><td><b>' + esc(p.src) + '</b>' + (p.iss ? ' <span class="pastille on">ISS</span>' : '') +
+  g('a-liste').innerHTML = l.map(p => '<tr><td>' + hm(p.t, true) + '</td><td><b>' + esc(p.src) + '</b>' + (p.iss ? ' <span class="pastille on">ISS</span>' : '') + (p.retrouvee ? ' <span class="aq-retrouvee" title="Pas entendue en direct : retrouvée en relisant l’enregistrement du passage (Seconde chance)">retrouvée</span>' : '') +
     '</td><td class="petit">' + esc(p.type) + (p.dest ? ' → ' + esc(p.dest) : '') + '</td><td>' + esc(p.carre) + '</td><td>' + (p.km == null ? '' : p.km) +
     '</td><td class="petit">' + esc(p.chemin) + '</td><td>' + esc(p.txt) + '</td></tr>').join('') || '<tr><td colspan="7" class="petit">rien entendu</td></tr>';
 }
@@ -16299,6 +17952,17 @@ g('a-filtre').oninput = () => { aVus = ''; dessineAprs(); };
 g('a-isss').onchange = () => { aVus = ''; dessineAprs(); };
 setInterval(ticAprs, 2000);
 ${AprsCarteJs.CODE}
+${AprsSecondeChanceJs.CODE}
+${AprsPassageJs.CODE}
+${AprsDefisJs.CODE}
+${LieuxJs.CODE}
+${CarnetVuesJs.CODE}
+${AprsAlbumJs.CODE}
+${AprsTelemesureJs.CODE}
+${AprsCheminsJs.CODE}
+${AprsEmissionJs.CODE}
+${AprsOtaJs.CODE}
+${CarnetCwJs.CODE}
 // Served by the phone: it hears while it records (MP3), its passes recorded through its agenda.
 if (window.SATME_TELEPHONE) {
   g('s-note').textContent = 'MP3, comme sur le téléphone : il écoute en enregistrant. La source se choisit ici ; SatMe doit être à l’écran du téléphone pour prendre le micro.';
@@ -16311,8 +17975,13 @@ if (window.SATME_TELEPHONE) {
   g('s2-auto').parentElement.hidden = true;
 }
 function ecoute(nom) { g('s-lecteur').src = 'enregistrements/' + nom; g('s-lecteur').play(); }
+/** The card the Son tab's « Démarrer » opens: the one chosen in Son du poste, else the rig's own, else the first. */
+function sonCarteADemarrer() {
+  const l = (S && S.cartes) || [];
+  return S && S.carte && l.some(c => c.nom === S.carte) ? S.carte : (l.find(c => c.poste) || l[0] || {}).nom || '';
+}
 async function carteSon(arret) {
-  const j = await post('api/son/carte?nom=' + (arret ? '' : enc(g('s-carte').value)));
+  const j = await post('api/son/carte?nom=' + (arret ? '' : enc(sonCarteADemarrer())));
   ticSon();
 }
 async function enregistre() {
@@ -16329,6 +17998,7 @@ const HS_DEC = { FT4: 'FT8' };
 function hsLib(nom) { return !nom ? '' : nom.indexOf('Clé SDR') === 0 ? 'Récepteur SDR' : nomCarte(nom); }
 async function hsRafraichit() { try { S = await (await fetch('api/son')).json(); rendSon(); } catch (x) {} }
 function hsRend() {
+  spRend();
   if (window.SATME_TELEPHONE || !S || !S.present || !S.ecoutent) return;
   g('hs-boite').hidden = false;
   const b = g('h-son'), ec = S.ecoutent, k = S.conseil;
@@ -16353,21 +18023,19 @@ function hsPopRend() {
   g('hs-vu').style.width = (S.actif ? Math.round(Math.min(1, S.niveau) * 100) : 0) + '%';
   g('hs-vu').style.background = S.niveau > 0.9 ? 'var(--danger)' : 'var(--ok)';
   txt('hs-etat', S.erreur || (S.actif ? hsLib(S.appareil) + ' · ' + S.rate + ' Hz' : 'arrêté'));
-  // Each card by its name, the receiver, and stop.
+  // The source in use, no longer chosen here: that is Réglages › Poste › Son du poste. Start or stop it, and the way there.
   const actuel = S.actif ? S.appareil || '' : '';
-  const l = (S.cartes || []).map(c => ({ v: c.nom, nom: c.lib || c.nom, on: c.nom === actuel,
-    info: [c.poste ? 'le poste' : '', c.nom === S.pourSatellite ? 'choisie pour ce satellite' : ''].filter(x => x).join(' · ') }));
-  if (S.sdrPresent) l.push({ v: 'sdr', nom: 'Récepteur SDR', on: actuel.indexOf('Clé SDR') === 0,
-    info: (S.sdrActif ? 'en marche' : 'arrêté, il démarre') + (S.pourSatellite === 'sdr' ? ' · choisi pour ce satellite' : '') });
-  const h = l.map(x => '<button type="button" data-src="' + escA(x.v) + '" aria-pressed="' + x.on + '"><span>' + (x.on ? '● ' : '▶ ') + esc(x.nom) +
-    '</span><small>' + esc(x.on ? 'en marche' + (x.info && x.v !== 'sdr' ? ' · ' + x.info : '') : x.info) + '</small></button>').join('') +
-    (S.actif ? '<button type="button" class="hs-stop" data-src="">■ Arrêter le son des décodeurs</button>' : '');
-  if (g('hs-src').innerHTML !== h) g('hs-src').innerHTML = h || '<div class="petit">aucune carte son</div>';
+  const cur = (S.cartes || []).find(c => c.nom === actuel);
+  const info = [cur && cur.poste ? 'le poste' : '', actuel && actuel === S.pourSatellite ? 'choisie pour ce satellite' : ''].filter(x => x).join(' · ');
+  const dem = S.carte && (S.cartes || []).some(c => c.nom === S.carte) ? S.carte : ((S.cartes || []).find(c => c.poste) || (S.cartes || [])[0] || {}).nom || (S.sdrPresent ? 'sdr' : '');
+  const h = '<div class="hs-cur"><span>Source : <b>' + esc(S.actif ? spNomSource(actuel) : 'aucune (son arrêté)') + '</b></span><small>' + esc(info) + '</small></div>' +
+    '<div class="hs-reg"><a href="#" class="petit" onclick="event.preventDefault(); spOuvre()">Connecter, déconnecter, régler : Réglages › Poste › Son du poste</a> · <a href="#" class="petit" onclick="event.preventDefault(); asonOuvre(0)">Configurer le son…</a></div>' +
+    '';
+  if (g('hs-src').innerHTML !== h) g('hs-src').innerHTML = h;
   g('hs-conseil').hidden = !k;
-  if (k) { const kh = esc(k.texte) + (k.action ? ' <button class="primaire repare" onclick="hsRepare()">' + esc(k.bouton) + '</button>' : ''); if (g('hs-conseil').innerHTML !== kh) g('hs-conseil').innerHTML = kh; }
-  document.querySelectorAll('#hs-decs button').forEach(b => b.setAttribute('aria-pressed', String(ec.some(d => (HS_DEC[d] || d) === b.dataset.d))));
-  // Phonie → texte where it is installed (its card shown).
-  g('hs-decs').querySelector('[data-d="Phonie"]').hidden = g('ph-carte').hidden;
+  if (k) { const kh = esc(k.texte) + ' <a href="#" class="petit" onclick="event.preventDefault(); hsFerme(); spOuvre()">Son du poste…</a>'; if (g('hs-conseil').innerHTML !== kh) g('hs-conseil').innerHTML = kh; }
+  // Who listens, in words: the decoders are started and stopped in the « À l'écoute » tile only.
+  txt('hs-qui', ec.length && typeof ecQui === 'function' ? ecQui(S, false)[0] : ec.length ? ec.join(' · ') : APT('hs_aucun', 'Aucun décodeur lancé.'));
   g('hs-passage').disabled = !(E && E.suivi);
   g('hs-passage').title = E && E.suivi ? E.suivi.nom + ' : la source qui l’entend, les décodeurs de son émetteur, l’enregistrement du passage (réception seulement) — touche P' : 'Suivre d’abord un satellite';
   txt('hs-ec', (ecArret || ecWs) ? '■ Arrêter l’écoute ici' : '🔈 Écouter ici');
@@ -16410,6 +18078,8 @@ async function pqTic() {
       b.onclick = () => post(d.action.chemin + (q ? '?' + q : '')).then(pqTic);
       e.appendChild(b);
     }
+    // The sound itself is what's wrong: the window that checks it step by step.
+    if (d.gravite !== 'ok' && /Aucune carte son|aucun échantillon|presque rien|sature/.test(d.texte)) e.insertAdjacentHTML('beforeend', ' ' + asonLien(0));
   });
 }
 setInterval(pqTic, 2000);
@@ -16417,19 +18087,112 @@ g('hs-src').addEventListener('click', ev => {
   const b = ev.target.closest('button[data-src]');
   if (b && b.getAttribute('aria-pressed') !== 'true') hsSource(b.dataset.src);
 });
-g('hs-decs').addEventListener('click', async ev => {
-  const b = ev.target.closest('button[data-d]'); if (!b) return;
-  const on = b.getAttribute('aria-pressed') !== 'true' ? 1 : 0, d = b.dataset.d;
-  if (d === 'SSTV' || d === 'APRS') await post('api/son/options?' + d.toLowerCase() + '=' + on);
-  else if (d === 'CW') await post('api/cw?on=' + on);
-  else if (d === 'FT8') await post('api/ft8?on=' + on);
-  else if (d === 'Phonie') await phRegle('on=' + on);
-  hsRafraichit(); ticCw();
-});
+// ------------------------------------------------------------------ Réglages › Poste › Son du poste: the input (what the decoders hear) and the output (to the rig) side by side
+// Same stored settings as before: the decoders' source (api/son/source) and the rig's card (« carte », Réglages › Émission before).
+function spLibCarte(lib, poste) { return poste || /IC-9700|réseau/i.test(lib) ? lib : 'Carte du PC : ' + lib; }
+function spNomSource(nom) {
+  if (!nom) return 'aucune';
+  if (nom === 'sdr' || nom.indexOf('Clé SDR') === 0) return 'Récepteur SDR';
+  const c = S && S.cartes ? S.cartes.find(x => x.nom === nom) : null;
+  return c ? spLibCarte(c.lib || c.nom, c.poste) : hsLib(nom);
+}
+function spOuvre() {
+  hsFerme(); vue('reglages'); montreReglages('materiel');
+  const k = g('sp-carte'); if (k && !k.hidden) k.scrollIntoView({ block: 'nearest' });
+}
+/** « Same card for both »: ticked at first when the rig's card is known and the output already follows it; a choice made here is kept. */
+function spMeme() {
+  let p = null; try { p = localStorage.getItem('spMeme'); } catch (x) {}
+  if (p === '1') return true; if (p === '0') return false;
+  const poste = S && S.cartes && S.cartes.find(c => c.poste);
+  return !!(poste && PX && PX.ok && (!PX.carte || PX.carte === poste.nom));
+}
+function spSortieVisible() { return !!(PX && PX.ok && !PX.absent) && !window.SATME_TELEPHONE; }
+/** The output follows the input card: the rig's own card stays « recognised » (empty), another card by its name. */
+function spSuit(nom) {
+  if (!spSortieVisible() || !PX.local || !S || !S.cartes) return;
+  const c = S.cartes.find(x => x.nom === nom); if (!c) return;
+  const v = c.poste ? '' : c.nom;
+  if ((PX.carte || '') === v || PX.carte === c.nom) return;
+  if ([...g('ptxr-carte-son').options].some(o => o.value === v)) pxRegle('carte=' + enc(v));
+}
+async function spEntree(nom) {
+  if (spMemoire()) { spSonMemoire(); return; }
+  await hsSource(nom);
+  if (nom && nom !== 'sdr' && spMeme()) spSuit(nom);
+  spRend(); setTimeout(catProfilsCharge, 300);
+}
+function spMemeChange(on) {
+  try { localStorage.setItem('spMeme', on ? '1' : '0'); } catch (x) {}
+  if (on && S && S.actif) spSuit(S.appareil);
+  spRend();
+}
+function spRend() {
+  if (typeof catAssocRend === 'function') catAssocRend();
+  const k = g('sp-carte'); if (!k) return;
+  k.hidden = !(S && S.present && S.cartes) || !!window.SATME_TELEPHONE;
+  if (k.hidden || k.offsetParent === null) return;
+  spCoRend();
+  const mem = spMemoire();
+  k.classList.toggle('sp-mem', mem);
+  const cm = g('cat-modele').value, tp = g('sp-titre-poste');
+  tp.textContent = cm ? ' : ' + caNomPoste(cm) : '';
+  if (mem) { spRendMem(); asonBloc(); return; }
+  spRendVif();
+  const e = g('sp-entree'), actuel = S.actif ? S.appareil || '' : '';
+  const opts = [['', 'Son arrêté']].concat(S.cartes.map(c => [c.nom, spLibCarte(c.lib || c.nom, c.poste)]));
+  if (S.sdrPresent) opts.push(['sdr', 'Récepteur SDR']);
+  const h = opts.map(o => '<option value="' + escA(o[0]) + '">' + esc(o[1]) + '</option>').join('');
+  if (e.dataset.h !== h) { e.dataset.h = h; e.innerHTML = h; }
+  if (document.activeElement !== e) e.value = actuel.indexOf('Clé SDR') === 0 ? 'sdr' : actuel;
+  g('sp-vu').style.width = (S.actif ? Math.round(Math.min(1, S.niveau) * 100) : 0) + '%';
+  g('sp-vu').style.background = S.niveau > 0.9 ? 'var(--danger)' : S.niveau < 0.003 && S.actif ? 'var(--warn)' : 'var(--ok)';
+  txt('sp-etat', S.erreur || (S.actif ? spNomSource(S.appareil) + ' · ' + S.rate + ' Hz' : 'arrêté'));
+  const sv = spSortieVisible(), m = sv && spMeme();
+  g('sp-sortie-col').hidden = !sv; g('sp-meme-l').hidden = !sv;
+  g('sp-meme').checked = m;
+  const so = g('ptxr-carte-son'); so.disabled = !(PX && PX.local) || m;
+  txt('sp-sortie-note', !sv ? '' : PX.sortieNote ? PX.sortieNote : m ? 'suit l’entrée' : !PX.local ? 'se règle sur le PC de la station' : '');
+  g('sp-sorties-vues').hidden = !sv;
+  txt('sp-msg', sv ? '' : 'Pas de sortie : aucun poste d’émission relié (CAT) à ce PC.');
+  const ec = !!(ecArret || ecWs);
+  txt('sp-ecoute', ec ? '■ Arrêter l’écoute' : '🔈 Écouter');
+  g('sp-ecoute').disabled = !ec && !S.actif && !S.sdrActif;
+  asonBloc();
+}
+/** The card the decoders would open: the one kept, else the rig's, else the first, else the SDR (same choice as the header's « Son »). */
+function spCarteDefaut() {
+  return S.carte && (S.cartes || []).some(c => c.nom === S.carte) ? S.carte : ((S.cartes || []).find(c => c.poste) || (S.cartes || [])[0] || {}).nom || (S.sdrPresent ? 'sdr' : '');
+}
+/** Connected or not, like the rig's CAT: the pill, one button at a time, the card's name. */
+function spCoRend() {
+  const on = !!(S && S.actif);
+  etatMarche('sonposte', on, 'sp-pastille');
+  const p = g('sp-pastille'); if (p) txt('sp-pastille', on ? 'connectée' : 'déconnectée');
+  const d = on ? S.appareil : spCarteDefaut();
+  txt('sp-co-carte', d ? (on ? 'Ouverte : ' : 'Carte : ') + spNomSource(d) : 'Aucune carte son détectée');
+  g('sp-co').disabled = !on && !d;
+  if (on) g('sp-libre').hidden = true;
+}
+async function spConnecte() {
+  const d = spCarteDefaut(); if (!d) return;
+  await hsSource(d); spRend();
+}
+/** « Déconnecter »: SatMe lets go of the rig's card (capture, listening here, warm output) so another program can open it. */
+async function spLibere() {
+  if (ecArret || ecWs) arreteEcoute();
+  const j = await post('api/son/libere');
+  const m = j && j.ok !== false ? 'Carte son libérée : SatMe-PC ne la tient plus. Elle revient avec « Connecter », le suivi d’un passage (P) ou au redémarrage.'
+    : 'Pas libérée : ' + ((j && j.erreur) || 'réponse inattendue');
+  annonce(m); HX.t = {}; await hsRafraichit(); ticTete(); spRend();
+  const n = g('sp-libre'); n.textContent = m; n.hidden = false;
+}
 function hsEcoute() {
   if (ecArret || ecWs) arreteEcoute(); else { g('ec-source').value = 'auto'; ecouteIci(); }
-  setTimeout(() => { if (!g('hs-pop').hidden) hsPopRend(); }, 400);
+  setTimeout(() => { if (!g('hs-pop').hidden) hsPopRend(); spRend(); }, 400);
 }
+${AssistantSonJs.CODE}
+${PageStationJs.CODE}
 document.addEventListener('click', e => { if (!g('hs-pop').hidden && e.target.closest && !e.target.closest('#hs-boite')) hsFerme(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !g('hs-pop').hidden) { hsFerme(); g('h-son').focus(); } });
 /** The satellite followed made ready, receive side only: its source, its transmitter's decoders, its recording. */
@@ -16469,7 +18232,7 @@ function rotPop(b) {
   if (window.SATME_TELEPHONE) { vue('reglages'); montreReglages('materiel'); return; }
   const r = E && E.rotor, on = !!(r && r.connecte);
   const l = g('rot-lien'), lo = l.selectedOptions[0], po = g('rot-port').selectedOptions[0];
-  const quoi = (lo ? lo.textContent : l.value) + (l.value === 'ROTCTLD' ? ' · ' + (v('rot-hote') || '?') + ':' + (v('rot-tcpport') || '4533')
+  const quoi = (lo ? lo.textContent : l.value) + (l.value === 'ROTCTLD' || l.value === 'SAT' ? ' · ' + (v('rot-hote') || '?') + ':' + (v('rot-tcpport') || '4533')
     : l.value === 'GS232' ? (po && g('rot-port').value !== '-1' ? ' · ' + po.textContent + ' · ' + g('rot-baud').value + ' bauds' : ' · aucun port choisi') : '');
   // Exactly what is said here is what « Connecter » asks: the form read once, now.
   rotPopU = on ? '' : rotRequete();
@@ -16575,7 +18338,7 @@ function veilleAjoute() {
   const s = tous.find(x => x.nom.toUpperCase().replace(/[^A-Z0-9]/g, '') === q) ||
             tous.find(x => x.nom.toUpperCase().replace(/[^A-Z0-9]/g, '').includes(q)) ||
             tous.find(x => String(x.catnum) === v('va-sat'));
-  if (!s) { alert('Satellite inconnu du bulletin AMSAT.'); return; }
+  if (!s) { msgAvertit('Satellite inconnu du bulletin AMSAT.'); return; }
   g('va-sat').value = '';
   veille('ajoute=' + s.catnum);
 }
@@ -16606,7 +18369,7 @@ async function ticVeille() {
     '</td><td>' + esc(l.sat) + (l.perdu ? '<div class="petit">pendant ' + esc(l.perdu) + '</div>' : '') + '</td><td>' + l.el + '°</td><td>' + duree(l.los - l.aos) +
     '</td><td class="act"><label class="petit"><input type="checkbox" ' + (l.garde ? 'checked' : '') + (l.perdu ? ' disabled' : '') +
     ' onchange="veille((this.checked ? \'garde=\' : \'ecarte=\') + \'' + l.cle + '\')"> garder</label></td></tr>').join('') ||
-    '<tr><td colspan="5" class="petit">' + (VA.sats.length ? (VA.calcul ? 'calcul…' : 'aucun passage dans les 24 h') : 'choisis des satellites') + '</td></tr>';
+    '<tr><td colspan="5" class="petit">' + (VA.sats.length ? (VA.calcul ? 'calcul…' : 'aucun passage dans les 24 h') : APT('cx_ve_aucun', 'Aucun satellite choisi : ajoute-en un à gauche.') + ' <button type="button" onclick="veille(\'favoris=1\')">' + APT('cx_ve_favoris', '★ Prendre mes favoris') + '</button>') + '</td></tr>';
 }
 setInterval(() => { if (ouverte('agenda')) ticVeille(); }, 2000);
 
@@ -16717,12 +18480,12 @@ function apOuvre() {
 const AP_CONFIRME = 'Activer l’auto-pilote SSTV ?\nChaque passage des campagnes actives sera reçu tout seul : satellite suivi, poste et rotor, son, décodeur, enregistrement. Réception seulement.';
 async function apMaitreBascule() {
   if (!AP) return;
-  if (!AP.maitre && !confirm(AP_CONFIRME)) return;
+  if (!AP.maitre && !(await msgDemande(AP_CONFIRME))) return;
   await apMaitre(!AP.maitre);
 }
 // The Agenda's « Actif » box: turned on only once confirmed, as from the header and the palette.
 async function apMaitreCase(c) {
-  if (c.checked && !confirm(AP_CONFIRME)) { c.checked = false; return; }
+  if (c.checked && !(await msgDemande(AP_CONFIRME))) { c.checked = false; return; }
   await apMaitre(c.checked);
 }
 async function apMaitre(on) {
@@ -16731,7 +18494,7 @@ async function apMaitre(on) {
   apCharge();
 }
 async function apStop() {
-  if (!confirm('Arrêter ce passage ? L’enregistrement s’arrête et la réception est remise comme avant.')) return;
+  if (!(await msgDemande('Arrêter ce passage ? L’enregistrement s’arrête et la réception est remise comme avant.'))) return;
   await post('api/autopilote/stop'); apCharge();
 }
 const apFreq = hz => (hz / 1e6).toFixed(3).replace('.', ',');
@@ -17053,7 +18816,7 @@ async function acActualise() { await post('api/activites/rafraichit'); annonce('
 async function acPrepare(id, catnum) {
   let j = null;
   try { j = await (await fetch('api/activites/campagne?id=' + enc(id) + (catnum ? '&catnum=' + catnum : ''))).json(); } catch (x) {}
-  if (!j || !j.ok) { alert((j && j.erreur) || 'Activité introuvable.'); return; }
+  if (!j || !j.ok) { msgAvertit((j && j.erreur) || 'Activité introuvable.'); return; }
   apOuvre();
   await apPropose(j);
   g('ap-ocr-d').hidden = true;
@@ -17104,8 +18867,8 @@ async function acApApercu() {
   dd('Satellite', j.catnum ? esc(j.satCatalogue || ('#' + j.catnum)) + (j.trouve && j.satNom && j.satNom !== j.satCatalogue ? ' <span class="petit">(reconnu d’après « ' + esc(j.satNom) + ' »)</span>' : '') +
     (pick ? '' : ' <button class="discret" onclick="acAp.choisir = true; acApApercu()">changer</button>') : '<i>à choisir</i>');
   if (c) {
-    dd('Fréquence', c.freqHz ? apFreq(c.freqHz) + ' MHz ' + esc(c.modulation) : esc(c.emetteur) + (c.freqEmetteur ? ' (' + apFreq(c.freqEmetteur) + ' MHz)' : '') + (j.freqInconnue ? ' — non annoncée : l’émetteur SSTV du satellite' : ''));
-    dd('Mode', c.mode === 'Auto' ? 'auto (l’en-tête VIS le dit)' : esc(c.mode));
+    dd('Fréquence', c.freqHz ? apFreq(c.freqHz) + ' MHz ' + esc(c.modulation) : esc(c.emetteur) + (c.freqEmetteur ? ' (' + apFreq(c.freqEmetteur) + ' MHz)' : '') + (j.freqInconnue ? (j.type === 'CONTACT' ? ' — non annoncée : l’émetteur FM du satellite (145,800 MHz pour l’ISS)' : ' — non annoncée : l’émetteur SSTV du satellite') : ''));
+    dd('Mode', j.type === 'CONTACT' ? 'phonie FM : le poste, le rotor et l’enregistrement du son, sans décodeur d’image' : c.mode === 'Auto' ? 'auto (l’en-tête VIS le dit)' : esc(c.mode));
     dd('Période', apQuand(c));
     dd('Passages utiles', (j.passages && j.passages.length ? j.passages.map(p => jourHeure(p.aos) + ' · ' + p.el + '°').join(', ') : 'aucun assez haut pour l’instant') +
       ' <span class="petit">(au moins ' + Math.round(c.elMin) + '°)</span>');
@@ -17616,28 +19379,28 @@ async function mtPlansOp(q, dit) {
   return j;
 }
 function mtPlanChoisi(id) { if (id) mtPlansOp('op=affiche&id=' + enc(id), 'Plan montré : ' + ((MT.d.plans || []).find(p => p.id === id) || {}).nom); }
-function mtPlanNouveau() {
-  const n = prompt('Nom du nouveau plan :', 'IC-9700 satellites'); if (n === null) return;
+async function mtPlanNouveau() {
+  const n = (await msgSaisie('Nom du nouveau plan :', 'IC-9700 satellites')); if (n === null) return;
   mtPlansOp('op=nouveau&nom=' + enc(n.trim()), j => 'Plan créé : ' + j.nom);
 }
-function mtPlanDuplique() {
+async function mtPlanDuplique() {
   const p = (MT.d.plans || []).find(x => x.id === MT.d.planId); if (!p) return;
-  const n = prompt('Nom de la copie :', p.nom + ' (copie)'); if (n === null) return;
+  const n = (await msgSaisie('Nom de la copie :', p.nom + ' (copie)')); if (n === null) return;
   mtPlansOp('op=duplique&id=' + enc(p.id) + '&nom=' + enc(n.trim()), j => 'Plan copié : ' + j.nom);
 }
-function mtPlanRenomme() {
+async function mtPlanRenomme() {
   const p = (MT.d.plans || []).find(x => x.id === MT.d.planId); if (!p) return;
-  const n = prompt('Nouveau nom du plan :', p.nom); if (n === null || !n.trim()) return;
+  const n = (await msgSaisie('Nouveau nom du plan :', p.nom)); if (n === null || !n.trim()) return;
   mtPlansOp('op=renomme&id=' + enc(p.id) + '&nom=' + enc(n.trim()), 'Plan renommé');
 }
-function mtPlanRetire() {
+async function mtPlanRetire() {
   const p = (MT.d.plans || []).find(x => x.id === MT.d.planId); if (!p) return;
-  if (!confirm('Supprimer le plan « ' + p.nom + ' » et ses photos ?')) return;
+  if (!(await msgDemande('Supprimer le plan « ' + p.nom + ' » et ses photos ?'))) return;
   mtPlansOp('op=retire&id=' + enc(p.id), 'Plan supprimé : ' + p.nom);
 }
 function mtSuivre(on) { mtPlansOp('op=suivre&on=' + (on ? 1 : 0), on ? 'Le plan montré suit ce qui tourne' : 'Le plan choisi reste montré'); }
-function mtGardeVive() {
-  const n = prompt('Nom du plan :', (MT.d && MT.d.nomPropose) || 'Chaîne détectée'); if (n === null) return;
+async function mtGardeVive() {
+  const n = (await msgSaisie('Nom du plan :', (MT.d && MT.d.nomPropose) || 'Chaîne détectée')); if (n === null) return;
   mtPlansOp('op=garde&nom=' + enc(n.trim()), j => 'Plan gardé : ' + j.nom);
 }
 function mtVue(simple) { MT.simple = simple; try { localStorage.setItem('mt-simple', simple ? '1' : '0'); } catch (x) {} mtTic(true); }
@@ -17683,7 +19446,7 @@ async function mtPrereglage() {
   const id = v('mt-pre'); if (!id) return;
   const p = MT.cat.prereglages.find(x => x.id === id); g('mt-pre').value = '';
   if (!p) return;
-  if (MT.d && MT.d.chaine.elements.length && !confirm('Remplacer le montage actuel par « ' + p.nom + ' » ?\n(Les photos des appareils retirés sont effacées.)')) return;
+  if (MT.d && MT.d.chaine.elements.length && !(await msgDemande('Remplacer le montage actuel par « ' + p.nom + ' » ?\n(Les photos des appareils retirés sont effacées.)'))) return;
   await mtEnregistre(p.chaine, 'Montage : ' + p.nom);
 }
 async function mtAjoute() {
@@ -17694,7 +19457,7 @@ async function mtAjoute() {
 }
 async function mtRetire(id) {
   const c = mtCopie(), e = mtElem(c, id); if (!e) return;
-  if (!confirm('Retirer « ' + mtNom(e) + ' » et ses câbles du montage ?')) return;
+  if (!(await msgDemande('Retirer « ' + mtNom(e) + ' » et ses câbles du montage ?'))) return;
   c.elements = c.elements.filter(x => x.id !== id);
   c.liens = c.liens.filter(l => l.de.split('.')[0] !== id && l.vers.split('.')[0] !== id);
   if (MT.sel === id) mtFicheFerme();
@@ -17891,7 +19654,7 @@ async function mtSuggAjoute() {
 }
 async function mtSuggAdopte() {
   if (!MT.sugg) return;
-  if (MT.d && MT.d.chaine.elements.length && !confirm('Remplacer le montage actuel par la proposition ?\nSes pièces et câbles sont effacés, et avec eux les photos ajoutées à ces pièces.')) return;
+  if (MT.d && MT.d.chaine.elements.length && !(await msgDemande('Remplacer le montage actuel par la proposition ?\nSes pièces et câbles sont effacés, et avec eux les photos ajoutées à ces pièces.'))) return;
   g('mt-sg-dlg').close();
   await mtEnregistre(MT.sugg.chaine, 'Montage proposé par SatMe enregistré');
 }
@@ -18068,14 +19831,25 @@ function mtManque(d) {
   const cle = JSON.stringify([l, det]);
   if (z.dataset.k === cle) return;
   z.dataset.k = cle;
-  const dangers = l.filter(r => r.niveau === 'danger'), autres = l.filter(r => r.niveau !== 'danger');
+  const dangers = l.filter(r => r.niveau === 'danger'), ecarts = l.filter(r => r.niveau !== 'danger' && r.correctif), autres = l.filter(r => r.niveau !== 'danger' && !r.correctif);
   const li = r => '<li class="' + r.niveau + '" data-els="' + mtEsc(r.elements.join(' ')) + '">' + mtEsc(r.texte) + '</li>';
   let ouvert = false; try { ouvert = localStorage.getItem('mt-manque') === '1'; } catch (x) {}
   z.innerHTML = dangers.map(r => '<div class="mt-danger" role="alert" data-els="' + mtEsc(r.elements.join(' ')) + '"><b>⚡ Danger</b><span>' + mtEsc(r.texte) + '</span></div>').join('') +
+    ecarts.map(r => '<div class="mt-besoin mt-ecart" data-els="' + mtEsc(r.elements.join(' ')) + '"><span>⚠ ' + mtEsc(r.texte) + '</span>' +
+      (MT.telephone ? '' : '<button onclick="mtMiseAJour(\'' + mtEsc(r.correctif) + '\')" title="Dessine ce qui manque dans le plan (rien n’est changé ailleurs ; Annuler le retire)">Mettre le plan à jour</button>') + '</div>').join('') +
     det.map(x => '<div class="mt-besoin" data-els="' + mtEsc(x.de.split('.')[0] + ' ' + x.vers.split('.')[0]) + '"><span>Liaison réseau vue en direct (' + mtEsc(x.texte) + '), câble absent du montage</span>' +
       mtEditBouton({ texte: 'Ajouter ce câble', params: { op: 'relie', de: x.de, vers: x.vers, c: x.cable } }) + '</div>').join('') +
     (autres.length ? '<details' + (ouvert ? ' open' : '') + ' ontoggle="try { localStorage.setItem(\'mt-manque\', this.open ? \'1\' : \'0\'); } catch (x) {}"><summary>Ce qui manque (' + autres.length + ')</summary><ul>' + autres.map(li).join('') + '</ul></details>' : '');
   z.hidden = !l.length && !det.length;
+}
+/** « Mettre le plan à jour »: one difference between the plan and the real use mended, on the owner's click only. */
+async function mtMiseAJour(cle) {
+  if (MT.telephone) return;
+  if (MT.essai) { annonce('Démonstration : rien n’est changé'); return; }
+  let j = null; try { j = await (await fetch('api/montage/miseajour?correctif=' + enc(cle) + '&' + mtPq(), { method: 'POST' })).json(); } catch (x) {}
+  if (!j || j.ok === false) { annonce((j && j.erreur) || 'Refusé'); return; }
+  annonce('Plan mis à jour : ' + (j.elements > 0 ? j.elements + ' appareil(s) ajouté(s)' : '') + (j.elements > 0 && j.liens !== 0 ? ', ' : '') + (j.liens !== 0 ? (j.liens > 0 ? '+' : '') + j.liens + ' câble(s)' : ''));
+  MT.cle = ''; await mtTic(true);
 }
 // A remark pointed at: its pieces outlined on the drawing.
 ['mouseover', 'focusin'].forEach(t => g('mt-manque').addEventListener(t, e => {
@@ -18653,7 +20427,7 @@ async function mtPfApplique(id) {
 async function mtPfGarde() {
   const nom = v('mt-pf-nom'); if (!nom) { annonce('Un nom, par exemple « SSTV par IC-9700 »'); g('mt-pf-nom').focus(); return; }
   const meme = MT.pf && MT.pf.profils.find(x => x.nom.toLowerCase() === nom.toLowerCase());
-  if (meme && !confirm('Remplacer le profil « ' + meme.nom + ' » par l’état actuel ?')) return;
+  if (meme && !(await msgDemande('Remplacer le profil « ' + meme.nom + ' » par l’état actuel ?'))) return;
   let j = null;
   try { j = await (await fetch('api/montage/profils?nom=' + enc(nom) + (meme ? '&id=' + enc(meme.id) : ''), { method: 'POST' })).json(); } catch (x) {}
   if (!j || j.ok === false) { annonce((j && j.erreur) || 'Profil non gardé'); return; }
@@ -18662,7 +20436,7 @@ async function mtPfGarde() {
   await mtPfCharge();
 }
 async function mtPfRetire(id) {
-  const p = MT.pf && MT.pf.profils.find(x => x.id === id); if (!p || !confirm('Retirer le profil « ' + p.nom + ' » ?')) return;
+  const p = MT.pf && MT.pf.profils.find(x => x.id === id); if (!p || !(await msgDemande('Retirer le profil « ' + p.nom + ' » ?'))) return;
   try { await fetch('api/montage/profils?id=' + enc(id) + '&retire=1', { method: 'POST' }); } catch (x) {}
   await mtPfCharge();
 }
@@ -18699,11 +20473,11 @@ function navMaj(n) {
   if (TITRE0) document.title = (b ? b.querySelector('span').textContent + ' · ' : '') + TITRE0;
   if (location.hash.slice(1) !== n) try { history.replaceState(null, '', '#' + n); } catch (x) {}
 }
-/** A workspace: its last tab seen, else its first. */
+/** A workspace: its last tab seen, else its first kept in the rail. */
 function wsOuvre(ws) {
   const w = document.querySelector('#onglets .ws[data-ws="' + ws + '"]'); if (!w || w.hidden) return;
   const l = [...w.querySelectorAll('.ws-l > *')].filter(x => !x.hidden && !x.matches('[data-ui="simple"] .ui-c'));
-  const b = l.find(x => x.dataset.v && x.dataset.v === wsDernier[ws]) || l.find(x => x.dataset.v);
+  const b = l.find(x => x.dataset.v && x.dataset.v === wsDernier[ws]) || l.find(x => x.dataset.v && !x.hasAttribute('data-r')) || l.find(x => x.dataset.v);
   if (b) vue(b.dataset.v); else if (l[0]) location.href = l[0].getAttribute('href');
 }
 const telephone = () => matchMedia('(max-width:760px)').matches;
@@ -18746,7 +20520,7 @@ async function txPeutDemarrer() {
   let j = null;
   try { const r = await fetch('api/emission/controle?client=' + TX_CLIENT); if (r.ok) j = await r.json(); } catch (x) {}
   if (!j || !j.vous) return true;
-  if (j.tenue && !j.moi && emissionsEnCours().length) { alert('L’émission est tenue par ' + j.client + ' : seul ce client la pilote. STOP reste possible ici.'); return false; }
+  if (j.tenue && !j.moi && emissionsEnCours().length) { msgAvertit('L’émission est tenue par ' + j.client + ' : seul ce client la pilote. STOP reste possible ici.'); return false; }
   if (j.vous.distant && !j.vous.confirme) {
     if (!confirm('Émettre DEPUIS UN AUTRE APPAREIL que le PC de la station.\n\nSi la liaison avec SatMe-PC se coupe plus de ' + fr1(j.chienDistantS) + ' s, l’émission s’arrête. ' +
       'Toutes les règles d’émission restent. Confirmer pour cette session ?')) return false;
@@ -18983,15 +20757,17 @@ setInterval(() => {
 function pxReglagesRend() {
   const j = PX, k = g('ptxr-carte');
   if (!k) return;
+  spRend();
   k.hidden = !(j && j.ok && !j.absent) || !!window.SATME_TELEPHONE;
   if (k.hidden) return;
   const r = g('ptxr-reseau');
   r.checked = !!j.reseauAutorise; r.disabled = !j.local;
   txt('ptxr-reseau-etat', (j.local ? '' : 'Se règle seulement sur le PC de la station. ') + (j.reseauAutorise ? (j.liaison === 'reseau' ? (j.sonTxDemande ? 'Son d’émission demandé à la connexion.' : 'Reconnecter le poste pour demander le son d’émission.') : 'Le poste est en USB : sans effet tant que la liaison n’est pas « Réseau ».') : 'Par le réseau : réception seule.'));
-  ['ptxr-tot', 'ptxr-plafond', 'ptxr-carte-son'].forEach(id => { g(id).disabled = !j.local; });
+  ['ptxr-tot', 'ptxr-plafond'].forEach(id => { g(id).disabled = !j.local; });
   if (document.activeElement !== g('ptxr-tot')) g('ptxr-tot').value = String(j.tot);
   if (document.activeElement !== g('ptxr-plafond')) g('ptxr-plafond').value = j.plafond;
-  const s = g('ptxr-carte-son'); if (document.activeElement !== s && s.options.length) s.value = j.carte || '';
+  const s = g('ptxr-carte-son'); if (document.activeElement !== s && s.options.length && s.dataset.mode !== 'memoire') s.value = j.carte || '';
+  txt('ptxr-carte-lu', (s.options[s.selectedIndex] || {}).textContent || '');
   g('ptxr-trace-l').hidden = !j.local;
   txt('ptxr-format', (j.txMarque >= 0 ? 'appris d’une capture : marque ' + j.txMarque.toString(16).padStart(4, '0') + ', ' + j.txOctets + ' octets' : 'format par défaut, non vérifié sur un poste') + ' · ');
 }
@@ -19006,9 +20782,16 @@ async function pxCartes() {
   try { j = await (await fetch('api/icomreseau/cartes')).json(); } catch (x) {}
   const s = g('ptxr-carte-son');
   const l = (j && j.cartes) || [];
-  s.innerHTML = '<option value="">' + esc('la carte reconnue du poste' + (j && j.poste ? ' (' + j.poste + ')' : '')) + '</option>' +
-    l.map(c => '<option value="' + esc(c.nom) + '">' + esc(c.libelle) + '</option>').join('');
+  const poste = (j && j.poste) || '', pl = l.find(c => c.nom === poste);
+  SP_SORTIES = (j && j.sorties) || [];
+  // The same words as the « Entrée »: the rig's card by its name, the others « Carte du PC : … ».
+  s.innerHTML = '<option value="">' + esc(pl ? pl.libelle + ' (le poste, reconnu)' : 'aucune carte de poste reconnue') + '</option>' +
+    l.map(c => '<option value="' + esc(c.nom) + '">' + esc(spLibCarte(c.libelle, c.nom === poste)) + '</option>').join('') +
+    ((j && j.sorties) || []).map(n => '<option value="' + esc(n) + '">' + esc('Sortie : ' + n) + '</option>').join('');
+  s.dataset.mode = '';
   if (PX) s.value = PX.carte || '';
+  txt('ptxr-carte-lu', (s.options[s.selectedIndex] || {}).textContent || '');
+  spRend();
 }
 async function pxTrace(input) {
   const f = input.files[0]; input.value = ''; if (!f) return;
@@ -19184,8 +20967,8 @@ function bxCadran(t) {
   if (!x) return;
   bxRegle('cadran=' + Math.round(x < 20000 ? x * 1e6 : x));
 }
-function bxCharge(on) {
-  if (!on && !confirm('Quitter l’essai sur charge : la prochaine émission part vers QO-100, au gain choisi (plafond ' + (BX ? BX.plafond : '?') + ' dB).\n\nL’ampli sur l’antenne, l’antenne pointée, jamais plus fort que la balise. Continuer ?')) { g('btx-charge').checked = true; return; }
+async function bxCharge(on) {
+  if (!on && !(await msgDemande('Quitter l’essai sur charge : la prochaine émission part vers QO-100, au gain choisi (plafond ' + (BX ? BX.plafond : '?') + ' dB).\n\nL’ampli sur l’antenne, l’antenne pointée, jamais plus fort que la balise. Continuer ?'))) { g('btx-charge').checked = true; return; }
   bxConfirme = !on;
   bxRegle('charge=' + (on ? 1 : 0));
 }
@@ -19198,7 +20981,7 @@ async function bxProfilGarde() {
   txt('bxp-msg', 'enregistré');
 }
 async function bxProfilRetire() {
-  if (!BX || !confirm('Retirer le profil « ' + BX.profil + ' » ?')) return;
+  if (!BX || !(await msgDemande('Retirer le profil « ' + BX.profil + ' » ?'))) return;
   await bxRegle('profilRetire=' + enc(BX.profil));
 }
 /** The Montage on a plan drawing this profile: the one already made, else a new one from the ready-made chain (nothing replaced). */
@@ -19226,7 +21009,7 @@ async function bxMesure(quoi) {
   bxLit(); if (quoi === 'poste') chargeQo100();
 }
 /** Keys the Pluto; [maintenu]: until clicked again (FT8, CW text); [voix]: that voice memory played, then released by SatMe. */
-async function bxAppuie(maintenu, voix) {
+async function bxAppuie(maintenu, voix, cw) {
   if (bxTenu || !BX || g('btx-ptt').disabled) return false;
   // No TX without an eye on the RX (the TX window's rule): the page hidden, or the window away from the reception.
   { const r = typeof txfRefus === 'function' ? txfRefus() : ''; if (r) { txt('btx-info', r); g('btx-info').classList.add('avert'); return false; } }
@@ -19241,7 +21024,7 @@ async function bxAppuie(maintenu, voix) {
   // Somebody already there (listen before talk): the operator's word for this over.
   if (BX.destination === 'air' && BX.occupe && !confirm(BX.occupe + '.\n\nÉmettre quand même ?')) { bxTenu = false; g('btx-ptt').classList.remove('on'); return false; }
   // On the air: the operator's word, once for this page.
-  if (BX.destination === 'air' && !bxConfirme) {
+  if (BX.destination === 'air' && !bxConfirme && !cw) { // CW (text, memory, key): the click is the word
     if (!confirm('Émettre VERS QO-100 avec le Pluto : montée ' + bxMhz(BX.cadran) + ' MHz, gain ' + fr1(BX.gainEffectif) + ' dB.\n\nJamais plus fort que la balise ; LEILA coupe l’émission. Confirmer pour cette page ?')) {
       bxTenu = false; g('btx-ptt').classList.remove('on'); return false;
     }
@@ -19299,7 +21082,11 @@ function bxVie(on) {
     if (ev.altKey && !ev.ctrlKey && /^Digit[1-6]$/.test(ev.code) && BX && BX.mode === 'cw') { ev.preventDefault(); bxCwMem(+ev.code.slice(5)); }
   });
   g('btx-cw-t').addEventListener('keydown', ev => {
-    if (!g('btx-frappe').checked || ev.ctrlKey || ev.altKey || ev.metaKey || ev.key.length !== 1) return;
+    if (!g('btx-frappe').checked || ev.ctrlKey || ev.altKey || ev.metaKey) return;
+    // The buffer: Backspace takes back what has not gone (what has gone stays); Escape empties it, the page's STOP follows.
+    if (ev.key === 'Backspace') { ev.preventDefault(); bxFrappeRetour(); return; }
+    if (ev.key === 'Escape') { bxFrappeVide(); return; }
+    if (ev.key.length !== 1) return;
     bxFrappe(ev.key);
   });
   p.addEventListener('keydown', ev => { if (ev.code !== 'Space' || (ev.target !== p && ev.target !== b)) return; ev.preventDefault(); ev.stopPropagation(); if (!ev.repeat && !bxTenu) bxAppuie(false); });
@@ -19314,7 +21101,7 @@ function bxVie(on) {
     if (ev.button !== 0) return; ev.preventDefault();
     try { k.setPointerCapture(ev.pointerId); } catch (x) {}
     bxCleTient = true;
-    const pris = !bxTenu && await bxAppuie(true);
+    const pris = !bxTenu && await bxAppuie(true, false, true);
     if (!bxTenu || !bxCleTient) { if (pris) bxRelache(); return; }
     k.dataset.pris = pris ? '1' : '';
     fetch('api/be/cw?client=' + TX_CLIENT + '&touche=1', { method: 'POST' }).catch(() => {});
@@ -19329,7 +21116,7 @@ function bxVie(on) {
 async function bxCwEnvoie() {
   const t = v('btx-cw-t'); if (!t) return;
   bxCwMs = Date.now();
-  if (!bxTenu) { if (!await bxAppuie(true)) return; bxCwAuto = true; }
+  if (!bxTenu) { if (!await bxAppuie(true, false, true)) return; bxCwAuto = true; }
   bxCwMs = Date.now();
   let j = null;
   try { j = await (await fetch('api/be/cw?client=' + TX_CLIENT + '&texte=' + enc(t), { method: 'POST' })).json(); } catch (x) {}
@@ -19343,21 +21130,56 @@ async function bxCwMem(n) {
   // Checked before keying: a field missing ({LUI} empty) refuses without a PTT.
   const m = (BX.memoiresCw || [])[n - 1];
   if (m && m.texte.includes('{LUI}') && !v('btx-lui')) { txt('btx-info', 'CW : indicatif du correspondant à saisir (case « Lui »)'); g('btx-info').classList.add('avert'); g('btx-lui').focus(); return; }
-  if (!bxTenu) { if (!await bxAppuie(true)) return; bxCwAuto = true; }
+  if (!bxTenu) { if (!await bxAppuie(true, false, true)) return; bxCwAuto = true; }
   bxCwMs = Date.now();
   let j = null;
   try { j = await (await fetch('api/be/cw?client=' + TX_CLIENT + '&memoire=' + n + '&lui=' + enc(v('btx-lui')), { method: 'POST' })).json(); } catch (x) {}
   if (j && j.ok === false) { txt('btx-info', 'CW : ' + (j.erreur || '?')); g('btx-info').classList.add('avert'); if (bxCwAuto) bxRelache(); }
 }
-/** The keyboard keyer: each key sent as typed, in order; the PTT taken at the first, given back 4 s after the last is out. */
+/** The keyboard keyer: each key into the server's buffer, in order, keyed letter by letter; the PTT taken at the first, given back 4 s after the last is out. */
 function bxFrappe(k) {
   bxFrappeQ = bxFrappeQ.then(async () => {
     bxCwAttente = 4000; bxCwMs = Date.now();
-    if (!bxTenu) { if (!await bxAppuie(true)) return; bxCwAuto = true; }
+    if (!bxTenu) { if (!await bxAppuie(true, false, true)) return; bxCwAuto = true; }
     bxCwMs = Date.now();
-    try { await fetch('api/be/cw?client=' + TX_CLIENT + '&frappe=1&texte=' + enc(k), { method: 'POST' }); } catch (x) {}
+    let j = null;
+    try { j = await (await fetch('api/be/cw?client=' + TX_CLIENT + '&frappe=1&texte=' + enc(k), { method: 'POST' })).json(); } catch (x) {}
+    if (j) bxTamponRend(j.tampon);
     const t = g('btx-cw-t'); if (t.value.length > 60) t.value = t.value.slice(-40);
   });
+}
+/** Backspace in the keyboard keyer: the last letter taken back if it has not gone (in the field too); a letter gone stays. */
+function bxFrappeRetour() {
+  bxFrappeQ = bxFrappeQ.then(async () => {
+    let j = null;
+    try { j = await (await fetch('api/be/cw?client=' + TX_CLIENT + '&retour=1', { method: 'POST' })).json(); } catch (x) {}
+    if (!j) return;
+    if (j.retour) { const t = g('btx-cw-t'); t.value = t.value.slice(0, -1); }
+    bxTamponRend(j.tampon);
+  });
+}
+/** Escape in the keyboard keyer: the buffer emptied (the page-wide Escape stops the transmission as the STOP does). */
+function bxFrappeVide() {
+  g('btx-cw-t').value = '';
+  bxFrappeQ = bxFrappeQ.then(async () => {
+    let j = null;
+    try { j = await (await fetch('api/be/cw?client=' + TX_CLIENT + '&vide=1', { method: 'POST' })).json(); } catch (x) {}
+    bxTamponRend(j ? j.tampon : null);
+  });
+}
+/** The buffer shown: grey what is gone, bright what waits; read again quickly while letters wait. */
+var bxTamponT = 0;
+function bxTamponRend(t) {
+  const b = g('btx-tampon'); if (!b) return;
+  const p = (t && t.partis) || '', r = (t && t.restants) || '';
+  b.hidden = !g('btx-frappe').checked || !(p || r);
+  txt('btx-t-parti', p.slice(-60)); txt('btx-t-reste', r);
+  clearTimeout(bxTamponT);
+  if (r) bxTamponT = setTimeout(async () => {
+    let j = null;
+    try { j = await (await fetch('api/be/cw?client=' + TX_CLIENT)).json(); } catch (x) {}
+    if (j && j.ok !== false) bxTamponRend(j.tampon);
+  }, 300);
 }
 /** Voice memory [n] on the air: the PTT taken for it, released by SatMe at its end (or by PTT, Échap, as always). */
 async function bxVoixJoue(n) {
@@ -19369,6 +21191,7 @@ async function bxVoixJoue(n) {
 function bxAidesRend() {
   const j = BX; if (!j || !j.ok) return;
   g('btx-cwm').hidden = j.mode !== 'cw';
+  bxTamponRend(j.tampon);
   if (document.activeElement !== g('btx-lui')) g('btx-lui').value = j.lui || '';
   if (document.activeElement !== g('btx-rst')) g('btx-rst').value = j.rst || '599';
   const mh = (j.memoiresCw || []).map((m, i) => '<button type="button" data-n="' + (i + 1) + '" title="' + esc(m.texte) + ' (Alt+' + (i + 1) + ')">' + (i + 1) + ' · ' + esc(m.nom) + '</button>').join('');
@@ -19426,7 +21249,7 @@ function bxoRend() {
       ve.innerHTML = h; ve.dataset.h = h;
       ve.querySelectorAll('button[data-r]').forEach(b => b.onclick = () => bxoEnregistre(+b.dataset.r));
       ve.querySelectorAll('button[data-e]').forEach(b => b.onclick = () => { try { new Audio('api/be/voix.wav?n=' + b.dataset.e + '&t=' + Date.now()).play(); } catch (x) {} });
-      ve.querySelectorAll('button[data-x]').forEach(b => b.onclick = () => { if (confirm('Effacer la mémoire vocale ' + b.dataset.x + ' ?')) bxRegle('voixEfface=' + b.dataset.x); });
+      ve.querySelectorAll('button[data-x]').forEach(b => b.onclick = async () => { if ((await msgDemande('Effacer la mémoire vocale ' + b.dataset.x + ' ?'))) bxRegle('voixEfface=' + b.dataset.x); });
     }
   }
   // The journal of overs.
@@ -19554,7 +21377,7 @@ async function httpsRegle(q) {
   majHttps();
 }
 async function httpsRegen() {
-  if (!confirm('Faire un nouveau certificat ? Les navigateurs qui avaient accepté l’ancien préviendront de nouveau.')) return;
+  if (!(await msgDemande('Faire un nouveau certificat ? Les navigateurs qui avaient accepté l’ancien préviendront de nouveau.'))) return;
   try { await fetch('api/https/regenere', { method: 'POST' }); } catch (x) {}
   majHttps();
 }
@@ -19655,7 +21478,7 @@ function ndDetail() {
 }
 function ndOuvre() { txt('nd-msg', ''); ndDetail(); if (!g('nd-dlg').open) g('nd-dlg').showModal(); }
 async function ndAction(quoi, question, ou) {
-  if (question && !confirm(question)) return;
+  if (question && !(await msgDemande(question))) return;
   ou = ou || 'nd-msg';
   txt(ou, '…');
   let j = null;
@@ -19816,7 +21639,7 @@ async function nxRegle(q, ou) {
 async function nxRole(role, a) {
   const n = HX.noeud || {}, m = n.materiel || {};
   if (role === 'emetteur' && a !== (m.tx || 'aucun') && m.txAutorise && a !== 'aucun' &&
-      !confirm('Changer l’émetteur du node pour ' + NX_CARTES[a] + ' ? « Émission autorisée » sera décochée : il faudra la recocher sur le node lui-même.')) { nxRend(); return; }
+      !(await msgDemande('Changer l’émetteur du node pour ' + NX_CARTES[a] + ' ? « Émission autorisée » sera décochée : il faudra la recocher sur le node lui-même.'))) { nxRend(); return; }
   txt('nx-roles-msg', '…');
   const j = await nxRegle(role + '=' + enc(a));
   if (j && j.ok !== false) {
@@ -19868,7 +21691,7 @@ async function nxPiConfirme() {
   HX.t.noeud = 0; await ticTete();
 }
 async function nxOublie() {
-  if (!confirm('Oublier ce SatMe-Node ? La DATV revient au MiniTiouner de ce PC ; il faudra son code pour l’associer de nouveau.')) return;
+  if (!(await msgDemande('Oublier ce SatMe-Node ? La DATV revient au MiniTiouner de ce PC ; il faudra son code pour l’associer de nouveau.'))) return;
   try { await fetch('api/datv/noeud?adresse=&code=', { method: 'POST' }); } catch (x) {}
   nxChangeOuvert = false; txt('nx-assoc-msg', ''); HX.t.noeud = 0; await ticTete();
 }
@@ -19884,7 +21707,7 @@ async function ticTete() {
     hxLit('sdr', 'api/sdr', 3000), hxLit('datv', 'api/datv', 10000), hxLit('lien', 'api/lien', 15000), hxLit('rig', 'api/rigctld', 5000),
     hxLit('mol', 'api/molette?ctx=' + enc(molVue()), 2000), hxLit('ann', 'api/annonces', 3000),
     hxLit('noeud', 'api/noeud', 3000), hxLit('ctl', 'api/emission/controle?client=' + TX_CLIENT, 2000),
-    hxLit('ptx', 'api/poste/emission?client=' + TX_CLIENT, 1000), hxLit('btx', 'api/be/emission?client=' + TX_CLIENT, 1000)]);
+    hxLit('ptx', 'api/poste/emission?client=' + TX_CLIENT, 1000), hxLit('btx', 'api/be/emission?client=' + TX_CLIENT, 1000), hxLit('cwtx', 'api/cw/tx', 1000)]);
   ndRend(); nxRend();
   if (HX.ptx && !pxTenu) { PX = HX.ptx; pxRend(); }
   if (HX.btx && !bxTenu) { BX = HX.btx; bxRend(); }
@@ -19899,9 +21722,10 @@ function emissionsEnCours() {
   if (HX.iq && HX.iq.actif) l.push('calibration I/Q');
   if (HX.ptx && HX.ptx.emet) l.push('IC-9700');
   if (HX.btx && HX.btx.emet) l.push('BLU Pluto');
-  // « Trafic satellite »: its APRS beacon armed for this pass (its overs show as the IC-9700 keyed).
-  if (typeof LEO !== 'undefined' && LEO && LEO.balise && LEO.balise.armee) l.push('balise APRS armée');
+  if (HX.cwtx && HX.cwtx.emet) l.push('CW' + (HX.cwtx.voieSimulee ? ' (simulé)' : ''));
   if (typeof LEO !== 'undefined' && LEO && LEO.emet && !(HX.ptx && HX.ptx.emet)) l.push('Trafic satellite' + (LEO.simule ? ' (simulé)' : ''));
+  // EME (JT65 or the echo test): on the air or waiting for its period.
+  if (typeof EME !== 'undefined' && EME && EME.tx && (EME.tx.emet || EME.tx.restantes > 0) && !(HX.ptx && HX.ptx.emet)) l.push('EME' + (EME.tx.simulation ? ' (simulé)' : ''));
   // FT8/FT4 armed (its own poll, api/ft8/tx): keyed in its next slot.
   if (typeof F8TX !== 'undefined' && F8TX && F8TX.arme && !(HX.ptx && HX.ptx.emet)) l.push((F8TX.mode || 'FT8') + (F8TX.simule ? ' (simulé)' : ' armé'));
   return l;
@@ -19956,6 +21780,22 @@ function rendTete() {
   const d = HX.datv;
   sb('sb-datv', d && d.actif ? (d.verrouille ? 'ok' : 'info') : '', d && d.ok !== false ? (d.actif ? d.libelle + (d.verrouille && d.mer != null ? ' · MER ' + fr1(d.mer) + ' dB' : '') : 'arrêtée') : '—');
   sb('sb-cat', c && c.connecte ? 'ok' : '', c ? (c.connecte ? c.modele + (c.simule ? ' (simulé)' : '') : 'non connecté') : '—');
+  // The poste's link, in words, on hover (the model is in the pill).
+  if (c && c.connecte && g('sb-cat').className.indexOf('warn') < 0) g('sb-cat').title = 'Le poste : ' + c.modele + (c.statut ? ' · ' + c.statut : '') + (c.liaison ? ' · ' + c.liaison : '') + ' (clic : connecter ou déconnecter ; réglages : Réglages › Poste et rotor)';
+  // The radio part of the strip: satellite, RX, TX, mode (BandeauEtatJs; read only). The same markup serves the header on a phone and Facile's.
+  if (!window.SATME_TELEPHONE) {
+    document.querySelectorAll('.bd:not([data-pret])').forEach(e => { e.innerHTML = beHtml(); e.dataset.pret = '1';
+      e.addEventListener('click', () => {
+        const h = beDetail(E, { T: APT, maintenant: Date.now(), prochain: window.__bdProchain || null }), pf = g('fc-bd-pop');
+        // In Facile the page's popover is hidden with the rest of the page: its own card, inside.
+        if (pf && e.closest('#facile')) { pf.hidden = !pf.hidden; if (!pf.hidden) { pf.innerHTML = h; pf.style.top = (e.getBoundingClientRect().bottom + 6) + 'px'; } }
+        else if (!g('pop').hidden && popDe === e) popCache(); else popMontre(e, h, true); }); });
+    document.addEventListener('click', ev => { const pf = g('fc-bd-pop'); if (pf && !pf.hidden && !ev.target.closest('.bd, #fc-bd-pop')) pf.hidden = true; });
+    window.__bdProchain = p && p.aos ? { nom: p.nom, aos: p.aos } : null;
+    document.querySelectorAll('.bd[data-pret]').forEach(e => { e.title = APT('bd_titre', 'Le satellite suivi, la fréquence RX (descente) et TX (montée) avec le Doppler : lecture seule'); });
+    beMaj(document, E, { T: APT, maintenant: n, prochain: p && p.aos ? { nom: p.nom, aos: p.aos } : null });
+  }
+  pwRend();
   cvBarre();
   const ro = E && E.rotor;
   sb('sb-rot', ro && ro.connecte ? 'ok' : '', ro ? (ro.connecte ? (ro.az != null ? Math.round(ro.az) + '° / ' + Math.round(ro.el) + '°' : 'connecté') : 'non connecté') : '—');
@@ -19980,18 +21820,74 @@ function montreErreurs(b) {
 }
 // The header's « Écouter ici »: its words change, its headphones stay.
 function ecBouton(on) { const b = g('ec-btn'), t = b.querySelector('span'); if (t) t.textContent = on ? 'Écoute en cours' : 'Écouter ici'; b.setAttribute('aria-pressed', on ? 'true' : 'false'); }
-let toastMin = 0;
-function annonce(t, tx) {
-  const e = g('toast'); e.textContent = t; e.classList.toggle('tx', !!tx); e.hidden = false;
-  clearTimeout(toastMin); toastMin = setTimeout(() => e.hidden = true, 3200);
-}
+function annonce(t, tx) { msgAnnonce(t, 3200, tx); }
 /**
  * Échap, the TX pill or the palette: every transmission stopped (DATV, SSTV, the I/Q calibration, the test card).
  * Only stops: nothing here ever starts a transmission.
  */
+// The Ulanzi TC001 clock (AWTRIX 3): what it shows, its address, the test, the station profile and its undoing.
+const HZ_NOMS = { passage: 'Passage (AOS, LOS)', passageFixe: 'Page passage fixe pendant un passage (barre d’élévation, chiffre, LOS ; seuls un contact noté et STOP passent)', freq: 'Fréquence du poste', qso: 'Contacts du jour', ft4: 'Stations FT4', indicateurs: 'Indicateurs (TX, émission automatique, panne)', utc: 'Heure et date en UTC (décoché : heure locale)', icones: 'Icônes des mascottes à gauche (décoché : toute la largeur pour le texte)', azel: 'Azimut et élévation (pendant un passage)', doppler: 'Décalage Doppler', station: 'Indicatif et locator', tx: 'Signe « TX »',
+  notifAos5: 'Message : AOS dans 5 min', notifAos: 'Message : AOS', notifQso: 'Message : contact noté', notifAppel: 'Message : une station m’appelle', notifStop: 'Message : STOP', humour: 'Blagues des mascottes', salutations: 'Bienvenue / au revoir' };
+const HZ_APPS = { satme_passage: 'passage', satme_freq: 'fréquence', satme_qso: 'contacts', satme_ft: 'FT4', satme_libre: 'ligne libre', satme_heure: 'heure', satme_date: 'date', satme_azel: 'azimut/élévation', satme_doppler: 'Doppler', satme_station: 'indicatif', satme_tx: 'TX' };
+async function hzLis() {
+  let j = null; try { j = await (await fetch('api/horloge')).json(); } catch (x) { return; }
+  if (!j || !j.present) { g('hz-carte').hidden = true; return; }
+  if (document.activeElement !== g('hz-adresse')) g('hz-adresse').value = j.adresse;
+  g('hz-actif').checked = !!j.actif;
+  if (document.activeElement !== g('hz-style')) g('hz-style').value = j.style || 'normal';
+  if (document.activeElement !== g('hz-vitesse')) g('hz-vitesse').value = j.vitesse || 100;
+  txt('hz-module', j.module ? '' : '· le module « Horloge » est coupé (Réglages › Modules)');
+  txt('hz-etat', (j.actif ? j.etat : 'désactivée') + (j.version ? ' · AWTRIX ' + j.version : '') + (j.icones ? ' · ' + j.icones : '') + (j.valide || !j.adresse ? '' : ' · adresse refusée (réseau local seulement)'));
+  g('hz-options').innerHTML = Object.keys(HZ_NOMS).map(k => '<label class="petit"><input type="checkbox" data-hz="' + k + '"' + (j.options[k] ? ' checked' : '') + ' onchange="hzRegle(\'opt_' + k + '=\' + (this.checked ? 1 : 0))"> ' + HZ_NOMS[k] + '</label>').join('');
+  g('hz-durees').innerHTML = (j.apps || []).map(a => '<label class="petit">' + (HZ_APPS[a] || a) + ' <input type="number" min="2" max="30" value="' + j.durees[a] + '" style="width:52px" onchange="hzRegle(\'duree_' + a + '=\' + this.value)"></label>').join('');
+  g('hz-apercu').innerHTML = (j.apercu || []).length ? j.apercu.map(a => esc(a.texte) + ' <span style="color:' + a.couleur + '">■</span>').join('<br>') : 'rien pour l’instant';
+  txt('hz-profil', j.profil || ''); g('hz-retablir').disabled = !j.sauvegarde;
+}
+async function hzRegle(q) {
+  try {
+    const j = await (await fetch('api/horloge?' + q, { method: 'POST' })).json();
+    if (j && j.ok === false) { txt('hz-etat', msgRaison(j)); }
+    else if (j && j.dit) txt('hz-profil', j.dit);
+  } catch (x) { txt('hz-etat', 'pas de réponse'); }
+  hzLis();
+}
+setInterval(() => { if (!g('v-reglages').hidden) hzLis(); }, 3000); hzLis();
+// The clock's own screen, 32×8 LEDs drawn as 8-pixel squares: read once a second, only while this card is on screen.
+async function hzEcran() {
+  const c = g('hz-ecran'); if (!c || document.hidden || g('v-reglages').hidden || g('hz-carte').hidden) return;
+  let a = null; try { a = await (await fetch('api/horloge/ecran')).json(); } catch (x) { return; }
+  const x = c.getContext('2d'); x.fillStyle = '#000'; x.fillRect(0, 0, c.width, c.height);
+  if (!Array.isArray(a) || a.length < 256) { x.fillStyle = '#7a8696'; x.font = '13px sans-serif'; x.fillText('Écran indisponible : activer l’horloge et vérifier son adresse', 8, 36); return; }
+  for (let i = 0; i < 256; i++) { const v = a[i]; x.fillStyle = 'rgb(' + ((v >> 16) & 255) + ',' + ((v >> 8) & 255) + ',' + (v & 255) + ')'; x.fillRect((i % 32) * 8 + 1, ((i / 32) | 0) * 8 + 1, 6, 6); }
+}
+setInterval(hzEcran, 1000);
+// The Yeelight light strip: address, the test, the maximum brightness and one box per effect.
+const YL_NOMS = { emission: 'En émission : rouge dès qu’un poste émet (tous les modes), l’état d’avant au relâchement',
+  passage: 'Passage en couleur : la teinte suit l’élévation du satellite suivi ; bleu froid en éclipse, jaune au soleil',
+  compte: 'Compte à rebours : une pulsation qui s’accélère pendant les 2 minutes avant le lever du satellite suivi',
+  appel: 'On m’appelle : trois flashs quand une station FT4/FT8 m’appelle',
+  nouveau: 'Nouveau pays, nouveau locator : un arc-en-ciel de 2 secondes à un contact noté' };
+async function ylLis() {
+  let j = null; try { j = await (await fetch('api/led')).json(); } catch (x) { return; }
+  if (!j || !j.present) { g('yl-carte').hidden = true; return; }
+  if (document.activeElement !== g('yl-adresse')) g('yl-adresse').value = j.adresse;
+  if (document.activeElement !== g('yl-lum')) g('yl-lum').value = j.lumMax;
+  g('yl-actif').checked = !!j.actif;
+  txt('yl-etat', j.etat + (j.valide || !j.adresse ? '' : ' · adresse refusée (réseau local seulement)') + (j.trouvees ? ' · trouvée(s) : ' + j.trouvees : ''));
+  if (!g('yl-options').contains(document.activeElement)) g('yl-options').innerHTML = Object.keys(YL_NOMS).map(k => '<label class="petit"><input type="checkbox"' + (j.options[k] ? ' checked' : '') + ' onchange="ylRegle(\'opt_' + k + '=\' + (this.checked ? 1 : 0))"> ' + YL_NOMS[k] + '</label>').join('');
+}
+async function ylRegle(q) {
+  try {
+    const j = await (await fetch('api/led?' + q, { method: 'POST' })).json();
+    if (j && j.ok === false) { txt('yl-etat', msgRaison(j)); return; }
+    if (j && j.trouveesListe && j.trouveesListe.length && !g('yl-adresse').value) g('yl-adresse').value = j.trouveesListe[0];
+  } catch (x) { txt('yl-etat', 'pas de réponse'); }
+  ylLis();
+}
+setInterval(() => { if (!g('v-reglages').hidden) ylLis(); }, 3000); ylLis();
 async function arretEmissions() {
   const avant = emissionsEnCours(), inconnu = !HX.dtx && !HX.stx;
-  const l = ['api/ft8/tx?arret=1&client=' + TX_CLIENT, 'api/trafic-sat?arret=1&client=' + TX_CLIENT, 'api/datv/emission/arrete', 'api/sstv/emission/arrete', 'api/mire/stop', 'api/poste/emission/arrete?client=' + TX_CLIENT, 'api/be/emission/arrete?client=' + TX_CLIENT];
+  const l = ['api/aprs/auto?arret=1', 'api/ft8/tx?arret=1&client=' + TX_CLIENT, 'api/trafic-sat?arret=1&client=' + TX_CLIENT, 'api/datv/emission/arrete', 'api/sstv/emission/arrete', 'api/mire/stop', 'api/poste/emission/arrete?client=' + TX_CLIENT, 'api/be/emission/arrete?client=' + TX_CLIENT, 'api/cw/tx/stop', 'api/eme/tx?action=stop', 'api/vara/session/stop'];
   if (!HX.iq || HX.iq.actif) l.push('api/iq/arrete');
   pxTenu = false; pxVie(false);
   bxTenu = false; bxVerrouille = false; bxCwAuto = false; bxVie(false); { const b = g('btx-ptt'); if (b) b.classList.remove('on'); }
@@ -20160,9 +22056,9 @@ g('man').addEventListener('click', e => {
   else if (r) { e.preventDefault(); manChoisit(+r.dataset.res); }
   else if (l) { e.preventDefault(); manVa(l.dataset.ancre, true); }
 });
-// Before every other keyboard handler: F1 opens; while open, Escape is the manual's alone (clears the search, then closes).
+// Before every other keyboard handler: F1 opens (except on the CW tab, where F1 is the first memory); while open, Escape is the manual's alone (clears the search, then closes).
 window.addEventListener('keydown', e => {
-  if (e.key === 'F1') { e.preventDefault(); e.stopImmediatePropagation(); manOuvre(); return; }
+  if (e.key === 'F1' && !(typeof cw2Ouvert === 'function' && cw2Ouvert())) { e.preventDefault(); e.stopImmediatePropagation(); manOuvre(); return; }
   if (g('man').hidden || e.key !== 'Escape') return;
   // A dialog opened over the manual (Ctrl+K…): its Escape, as everywhere else.
   if (document.querySelector('dialog[open]')) return;
@@ -20355,6 +22251,14 @@ g('pal-l').addEventListener('click', e => { const i = e.target.closest('.pal-i')
 g('pal').addEventListener('click', e => { if (e.target === g('pal')) g('pal').close(); });
 g('aide-dlg').addEventListener('click', e => { if (e.target === g('aide-dlg')) g('aide-dlg').close(); });
 setInterval(ticTete, 2000); setInterval(rendTete, 1000); ticTete();
+// The audio waterfalls (ChuteAudioJs): one poller, the source the decoders hear; a click puts a mark and nothing else. Not on the phone's page.
+function caSource() {
+  if (typeof S !== 'undefined' && S && S.actif) return S.appareil && S.appareil.indexOf('Clé SDR') === 0 ? 'sdr' : 'carte';
+  const hx = window.HX || {}; return hx.sdr && hx.sdr.actif ? 'sdr' : 'carte';
+}
+if (!window.SATME_TELEPHONE) caAuto(document, { texte: APT, source: caSource,
+  ton: () => (g('facile') && g('facile').offsetParent !== null && FDEC.W && FDEC.W.ton) || (CW && CW.ton) || 700 });
+else document.querySelectorAll('.ca-slot').forEach(e => { e.hidden = true; });
 
 lienRotor(); irMontre();
 // The tab from the address (#carnet, a bookmark), else the last one seen.
@@ -20407,7 +22311,7 @@ function modRend() {
 async function modPost(q) {
   let j = await post('api/modules?' + q);
   if (j && j.enMarche) {
-    if (!confirm(j.nom + ' reçoit ou émet en ce moment : l’arrêter (le récepteur est rendu) et le désactiver ?')) { modVu = ''; modRend(); return null; }
+    if (!(await msgDemande(j.nom + ' reçoit ou émet en ce moment : l’arrêter (le récepteur est rendu) et le désactiver ?'))) { modVu = ''; modRend(); return null; }
     j = await post('api/modules?' + q + '&force=1');
   }
   modVu = '';
@@ -20426,7 +22330,7 @@ else try { const n = localStorage.getItem('vue'); if (n) vue(n); } catch (x) {}
   if (q.has('k') || q.has('aide')) { try { history.replaceState(null, '', location.pathname + location.hash); } catch (x) {} setTimeout(() => q.has('k') ? palette() : aideClavier(), 300); }
   // « pc?pointage=1 »: the DATV tab's pointing view at once (a phone on the mast).
   if (q.has('pointage')) setTimeout(() => { vue('datv'); dPtOuvre(); }, 300); }
-tic(); chargeListe(); chargePorts(); chargeSatellites();
+tic(); chargeListe(); chargePorts(); chargeSatellites(); msLis(); preLis();
 setInterval(chargeSatellites, 600000);
 setInterval(tic, 1000);
 setTimeout(majFlux, 300);
@@ -20469,12 +22373,17 @@ ${DemarragePagePc.JS}
 ${BalisesQo100Js.JS}
 ${IssDirectJs.JS}
 ${SoleilQo100Js.JS}
+${VaraSatJs.JS}
 ${AstreRotorJs.JS}
 ${IssOeilNuJs.JS}
 ${MessagesAprsJs.JS}
 ${FrequencesJs.JS}
 ${ApparencePagePc.JS}
+${FacilePagePc.JS}
+${FacileDecodeurPc.JS}
+${FacileCwEmissionPc.JS}
 ${GuidePagePc.JS}
+${MissionJs.CODE}
 ${FenetreTxPc.JS}
 </script>
 </body></html>

@@ -53,6 +53,12 @@ object FichesSat {
             "Un des tout premiers relais FM accessibles avec un simple portatif.", taille = "Microsatellite, cube de 15 cm"),
         // Format : plateforme Yubileiny restée attachée à l’étage Briz-KM — https://space.skyrocket.de/doc_sdat/dosaaf-85.htm ,
         // https://www.amsat.org/two-way-satellites/rs-44/
+        // Sources (consultées le 15 novembre 2026) : SatNOGS DB et le fil de lancement de libre.space (Soyouz-2.1b/Fregat-M, Vostotchny, 28 décembre 2025 ; 437,180 MHz, GMSK 4 800) ; Sonik (exploitant Sputnix).
+        Fiche("rs90", "RS-90 (Luča-1)", listOf(67287), listOf("RS-90", "RS90", "LUCA", "LUČA-1", "LUCA-1", "RS90S"),
+            listOf(),
+            "Russie et Monténégro (d'après les sources consultées)", "Sputnix, avec Montenegro Space Research (d'après Sonik ; SatNOGS ne le dit pas)", "28 décembre 2025 (Soyouz-2.1b/Fregat-M, Vostotchny)",
+            "Satellite portant un émetteur radioamateur (indicatif RS90S) : télémesure GMSK à 4 800 bit/s sur 437,180 MHz d'après SatNOGS", "Orbite basse",
+            "Les sources consultées divergent sur ses modes : SatNOGS donne de la télémesure GMSK, aucune ne confirme de SSTV."),
         Fiche("rs44", "RS-44 (DOSAAF-85)", listOf(44909), listOf("RS-44", "DOSAAF-85", "DOSAAF"),
             listOf(),
             "Russie", "DOSAAF (Russie)", "26 décembre 2019",

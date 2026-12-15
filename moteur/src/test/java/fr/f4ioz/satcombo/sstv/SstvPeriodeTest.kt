@@ -10,6 +10,8 @@ package fr.f4ioz.satcombo.sstv
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.After
+import org.junit.Before
 import org.junit.Test
 import kotlin.math.abs
 
@@ -20,6 +22,13 @@ import kotlin.math.abs
  * one in four (20261023_012254: mark 24, 85 elsewhere; 20261024_034726: 49).
  */
 class SstvPeriodeTest {
+
+    // These measure the decoder's exactness on clean, noise-free, hard-edged signals: the band-pass
+    // ([BandePasseSstv]) rounds such edges a little (and is tested in BandePasseSstvTest, on the real corpus).
+    private var bandeAvant = true
+    @Before fun sansBande() { bandeAvant = RedecodageSstv.bandeParDefaut; RedecodageSstv.bandeParDefaut = false }
+    @After fun rendLaBande() { RedecodageSstv.bandeParDefaut = bandeAvant }
+
 
     private val fs = 11_025
     private val r36 = SstvMode.byName("Robot 36")!!

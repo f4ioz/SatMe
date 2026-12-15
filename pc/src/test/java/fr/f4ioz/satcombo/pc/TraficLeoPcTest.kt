@@ -29,7 +29,7 @@ import java.util.concurrent.atomic.AtomicLong
 /**
  * « Trafic satellite » on the simulated IC-9700: nothing keyed by itself,
  * each over keyed once and released, the module's guards on every keying,
- * SO-50's arming tone put back, the APRS beacon for one pass only. No port,
+ * SO-50's arming tone put back, APRS one frame per click and no beacon. No port,
  * no card opened.
  */
 class TraficLeoPcTest {
@@ -74,7 +74,7 @@ class TraficLeoPcTest {
         val st = station()
         val p = EmissionPostePc(st, { null }, { t }, { _, _ -> fausse })
         val f = TraficLeoPc(st.stockage, p, dossier, { sit }, { "F4IOZ" }, { "JN18FS" },
-            positionAprs = { 48.8 to 2.3 }, aprsEmis = { tr, _ -> emis += tr },
+            positionAprs = { choix -> if (choix == "exacte" || choix == "floue") 48.8 to 2.3 else null }, aprsEmis = { tr, _ -> emis += tr },
             rearme = { rearmes++ }, tonArme = { ton }, horloge = { t }, simule = { false }, module = { module })
         p.gardeTrafic = { f.garde() }
         return Triple(st, p, f)
@@ -187,32 +187,50 @@ class TraficLeoPcTest {
         assertFalse(st.posteSimule!!.transmitting)
     }
 
-    @Test fun aprs_par_l_iss_et_balise_d_un_passage() {
+    @Test fun aprs_par_l_iss_une_trame_par_clic_et_position_choisie() {
         val (st, _, f) = montage()
         f.vie()
         // Not an APRS transmitter: refused.
-        assertNotNull(f.envoieAprs("position", "", ""))
+        assertNotNull(f.envoieAprs("position", "", "", "exacte"))
         sit = TraficLeoPc.Situation(25544, "ISS", 30.0, iss, 145_826_500L, t - 60_000L, t + 300_000L, 60.0)
-        assertNull(f.envoieAprs("position", "", ""))
+        // A position frame without a choice for this frame: refused, nothing keyed. Same for « aucune » and the default.
+        assertNotNull(f.envoieAprs("position", "", ""))
+        assertNotNull(f.envoieAprs("position", "", "", "aucune"))
+        assertNotNull(f.action(mapOf("aprs" to "position")))
+        assertTrue(st.posteSimule!!.commandesPtt.isEmpty())
+        assertNull(f.envoieAprs("position", "", "", "exacte"))
         joueJusquauBout(f)
         assertEquals(1, emis.size)
         assertEquals(listOf("ARISS"), emis[0].relais.map { it.indicatif })
+        assertTrue(String(emis[0].info, Charsets.ISO_8859_1).startsWith("="))
         // Too soon after: refused.
         assertNotNull(f.envoieAprs("statut", "", "73"))
-        // The beacon: armed for this pass, twice at most, gone at LOS.
-        assertNull(f.armeBalise(60, 2))
+        // A status or a message carries no position at all.
+        t += 40_000; f.vie()
+        assertNull(f.envoieAprs("statut", "", "73"))
+        joueJusquauBout(f)
+        t += 40_000; f.vie()
+        assertNull(f.envoieAprs("message", "F6ABC", "bonjour"))
+        joueJusquauBout(f)
+        assertEquals(3, emis.size)
+        assertTrue(String(emis[1].info, Charsets.ISO_8859_1).startsWith(">"))
+        assertTrue(String(emis[2].info, Charsets.ISO_8859_1).startsWith(":F6ABC"))
+    }
+
+    @Test fun plus_de_balise_aprs_meme_armee_a_la_main() {
+        val (st, _, f) = montage()
+        sit = TraficLeoPc.Situation(25544, "ISS", 30.0, iss, 145_826_500L, t - 60_000L, t + 300_000L, 60.0)
+        // The old « armer la balise » request is not an action any more.
+        f.vie()
+        assertNotNull(f.action(mapOf("balise" to "1", "intervalle" to "60", "max" to "2")))
+        assertTrue(f.json().let { !it.has("balise") })
+        // A whole pass with the page there: nothing leaves, no key.
         var n = 0
         while (t < sit.losMs!! + 5_000 && n++ < 100_000) { t += 20; f.vie(); f.tic() }
-        assertEquals(3, emis.size)
-        assertFalse(f.balise.armee)
-        assertFalse(st.posteSimule!!.transmitting)
-        // Armed again, then the page goes quiet: disarmed, nothing sent.
-        sit = sit.copy(aosMs = t, losMs = t + 300_000L)
-        assertNull(f.armeBalise(60, 4))
-        t += 16_000
-        repeat(1_000) { t += 20; f.tic() }
-        assertFalse(f.balise.armee)
-        assertEquals(3, emis.size)
+        assertTrue(emis.isEmpty())
+        assertTrue(st.posteSimule!!.commandesPtt.isEmpty())
+        assertFalse(f.emet)
+        assertTrue(TraficLeoPc::class.java.declaredMethods.none { it.name.contains("Balise", ignoreCase = true) })
     }
 
     @Test fun memoire_vocale_enregistree_puis_jouee() {
@@ -236,17 +254,5 @@ class TraficLeoPcTest {
         assertFalse(ModulesStation.actif(st, ModulesStation.TRAFIC))
         // No profile switches it on.
         assertTrue(ModulesStation.TRAFIC in ModulesStation.profil("tout")!!)
-    }
-
-    @Test fun balise_kiss_jamais_gardee_d_un_demarrage_a_l_autre() {
-        val st = station()
-        val k = KissPc(st, AprsPc(File(dossier, "aprs"), { "" }))
-        // No ISS pass known: arming refused, the box stays unticked.
-        assertNotNull(k.armeBalise(true))
-        assertFalse(st.settings.aprsBaliseIss)
-        // Ticked from a stored setting (a backup, a previous run): unticked at the first look.
-        st.settings.aprsBaliseIss = true
-        kotlinx.coroutines.runBlocking { k.tic() }
-        assertFalse(st.settings.aprsBaliseIss)
     }
 }

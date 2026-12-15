@@ -79,34 +79,10 @@ class TraficSatelliteTest {
         assertTrue(TraficSatellite.conseils(TraficSatellite.Genre.APRS).any { it.contains("ARISS") })
     }
 
-    @Test fun balise_d_un_seul_passage() {
-        val b = TraficSatellite.Balise()
-        val aos = 1_000_000L; val los = aos + 600_000L
-        // Too early: refused.
-        assertNotNull(b.arme(25544, aos, los, aos - 40 * 60_000L))
-        assertNull(b.arme(25544, aos, los, aos - 60_000L))
-        assertTrue(b.armee)
-        b.intervalleMs = 10_000L
-        assertEquals(TraficSatellite.Balise.INTERVALLE_MIN_MS, b.intervalleMs)
-        b.max = 2
-        // Before AOS, or low: not due.
-        assertFalse(b.due(aos - 1, 30.0, 0))
-        assertFalse(b.due(aos + 1_000, 5.0, 0))
-        assertTrue(b.due(aos + 1_000, 12.0, 0))
-        // The satellite's own lowest elevation wins when higher.
-        assertFalse(b.due(aos + 1_000, 12.0, 20))
-        b.emise(aos + 1_000)
-        assertFalse(b.due(aos + 30_000, 30.0, 0))
-        assertTrue(b.due(aos + 61_000, 30.0, 0))
-        b.emise(aos + 61_000)
-        // The count reached: disarmed.
-        assertFalse(b.armee)
-        // LOS, or another satellite: disarmed.
-        b.arme(25544, aos, los, aos)
-        assertFalse(b.expire(aos + 10, 25544))
-        assertTrue(b.expire(aos + 10, 27607))
-        b.arme(25544, aos, los, aos)
-        assertTrue(b.expire(los, 25544))
-        assertFalse(b.armee)
+    @Test fun plus_de_balise_dans_le_moteur() {
+        // The beacon armed for a pass is gone: no class of that name, one frame is one click.
+        assertTrue(TraficSatellite::class.java.declaredClasses.none { it.simpleName == "Balise" })
+        assertTrue(TraficSatellite.conseils(TraficSatellite.Genre.APRS).any { it.contains("aucune balise") })
     }
+
 }

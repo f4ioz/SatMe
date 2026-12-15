@@ -266,17 +266,22 @@ class AutoPiloteSstvPc(
         if (fin - de > CampagneSstv.DUREE_MAX_MS) fin = de + CampagneSstv.DUREE_MAX_MS
         val tous = station.emetteursDe(catnum)
         // An SSDV activity, or a satellite that sends SSDV only: its SSDV decoder ticked, SSTV's not.
-        val ssdv = a.type == ActivitesAVenir.Type.SSDV || imagesDe(catnum, tous) == "SSDV"
+        val contact = a.type == ActivitesAVenir.Type.CONTACT
+        val ssdv = !contact && (a.type == ActivitesAVenir.Type.SSDV || imagesDe(catnum, tous) == "SSDV")
         val emetteur = if (b.freqHz > 0) "" else {
             val l = tous.filter { it.alive && it.downlinkLowHz != null }
-            (l.firstOrNull { ssdv && emetSsdv(it) } ?: l.firstOrNull { (it.description + " " + it.mode.orEmpty()).contains("SSTV", true) }
+            // A school contact (ARISS): the FM voice downlink, the ISS's 145.800 MHz first.
+            val voix = if (!contact) null else l.filter { it.mode.orEmpty().uppercase() in CampagneSstv.MODULATIONS }
+                .let { f -> f.firstOrNull { kotlin.math.abs((it.downlinkLowHz ?: 0L) - 145_800_000L) <= 10_000L } ?: f.firstOrNull() }
+            (voix ?: l.firstOrNull { ssdv && emetSsdv(it) } ?: l.firstOrNull { (it.description + " " + it.mode.orEmpty()).contains("SSTV", true) }
                 ?: l.firstOrNull { it.mode.orEmpty().uppercase() in CampagneSstv.MODULATIONS })?.description
-                ?: return Result.failure(IllegalArgumentException("fréquence non annoncée et aucun émetteur SSTV ou FM connu pour " +
+                ?: return Result.failure(IllegalArgumentException("fréquence non annoncée et aucun émetteur " + (if (contact) "FM" else "SSTV ou FM") + " connu pour " +
                     (sat?.name ?: a.satNom.ifBlank { "ce satellite" }) + " : « Modifier avant… » pour la donner"))
         }
         return CampagneSstv.valide(b.copy(satNom = sat?.name ?: a.satNom.ifBlank { "#$catnum" }, emetteur = emetteur,
             debutMs = de, finMs = fin, elMin = elMin, activite = a.id, activiteSuit = true,
-            chaine = if (ssdv) CampagneSstv.Chaine(sstv = false, ssdv = true) else CampagneSstv.Chaine())).map { it.copy(id = "") }
+            // A contact is voice: the rig, the mast and the recording, no picture decoder.
+            chaine = if (contact) CampagneSstv.Chaine(sstv = false) else if (ssdv) CampagneSstv.Chaine(sstv = false, ssdv = true) else CampagneSstv.Chaine())).map { it.copy(id = "") }
     }
 
     /**
@@ -310,7 +315,7 @@ class AutoPiloteSstvPc(
         val nouvelles = donnees.campagnes.map { c ->
             if (c.activite.isBlank() || !c.activiteSuit) return@map c
             val a = l.firstOrNull { it.id == c.activite } ?: l.firstOrNull { it.catnum == c.catnum && campagneDe(it)?.id == c.id } ?: return@map c
-            if (a.precision == ActivitesAVenir.Precision.INCONNUE || (a.type != ActivitesAVenir.Type.SSTV && a.type != ActivitesAVenir.Type.SSDV)) return@map c
+            if (a.precision == ActivitesAVenir.Precision.INCONNUE || (a.type != ActivitesAVenir.Type.SSTV && a.type != ActivitesAVenir.Type.SSDV && a.type != ActivitesAVenir.Type.CONTACT)) return@map c
             val n = depuisActivite(a, c.catnum).getOrNull() ?: return@map c
             if (n.debutMs == c.debutMs && n.finMs == c.finMs && n.aConfirmer == c.aConfirmer && a.id == c.activite) return@map c
             change = true

@@ -282,6 +282,7 @@ Content-Type: image/png
 | `direct-large` | JSON | — | [QO-100's wide band](#qo-100s-wide-band) and your reception, while the DATV receiver is on, only when ticked |
 | `direct-video`, `direct-soustitres` (+ `PUT …/direct-video/<rendition>/<n>.ts`, and the WebSocket `/ws/direct/station`) | JSON, MPEG-TS | `video/mp2t` | the [fast live](#fast-live-optional-for-a-fast-uplink), only when ticked |
 | `ft8-passage` | multipart | JSON | a journal's pass with its [FT8 / FT4](#ft8--ft4) messages (at a click, or each pass in Automatique) |
+| `telemetrie` | multipart | JSON | a satellite's decoded [telemetry](#telemetry-telemetrie), one document per pass (at a click, or in Automatique at most every N s) |
 
 **`ping`**: `{"type":"ping","version":1,"logiciel":"SatMe-PC/…","types":["sstv-image","planche",…]}`
 (`types`: those not set to « Jamais »). The receiver answers **any 2xx**. If
@@ -336,6 +337,55 @@ due, **one at a time, in order**.
 
 ---
 
+## Telemetry (`telemetrie`)
+
+<!-- Format « telemetrie » v1: the same as the French block of docs/publication-web.fr.md and of the site's docs/api-telemetrie.md. -->
+
+What SatMe-PC decodes from a satellite (HADES-SA's GENESIS, FUNcube…), **one
+document per satellite and per pass**: `POST …/telemetrie` (type
+`telemetrie`, the usual headers, the token). Sent **on click** (the
+**🌐 Publier maintenant** button of the Télémesure tab, the default) or
+**Automatic** (at most one send every N s — 60 s by default, 30 s to
+15 min — and only when a decoder heard something new). It goes through the
+queue: a newer version of a pass replaces the one still waiting; refused
+with a 403, it leaves the queue.
+
+Body: the usual v1 multipart (`meta`: the envelope; `fichier`:
+`telemetrie.json`, `application/json`); a receiver also takes the bare JSON
+document. **4 MB at most.** The fields (see the French page for the full
+example):
+
+| Field | Type, bounds | Meaning |
+|---|---|---|
+| `version`, `type` | `1`, `"telemetrie"` | required |
+| `t` | integer, ms UTC | when the document was made (required) |
+| `satellite.nom` | text, 40 chars | required; `norad` (1–999999) when known |
+| `passage` | object | `aos`, `los` (ms UTC), `elevationMax` (°), `trace`: at most 120 pairs `[azimuth 0–360, elevation −5–90]`, `cle`: the pass's name |
+| `reception` | object | `mode` (text, 24), `debit` (bit/s), `snrDb`, `derniere` (ms UTC: last frame) |
+| `compteurs` | integers ≥ 0 | `paquets`, `trames`, `crcFaux`, `ssdv`, `images`, `voix` (of the pass) |
+| `series` | at most 64 | one decoded value: `cle` (`[A-Za-z0-9_.:-]`, 48), `nom`/`nomEn` (60), `groupe`/`groupeEn` (40), `unite` (12), `points`: at most 720 pairs `[ms UTC, number]`, over 24 h |
+| `etats` | at most 40 | a value in words: `texte`/`texteEn` (80), `niveau` `ok`, `alerte` or `info` |
+| `images` | at most 8 | an SSDV picture, whole or partial: `numero`, `pourcent` (0–100), `complete`, `jpeg`: a JPEG thumbnail in base64 (320 px from SatMe-PC, **200 KB** at most decoded) |
+| `sons` | at most 8 | `genre` `voix` (a Codec2 message replayed) or `extrait` (a few seconds of the signal); `type` `audio/ogg` (Ogg/Opus) or `audio/wav`; `donnees` in base64, **400 KB** at most; `duree` (s), `titre` (80) |
+| `journal` | at most 50 | `t`, `texte`/`texteEn` (160), `niveau` |
+
+What is sent is set in Réglages › Services en ligne › Site web (boxes
+**courbes**, **images SSDV**, **messages vocaux**, **extrait du signal** —
+the last one unticked by default): a part unticked is absent from the
+document. **Nothing about the station**: no callsign, no position, no
+address; only what the satellite sent and when (the pass's track is in
+azimuth and elevation, without a place).
+
+SatMe's site (the `site` module) reads each field as above, ignores the
+others, writes the pictures again (no metadata), checks the sounds by their
+first bytes, keeps 24 h by default and answers `201`, `400` (unreadable),
+`403` (« Télémétrie en direct » unticked), `413` (too large), `415` (a medium
+of the wrong kind), `429` (too many sends). The full example, the one
+SatMe-PC makes and the site takes (tested on both sides):
+`docs/exemples/publication-web/telemetrie.json`.
+
+---
+
 ## Live data (optional)
 
 Under **En direct**, each part is ticked on its own (nothing by default). No
@@ -350,6 +400,9 @@ password or a key.
 | `direct-spectre` | JSON `{"type","version","centreHz","largeurHz","minDb","maxDb","bins"}`: `bins` = 1024 bytes in base64, 0 = `minDb`, 255 = `maxDb` | 1 to 10 s, while the SDR is on QO-100 |
 | `direct-datv-image` | multipart, `fichier` = JPEG ≤ 190 KB, 640 px | while the DATV receiver is locked |
 | `direct-sstv-image` | multipart, `fichier` = JPEG | every 5 s during an auto-pilot pass, when the picture changed |
+| `direct-ssdv` | multipart, `meta` (`sat`, `indicatif`, `cle`, `numeroImage`, `recus`, `total`, `pourcent`, `paquets`, `lignes`, `mode`, `debit`, `freqHz`, `niveauDb`, `snrDb`, `tele`…) + `fichier` = JPEG so far | « Digital reception »: each SSDV packet received, at most every 3 s |
+| `direct-voix` | multipart, `meta` (`nom`, `sat`, `debut`, `duree`, `manquants`) + `fichier` = Ogg/Opus (`audio/ogg`, 24 kb/s) or, without ffmpeg's libopus, WAV (8 kHz) | « Digital reception »: each Codec2 voice message once ended (made by libcodec2, never played by itself on the site) |
+| `direct-phonie` | JSON `{"type","version","id","t","dureeMs","mode","langue","conf","texte","elements","de"}` — one over written out by « Phonie → texte »: `texte` (ham radio's writing, 280 characters at most), `mode` (the satellite, 8 characters at most), `elements` (12 at most: `g` = `INDICATIF`, `CARRE` or `REPORT`, `v` its value, `d`/`f` its place in the text; for a callsign: `c` = `sur`, `probable` or `incertain`, `dit` what was said, `p` another reading proposed), `de` who spoke. The same message as TellusMe's `soustitres`. Never any sound, frequency or raw engine text | « Sous-titres de la phonie » (off by default): one over every 2 s at most; nothing while SatMe-PC transmits nor while « Phonie → texte » is off; never to a folder. 403 when the site does not show them (tried again 2 min later), 404/415 when the site does not know the type (left alone for a day) |
 | `direct-efface` | JSON `{"type","version","t"}` | the **Effacer le direct** button: forget all live data |
 
 `pilote`: `{"maitre": bool, "prochain": {"campagne","sat","aos","los","el"}, "enCours": {…, "phase","mode","images","elMaintenant","azMaintenant","image": {"phase","progression","mode","prochaine"}}, "derniere": {"sat","utc","mode"}}` (times in UTC ms).

@@ -28,7 +28,7 @@ object Annonces {
         RAPPEL_EMISSION("« Émission en cours » toutes les N minutes", true),
         LEILA("LEILA entendue sur QO-100", true),
         SSTV("Nouvelle image SSTV", true),
-        APPEL("Mon indicatif décodé (FT8, CW)", true),
+        APPEL("Mon indicatif décodé (FT8, CW, message APRS)", true),
         DATV_VERROU("DATV accrochée / perdue", false),
         DATV_STATION("Station DATV identifiée", true),
         AVION("Fenêtre de diffusion par avion", false),

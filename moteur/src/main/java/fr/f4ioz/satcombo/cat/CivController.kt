@@ -58,6 +58,13 @@ class CivController(private val ports: PortsSerie? = null) : RigDriver {
         /** The modes that have a data variant on the IC-9700: LSB-D, USB-D, FM-D. */
         val MODES_DONNEES = setOf(0x00, 0x01, 0x05)
 
+        /** IC-9700 menu items read by 1A 05 (Icom CI-V Reference Guide): MOD Input > USB MOD Level, and > DATA MOD. */
+        const val MENU_USB_MOD_LEVEL = 113
+        const val MENU_DATA_MOD = 116
+        /** SET > Connectors > USB AF/IF Output > Output Select (0105) and > LAN AF/IF Output > Output Select (0110): 00 = AF, 01 = IF. */
+        const val MENU_USB_OUTPUT_SELECT = 105
+        const val MENU_LAN_OUTPUT_SELECT = 110
+
         /**
          * Many CDC bridges (Icom's included) stay silent until the host
          * raises DTR/RTS: the port opens, writes succeed, nothing comes back.
@@ -89,6 +96,19 @@ class CivController(private val ports: PortsSerie? = null) : RigDriver {
         private set
     @Volatile var dernierRefusMs: Long = 0L
         private set
+
+    /** Consecutive failed writes: at the threshold the port is closed ([EchecsEcriture]). */
+    val echecsEcriture = EchecsEcriture()
+    /** Told when the port was just closed after repeated write failures; the caller reopens it (same adapter). */
+    @Volatile var surPortFerme: () -> Unit = {}
+
+    /** Counts a write; after [EchecsEcriture.SEUIL] failures in a row, closes the port with an explanation. */
+    private fun noteEcriture(ok: Boolean) {
+        if (!echecsEcriture.note(ok)) return
+        close()
+        lastError = t("cat_err_ecriture")
+        runCatching { surPortFerme() }
+    }
     /** Refusals since the link was opened. */
     @Volatile var refus: Int = 0
         private set
@@ -180,6 +200,7 @@ class CivController(private val ports: PortsSerie? = null) : RigDriver {
         lastError = ""
         ouvertMs = System.currentTimeMillis(); derniereReponseMs = ouvertMs
         refus = 0
+        echecsEcriture.remet()
         return true
     }
 
@@ -210,6 +231,7 @@ class CivController(private val ports: PortsSerie? = null) : RigDriver {
     override fun close() {
         runCatching { link?.close() }
         link = null
+        scopeEssaiMs = 0L
         forgetBands()
     }
 
@@ -270,7 +292,9 @@ class CivController(private val ports: PortsSerie? = null) : RigDriver {
      */
     private suspend fun send(bytes: ByteArray): Boolean = withContext(Dispatchers.IO) { fil.withLock {
         val l = link ?: return@withLock false
-        if (!l.write(bytes, 500)) return@withLock false
+        val parti = runCatching { l.write(bytes, 500) }.getOrDefault(false)
+        noteEcriture(parti)
+        if (!parti) return@withLock false
         CatJournal.log(true, bytes, CatDecode.describeCiv(bytes))
         // The rig needs a pause between frames, or it drops some.
         if (pacingMs > 0) kotlinx.coroutines.delay(pacingMs)
@@ -303,7 +327,9 @@ class CivController(private val ports: PortsSerie? = null) : RigDriver {
         // Anything left over belongs to the previous question.
         drain(l)
         val out = frame(cmd, data)
-        if (!l.write(out, 500)) return@withLock emptyList()
+        val parti = runCatching { l.write(out, 500) }.getOrDefault(false)
+        noteEcriture(parti)
+        if (!parti) return@withLock emptyList()
         CatJournal.log(true, out, CatDecode.describeCiv(out))
 
         val frames = collect(l, timeoutMs) { f ->
@@ -366,6 +392,14 @@ class CivController(private val ports: PortsSerie? = null) : RigDriver {
     suspend fun selectVfo(sub: Boolean): Boolean =
         send(frame(0x07, byteArrayOf(if (sub) 0x01 else 0x00)))
 
+    /** Is split on? (CI-V 0x0F asked without data), null when the rig did not say. Read only. */
+    suspend fun readSplit(): Boolean? {
+        if (link == null) return null
+        val frames = exchange(0x0F, expect = 0x0F)
+        val p = CatDecode.payload(frames, radioAddr, controllerAddr, 0x0F) ?: return null
+        return p.lastOrNull()?.let { (it.toInt() and 0xFF) == 1 }
+    }
+
     /** Enable/disable split (cmd 0x0F 01=on / 00=off). For same-band V/V (ISS). */
     suspend fun setSplitOn(on: Boolean): Boolean =
         send(frame(0x0F, byteArrayOf(if (on) 0x01 else 0x00)))
@@ -378,12 +412,135 @@ class CivController(private val ports: PortsSerie? = null) : RigDriver {
     suspend fun setTransmit(on: Boolean): Boolean =
         send(frame(0x1C, byteArrayOf(0x00, if (on) 0x01 else 0x00)))
 
+    /**
+     * CW from the rig's own keyer (CI-V 0x17, « send CW message »): [texte] of 30 characters at most, keyed by the rig at
+     * its CW speed. **Keys the transmitter**: only the CW emission's guards ([fr.f4ioz.satcombo.pc.CwEmissionPc]) call it.
+     */
+    suspend fun envoieMessageCw(texte: String): Boolean =
+        texte.isNotEmpty() && texte.length <= 30 && send(frame(0x17, texte.toByteArray(Charsets.US_ASCII)))
+
+    /** Stops the CW message under way (CI-V 0x17 0xFF): the rig stops keying. */
+    suspend fun arreteMessageCw(): Boolean = send(frame(0x17, byteArrayOf(0xFF.toByte())))
+
+    /** The rig's CW keyer speed (CI-V 0x14 0x0C, two BCD bytes, see [fr.f4ioz.satcombo.cw.emission.RegleCw.civVitesse]). Keys nothing. */
+    suspend fun reglevitesseCw(wpm: Int): Boolean =
+        send(frame(0x14, byteArrayOf(0x0C) + fr.f4ioz.satcombo.cw.emission.RegleCw.civVitesse(wpm)))
+
+    /**
+     * The break-in (BK-IN) of the selected band: CI-V `16 47`, « Send/read the BK-IN function (00=BK-IN OFF, 01=Semi BK-IN ON,
+     * 02=Full BK-IN ON) » (IC-9700 CI-V Reference Guide, command table; the IC-9100's manual lists the same three values).
+     * Without it the rig's keyer (CI-V 17) only sounds the side tone: the guide's note 3 says a CW message goes on the air
+     * « if the [TRANSMIT] or an external TX switch is ON, or the Break-in function is ON ».
+     *
+     * Null when the rig is silent, refuses, answers another value, or is a model whose manual does not document it
+     * ([ModeleIcom.breakIn]): never a value made up. Read only.
+     */
+    suspend fun readBreakIn(): Int? {
+        if (link == null || !modele.breakIn) return null
+        val frames = exchange(0x16, byteArrayOf(0x47), expect = 0x16, expectSub = 0x47)
+        val p = CatDecode.payload(frames, radioAddr, controllerAddr, 0x16, 0x47) ?: return null
+        return p.firstOrNull()?.let { it.toInt() and 0xFF }?.takeIf { it in 0..2 }
+    }
+
+    /** Sets the break-in (`16 47 00/01/02`: off, semi, full). A setting: it keys nothing by itself. False when refused or not documented for the model. */
+    suspend fun setBreakIn(n: Int): Boolean =
+        modele.breakIn && n in 0..2 && send(frame(0x16, byteArrayOf(0x47, n.toByte())))
+
+    /** What the leg that transmits says for CW: satellite mode on, its mode byte, its break-in; null where not read. */
+    data class EtatCwTx(val satellite: Boolean, val mode: Int?, val breakIn: Int?)
+
+    /**
+     * Runs [bloc] with the leg that transmits selected, the receive side selected again after: SUB in satellite mode
+     * (07 D1 … 07 D0), VFO B in split (07 01 … 07 00), else the band in use, untouched. As [readRfPowerTx] does.
+     */
+    suspend fun <T> surVoieTx(bloc: suspend (satellite: Boolean) -> T): T {
+        val sat = readSatelliteMode() == true
+        val split = !sat && readSplit() == true
+        if (sat) selectMainSub(true) else if (split) selectVfo(true)
+        try { return bloc(sat) } finally { if (sat) selectMainSub(false) else if (split) selectVfo(false) }
+    }
+
+    /** The mode and the break-in of the leg that transmits, read together (one selection). */
+    suspend fun readEtatCwTx(): EtatCwTx = surVoieTx { sat -> EtatCwTx(sat, readMode(), readBreakIn()) }
+
+    /** The break-in set on the leg that transmits, then read back there: what the rig says after the write (null: not read). */
+    suspend fun setBreakInTx(n: Int): Pair<Boolean, Int?> = surVoieTx { setBreakIn(n) to readBreakIn() }
+
+    /** The mode of the leg that transmits alone (the receive side keeps its own), its data variant when [donnees]; then read back. */
+    suspend fun setModeTx(mode: Int, donnees: Boolean = false): Pair<Boolean, Int?> = surVoieTx { setModeData(mode, donnees) to readMode() }
+
     /** The RF power level of the band in use (CI-V 0x14 0x0A, 0 to 255), null when not answered. */
     suspend fun readRfPower(): Int? {
         if (link == null) return null
         val frames = exchange(0x14, byteArrayOf(0x0A), expect = 0x14, expectSub = 0x0A)
         return CatDecode.payload(frames, radioAddr, controllerAddr, 0x14, 0x0A)?.let { PuissanceRf.decode(it) }
     }
+
+    /**
+     * The rig's own output meter (CI-V 0x15 0x11, 0000..0255, the Po meter): meaningful while it transmits. A reading
+     * on the rig's scale, not a calibrated measurement. Null when not answered.
+     */
+    suspend fun readPoMeter(): Int? {
+        if (link == null) return null
+        val frames = exchange(0x15, byteArrayOf(0x11), expect = 0x15, expectSub = 0x11)
+        return CatDecode.payload(frames, radioAddr, controllerAddr, 0x15, 0x11)?.let { PuissanceRf.decode(it) }
+    }
+
+    /**
+     * The rig's ALC meter (CI-V 0x15 0x13, 0000..0255; the guide gives 0000 = minimum to 0120 = maximum of the ALC zone):
+     * meaningful while it transmits. Read only. Source: Icom, IC-9700 CI-V Reference Guide, command table
+     * (15 13 "Read ALC meter level"). Null when not answered.
+     */
+    suspend fun readAlcMeter(): Int? {
+        if (link == null) return null
+        val frames = exchange(0x15, byteArrayOf(0x13), expect = 0x15, expectSub = 0x13)
+        return CatDecode.payload(frames, radioAddr, controllerAddr, 0x15, 0x13)?.let { PuissanceRf.decode(it) }
+    }
+
+    /**
+     * One menu item of the IC-9700 read (CI-V 0x1A 0x05 + the 4-digit BCD item number, e.g. 0116 = bytes 01 16): the data
+     * bytes of the answer, null when the rig does not answer or is not an IC-9700. Read only here; the one menu SatMe writes is USB MOD Level ([writeUsbModLevel]).
+     */
+    private suspend fun readMenu(numero: Int): ByteArray? {
+        if (link == null || !modele.donnees) return null
+        val hi = (((numero / 1000) % 10) shl 4) or ((numero / 100) % 10)
+        val lo = (((numero / 10) % 10) shl 4) or (numero % 10)
+        val frames = exchange(0x1A, byteArrayOf(0x05, hi.toByte(), lo.toByte()), expect = 0x1A, expectSub = 0x05)
+        val p = CatDecode.payload(frames, radioAddr, controllerAddr, 0x1A, 0x05) ?: return null
+        if (p.size < 3 || (p[0].toInt() and 0xFF) != hi || (p[1].toInt() and 0xFF) != lo) return null
+        return p.copyOfRange(2, p.size)
+    }
+
+    /**
+     * SET > Connectors > MOD Input > DATA MOD (menu 0116, 1 byte BCD: 00 = MIC, 01 = ACC, 02 = MIC,ACC, 03 = USB,
+     * 04 = MIC,USB, 05 = LAN). Source: Icom, IC-9700 CI-V Reference Guide (command table, "1A 05 0116"). Read only.
+     */
+    suspend fun readDataMod(): Int? = readMenu(MENU_DATA_MOD)?.firstOrNull()
+        ?.let { b -> val v = b.toInt() and 0xFF; ((v shr 4) * 10 + (v and 0x0F)).takeIf { (v shr 4) <= 9 && (v and 0x0F) <= 9 && it in 0..5 } }
+
+    /**
+     * SET > Connectors > MOD Input > USB MOD Level (menu 0113, 0000 = 0 % to 0255 = 100 %, 2 bytes BCD). Source: Icom,
+     * IC-9700 CI-V Reference Guide (command table, "1A 05 0113"). Read only.
+     */
+    suspend fun readUsbModLevel(): Int? = readMenu(MENU_USB_MOD_LEVEL)?.let { CatDecode.niveauMetre(it) }
+
+    /**
+     * Writes SET > Connectors > MOD Input > USB MOD Level (the same menu item as [readUsbModLevel]: CI-V 1A 05 01 13 + two BCD
+     * bytes, 0000..0255). The ONLY menu SatMe ever writes, and only on the operator's click in « Régler le niveau ». True when
+     * the rig did not refuse; the caller reads it back. IC-9700 only.
+     */
+    suspend fun writeUsbModLevel(niveau: Int): Boolean {
+        if (link == null || !modele.donnees) return false
+        return send(frame(0x1A, byteArrayOf(0x05, 0x01, 0x13) + PuissanceRf.encode(niveau)))
+    }
+
+    /**
+     * SET > Connectors > USB AF/IF Output > Output Select (menu 0105), or LAN AF/IF Output > Output Select (menu 0110) over the
+     * network link: 0 = AF, 1 = IF. Source: Icom, IC-9700 CI-V Reference Guide (menu table). Read only.
+     */
+    suspend fun readOutputSelect(reseau: Boolean): Int? =
+        readMenu(if (reseau) MENU_LAN_OUTPUT_SELECT else MENU_USB_OUTPUT_SELECT)?.firstOrNull()
+            ?.let { b -> val v = b.toInt() and 0xFF; ((v shr 4) * 10 + (v and 0x0F)).takeIf { (v shr 4) <= 9 && (v and 0x0F) <= 9 && it in 0..1 } }
 
     /** Sets the RF power level of the band in use (0 to 255). Not a transmit command: it keys nothing. */
     suspend fun setRfPower(niveau: Int): Boolean =
@@ -399,6 +556,45 @@ class CivController(private val ports: PortsSerie? = null) : RigDriver {
         val v = readRfPower()
         if (sat) selectMainSub(false)
         return v
+    }
+
+    /**
+     * The RF power AND the frequency of the band that transmits, read together: SUB in satellite mode (selected once, MAIN
+     * again after), else the band in use. The frequency is the rig's own Hz of the TX band (null if unread): it tells VHF
+     * from UHF whatever the dial shows (the dial is the MAIN band, i.e. the receive side in satellite mode).
+     */
+    suspend fun readRfPowerTxEtBande(): Pair<Int?, Long?> {
+        val sat = modele.vfoDirect && readSatelliteMode() == true
+        if (sat) selectMainSub(true)
+        val v = readRfPower()
+        val f = readFrequency()
+        if (sat) selectMainSub(false)
+        return v to f
+    }
+
+    /**
+     * What [readEtatTx] brings back. [satellite], [split]: as the rig said them (null: not said; [split] is asked out of
+     * satellite mode only). [niveau], [hz]: as [readRfPowerTxEtBande]. [txHz]: the frequency of the leg that transmits —
+     * SUB's in satellite mode, the unselected VFO's in split, else the dial's.
+     */
+    class EtatTx(val satellite: Boolean?, val split: Boolean?, val niveau: Int?, val hz: Long?, val txHz: Long?)
+
+    /**
+     * [readRfPowerTxEtBande] (the same frames, in the same order) with the satellite mode it reads on the way and, out of
+     * satellite mode, the split and the VFO that transmits in split — two reads more, nothing selected (0F, 25 01): what
+     * the guard before a satellite transmission compares with the computed uplink ([fr.f4ioz.satcombo.station.GardeBandeTx]).
+     */
+    suspend fun readEtatTx(): EtatTx {
+        val dit = if (modele.vfoDirect) readSatelliteMode() else null
+        val sat = dit == true
+        // SUB refused (or the frame lost): what is read next is MAIN's, the downlink — never passed off as the leg that transmits.
+        val surSub = if (sat) selectMainSub(true) else false
+        val v = readRfPower()
+        val f = readFrequency()
+        if (sat) selectMainSub(false)
+        val split = if (dit == false) readSplit() else null
+        val tx = if (sat) f.takeIf { surSub } else if (split == true) readVfoFreq(unselected = true) else f
+        return EtatTx(dit, split, v, f, tx)
     }
 
     /** Sets the RF power of the band that transmits (see [readRfPowerTx]). */
@@ -423,10 +619,51 @@ class CivController(private val ports: PortsSerie? = null) : RigDriver {
     suspend fun setSatelliteMode(on: Boolean): Boolean =
         send(frame(modele.commandeSat, byteArrayOf(modele.sousCommandeSat.toByte(), if (on) 0x01 else 0x00)))
 
+    /**
+     * How many times SUB was selected since the link opened, whoever asked (the Doppler loop, a power read, a mode write): each one is a
+     * moment when the dial is the uplink's. Shown on the CAT state so that the operator sees how often the rig switches.
+     */
+    @Volatile var basculesSub = 0L; private set
+
     /** Select MAIN or SUB band in satellite mode (cmd 0x07 0xD0=main / 0xD1=sub). */
     suspend fun selectMainSub(sub: Boolean): Boolean {
         onSub = sub
+        if (sub) basculesSub++
         return send(frame(0x07, byteArrayOf(if (sub) 0xD1.toByte() else 0xD0.toByte())))
+    }
+
+    /**
+     * Exchanges the MAIN and SUB bands: CI-V `07 B0`. Sources read to check the code (nothing copied): wfview's IC-9700
+     * rig file (rigs/IC-9700.rig, « VFO Swap M/S » = `\x07\xb0`) and Hamlib's rigs/icom/icom_defs.h (`C_SET_VFO 0x07`,
+     * `S_XCHNG 0xb0`, RIG_OP_XCHG listed in the IC-9700's vfo_ops). Not tried on a real IC-9700 yet. It changes which band
+     * would transmit: only the manual dial sends it, on the operator's click, never while keyed. What we assumed of the
+     * two bands is forgotten. True when the rig did not refuse; the caller reads both bands back.
+     */
+    suspend fun echangeMainSub(): Boolean {
+        forgetBands()
+        return modele.vfoDirect && send(frame(0x07, byteArrayOf(0xB0.toByte())))
+    }
+
+    /** One band stacking register as the rig keeps it: frequency, mode byte, data variant. */
+    data class RegistreBande(val hz: Long, val mode: Int?, val donnees: Boolean)
+
+    /**
+     * Reads a band stacking register: CI-V `1A 01 <band> <register>`, band 01 = 144, 02 = 430, 03 = 1200 MHz, register
+     * 01 = the latest; the answer repeats both, then carries the frequency (5 BCD bytes), the mode and its filter, and
+     * the data flag in the high nibble of the next byte. Sources read to understand (nothing copied): wfview's IC-9700
+     * rig file (« Band Stacking Reg » = `\x1a\x01`, BSR 1/2/3 for 2 m/70 cm/23 cm) and the reply layout its
+     * icomcommander.cpp decodes. Not tried on a real IC-9700 yet: an answer of another shape gives null.
+     * **Read only**: never written. Null when the rig refuses, is silent or answers anything else — a band it does not
+     * have is then simply not confirmed. IC-9700 only.
+     */
+    suspend fun lisRegistreBande(bande: Int, registre: Int = 1): RegistreBande? {
+        if (link == null || !modele.vfoDirect || bande !in 1..3 || registre !in 1..3) return null
+        val frames = exchange(0x1A, byteArrayOf(0x01, bande.toByte(), registre.toByte()), expect = 0x1A, expectSub = 0x01)
+        val p = CatDecode.payload(frames, radioAddr, controllerAddr, 0x1A, 0x01) ?: return null
+        if (p.size < 7 || (p[0].toInt() and 0xFF) != bande || (p[1].toInt() and 0xFF) != registre) return null
+        val hz = CatDecode.bcdLeToFreq(p, 2) ?: return null
+        val mode = p.getOrNull(7)?.let { it.toInt() and 0xFF }?.takeIf { it in setOf(0x00, 0x01, 0x02, 0x03, 0x05, 0x07) }
+        return RegistreBande(hz, mode, mode != null && ((p.getOrNull(9)?.toInt() ?: 0) and 0x10) != 0)
     }
 
     /** Set operating mode on current VFO. cmd 0x06 <mode> <filter>.
@@ -488,6 +725,87 @@ class CivController(private val ports: PortsSerie? = null) : RigDriver {
         if (link == null) return null
         val frames = exchange(0x15, byteArrayOf(0x02), expect = 0x15, expectSub = 0x02)
         return CatDecode.niveauMetre(CatDecode.payload(frames, radioAddr, controllerAddr, 0x15, 0x02))
+    }
+
+    /** The rig's own scope sweeps, as [lisBalayage] gathers them. */
+    val spectre = fr.f4ioz.satcombo.cat.icomreseau.SpectrePoste()
+
+    /** Why the last scope reading gave nothing, in words (blank when it did). */
+    @Volatile var refusScope: String = ""
+        private set
+    @Volatile private var scopeEssaiMs = 0L
+
+    /**
+     * One sweep of the rig's scope over this same line, **read only**: the
+     * scope's data output on CI-V is switched on (`27 11 01`), one whole
+     * sweep is gathered (`27 00`, in several parts over USB), the output is
+     * switched off again (`27 11 00`) and the tail drained — all under the
+     * line's lock, so a Doppler write or another question never meets a
+     * flood of scope frames. The caller sets the pace: a few sweeps a
+     * second at most, never while a pass or a transmission holds the rig.
+     * Nothing here changes the frequency, the mode or the scope's display
+     * (except once, `27 10 01`, if no sweep comes at all: scope on).
+     */
+    suspend fun lisBalayage(maxMs: Long = 800L): fr.f4ioz.satcombo.cat.icomreseau.SpectrePoste.Balayage? = withContext(Dispatchers.IO) { fil.withLock {
+        val l = link ?: return@withLock null
+        drain(l)
+        val avant = spectre.balayages
+        if (!l.write(fr.f4ioz.satcombo.cat.icomreseau.SpectrePoste.sortie(radioAddr, controllerAddr, true), 500)) return@withLock null
+        val acc = java.io.ByteArrayOutputStream()
+        val scratch = ByteArray(1024)
+        var vus = 0; var refuse = false; var entendu = false
+        val fin = System.currentTimeMillis() + maxMs
+        while (spectre.balayages == avant && System.currentTimeMillis() < fin && !refuse) {
+            val n = runCatching { l.read(scratch, 50) }.getOrDefault(0)
+            if (n <= 0) { if (pacingMs == 0L) break else continue }
+            acc.write(scratch, 0, n)
+            val frames = CatDecode.splitCiv(acc.toByteArray())
+            for (i in vus until frames.size) {
+                val f = frames[i]
+                if (CatDecode.isNak(listOf(f), radioAddr, controllerAddr)) { refuse = true; noteRefus(f) }
+                else if (CatDecode.isFromRadio(f, radioAddr, controllerAddr)) { entendu = true; spectre.recois(f) }
+            }
+            vus = frames.size
+            if (acc.size() > 16_384) break
+        }
+        // Output off again, then wait for the tail of the stream to stop.
+        l.write(fr.f4ioz.satcombo.cat.icomreseau.SpectrePoste.sortie(radioAddr, controllerAddr, false), 500)
+        if (pacingMs > 0) {
+            var calme = 0
+            val limite = System.currentTimeMillis() + 500L
+            while (calme < 2 && System.currentTimeMillis() < limite) { if (runCatching { l.read(scratch, 60) }.getOrDefault(0) <= 0) calme++ else calme = 0 }
+        } else drain(l)
+        if (entendu) derniereReponseMs = System.currentTimeMillis()
+        val neuf = spectre.balayages != avant
+        refusScope = when {
+            neuf -> ""
+            refuse -> "l'IC-9700 refuse la sortie du scope par CI-V (27 11)"
+            !entendu -> "l'IC-9700 ne répond pas à la demande du scope"
+            else -> "aucun balayage reçu : scope éteint sur le poste ? (CI-V Output du scope, menu SET › Connectors › CI-V)"
+        }
+        // Once a minute at most, if nothing came: switch the scope itself on (a display setting).
+        if (!neuf && !refuse && System.currentTimeMillis() - scopeEssaiMs > 60_000L) {
+            scopeEssaiMs = System.currentTimeMillis()
+            l.write(byteArrayOf(0xFE.toByte(), 0xFE.toByte(), radioAddr.toByte(), controllerAddr.toByte(), 0x27, 0x10, 0x01, 0xFD.toByte()), 500)
+        }
+        if (neuf) spectre.dernier else null
+    } }
+
+    /** The mode byte and the filter number (01..03 = FIL1..FIL3) of the selected band (`04`), null when not answered. */
+    suspend fun readModeFiltre(): Pair<Int, Int?>? {
+        if (link == null) return null
+        val frames = exchange(0x04, expect = 0x04)
+        val p = CatDecode.payload(frames, radioAddr, controllerAddr, 0x04) ?: return null
+        if (p.isEmpty()) return null
+        return (p[0].toInt() and 0xFF) to p.getOrNull(1)?.let { (it.toInt() and 0xFF).takeIf { f -> f in 1..3 } }
+    }
+
+    /** One receiver setting read ([InfosIcom.Lecteur]): its decoded value, null when the rig refuses, is silent or says something else. Read only. */
+    suspend fun lisInfo(l: InfosIcom.Lecteur): Any? {
+        if (link == null) return null
+        val frames = exchange(l.cmd, if (l.sub >= 0) byteArrayOf(l.sub.toByte()) else ByteArray(0), expect = l.cmd, expectSub = l.sub, timeoutMs = 300)
+        val p = CatDecode.payload(frames, radioAddr, controllerAddr, l.cmd, l.sub) ?: return null
+        return runCatching { l.decode(p) }.getOrNull()
     }
 
     /**
@@ -552,7 +870,10 @@ class CivController(private val ports: PortsSerie? = null) : RigDriver {
         return CatDecode.bcdBeToTone(p)
     }
 
-    private var onSub = false  // tracks which band is currently selected
+    @Volatile private var onSub = false  // tracks which band is currently selected
+
+    /** SUB is the band selected now (a sequence on the uplink is under way): nothing else may slip in. */
+    val surLaSousBande: Boolean get() = onSub
 
     /**
      * What the rig shows, as far as we know.
@@ -696,9 +1017,15 @@ fun modeCiv(m: String): Int = when (m.uppercase()) {
 enum class ModeleIcom(val id: String, val libelle: String, val adresse: Int, val baud: Int,
                       val commandeSat: Int, val sousCommandeSat: Int, val vfoDirect: Boolean,
                       /** Data mode (USB-D…) switched by SatMe (1A 06): the IC-9700 only, the one SatMe keys for FT8/FT4. */
-                      val donnees: Boolean = false) {
-    IC9700("IC9700", "Icom IC-9700", 0xA2, 115_200, 0x16, 0x5A, true, true),
-    IC9100("IC9100", "Icom IC-9100", 0x7C, 19_200, 0x16, 0x5A, false),
+                      val donnees: Boolean = false,
+                      /**
+                       * Break-in read and set by `16 47` with 00/01/02 = off/semi/full: documented « send/read » for the IC-9700
+                       * (CI-V Reference Guide) and the IC-9100 (instruction manual). The IC-910H's manual only gives
+                       * « 47 Set break-in (0=OFF; 1=ON) », neither semi/full nor a read: not driven there.
+                       */
+                      val breakIn: Boolean = false) {
+    IC9700("IC9700", "Icom IC-9700", 0xA2, 115_200, 0x16, 0x5A, true, true, breakIn = true),
+    IC9100("IC9100", "Icom IC-9100", 0x7C, 19_200, 0x16, 0x5A, false, breakIn = true),
     IC910("IC910", "Icom IC-910H", 0x60, 19_200, 0x1A, 0x07, false);
 
     companion object {

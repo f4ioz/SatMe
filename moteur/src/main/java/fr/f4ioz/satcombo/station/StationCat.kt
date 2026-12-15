@@ -40,6 +40,13 @@ interface MondeCat {
     fun emetSeul(): Boolean
     /** An APRS frame is going out: no frequency write for that second or two. */
     fun aprsEnEmission(): Boolean
+    /**
+     * Text is going out by the rig's own CW keyer (CI-V 17). The Doppler goes on (a CQ of thirty seconds on a low orbit is
+     * kilohertz of drift), but nothing that would cut or clip the text is written meanwhile: no arming (satellite mode, split,
+     * tone), no mode put back, no mode check. The pieces of text themselves go between two rounds, never inside one
+     * (see the PC's station). False when nothing of the kind (default).
+     */
+    fun texteCwEnCours(): Boolean = false
     fun satellite(): SatPosition?
     fun catnum(): Int?
     fun transpondeur(): Transmitter?
@@ -57,6 +64,11 @@ interface MondeCat {
      */
     fun afcRxHz(): Long = 0L
     fun modeCw(): Boolean
+    /**
+     * The operator put the **uplink** in CW for this satellite (CW by the rig's keyer) and has not taken it back: every
+     * arming writes CW on the leg that transmits, the downlink keeps the transponder's mode. False by default.
+     */
+    fun monteeCw(): Boolean = false
     fun maintienDoppler(): Boolean
     fun dopplerRx(): Boolean
     fun moletteTxDecalage(): Boolean
@@ -91,6 +103,12 @@ interface MondeCat {
      * instead of 20 Hz (see [StationCat.pasDopplerHz]). False by default.
      */
     fun dopplerFin(): Boolean = false
+    /**
+     * The range rate (km/s) computed for the instant [tMs] itself, null when unknown. [satellite] is refreshed about once a
+     * second, and late when the station is busy: with FT8/FT4 listening ([dopplerFin]) the downlink is aimed with this instead
+     * ([StationCat.INTERVALLE_FIN_MS]). Null by default: the loop keeps the position as it is.
+     */
+    fun vitesseRadialeA(tMs: Long): Double? = null
 }
 
 /** What the loop shows: the rig's frequencies (sky), who drives the RX dial, its mode read back. */
@@ -101,7 +119,19 @@ data class EtatBoucleCat(
     val mode: String? = null,
     val modeEcart: Boolean = false,
     /** The data flag read back with the mode (USB-D…), null when not read. */
-    val donnees: Boolean? = null
+    val donnees: Boolean? = null,
+    /** The last reads of the rig's frequency failed in a row: what is shown is the last known state, not a fresh one. */
+    val lectureIncertaine: Boolean = false,
+    /** The same for the mode. */
+    val modeIncertain: Boolean = false,
+    /** How many times the rig was switched to its SUB band since the link opened (the whole app's, not only the loop's). */
+    val basculesSub: Long = 0L,
+    /** Dial gestures seen (a click or more of the knob while the loop drives), by the loop's reads or by the check before a switch. */
+    val gestes: Long = 0L,
+    /** Writes held back instead of switching the band: a gesture seen just before, or the calm that follows one. */
+    val basculesEvitees: Long = 0L,
+    /** The calm after a gesture is on: nothing selects SUB. */
+    val calme: Boolean = false,
 )
 
 /**
@@ -134,7 +164,7 @@ class StationCat(private val monde: MondeCat, private val horloge: () -> Long = 
      * anything. A real FM channel change is at least 5 kHz; 1.5 kHz is wide
      * for one and out of reach for the other.
      */
-    private val fmArbiter = RxArbiter(moveHz = 1_500L)
+    private val fmArbiter = RxArbiter(moveHz = 1_500L, plancherHz = 1_500L)
 
     /**
      * TX knob arbiter. Same class as RX on purpose: the problem is identical —
@@ -155,6 +185,10 @@ class StationCat(private val monde: MondeCat, private val horloge: () -> Long = 
 
     /** Loop rounds since the rig's mode was last asked. */
     private var toursDepuisLeMode = 0
+    /** Rounds since the last arming; -1 when nothing is left to check. */
+    private var toursApresArmement = -1
+    /** The uplink's mode written at the last arming: the check after it is skipped when the wish has changed since (a gesture). */
+    private var monteeArmee: ModePoste? = null
 
     /**
      * What was last written to the rig and read back from it, in sky Hz (0:
@@ -173,7 +207,135 @@ class StationCat(private val monde: MondeCat, private val horloge: () -> Long = 
     @Volatile var tonArme = -1; private set
     @Volatile var armements = 0L; private set
 
+    // ---------------------------------------------- the fine Doppler (FT8/FT4)
+
+    /** Written − ideal on the downlink, instant by instant, for the FT8/FT4 decoder ([decalageAudioHz]). */
+    val ecartDescente = EcartDescente()
+    /** The downlink last written by the loop (sky Hz, the fine aim included), and when. */
+    private var ecritFinDl = 0L
+    private var derniereEcritureDlMs = Long.MIN_VALUE / 2
+    /** The loop's pace, ms between two rounds (smoothed; 0 before two rounds). */
+    private var periodeTourMs = 0.0
+    private var dernierTourMs = Long.MIN_VALUE / 2
+    /** Each downlink write, for the Doppler log ([ecrituresAJournaliser]); the oldest dropped beyond [ECRITURES_MAX]. */
+    private val ecrituresJournal = java.util.concurrent.ConcurrentLinkedQueue<fr.f4ioz.satcombo.domain.JournalDoppler.Ecriture>()
+
+    /** The Hz to add to the audio heard at [tMs] (UTC ms) to take the CAT's steps out of it; null when not known. */
+    fun decalageAudioHz(tMs: Long): Double? = ecartDescente.ecartHz(tMs)
+
+    /** The downlink writes made since the last call, oldest first (the Doppler log takes them each second). */
+    fun ecrituresAJournaliser(): List<fr.f4ioz.satcombo.domain.JournalDoppler.Ecriture> {
+        val l = ArrayList<fr.f4ioz.satcombo.domain.JournalDoppler.Ecriture>()
+        while (true) l += ecrituresJournal.poll() ?: break
+        return l
+    }
+
+    private fun noteEcritureDl(dlHz: Long, v: Visee?, ulHz: Long?) {
+        val t = horloge()
+        ecritFinDl = dlHz; derniereEcritureDlMs = t
+        if (v != null) ecartDescente.ecrit(t, dlHz)
+        ecrituresJournal.add(fr.f4ioz.satcombo.domain.JournalDoppler.Ecriture(t, dlHz, v?.idealeHz, v?.penteHzS, v?.avanceMs, ulHz))
+        while (ecrituresJournal.size > ECRITURES_MAX) ecrituresJournal.poll()
+    }
+
+    /**
+     * Where the downlink should be: [idealeHz] now, [penteHzS] its slope, and [cibleHz] the value to write — the ideal
+     * [avanceMs] ahead, half the time until the next write, so that the dial sits as much above the ideal as below between two
+     * writes (a sawtooth centred on the signal rather than all on one side).
+     */
+    private class Visee(val cibleHz: Long, val idealeHz: Double, val penteHzS: Double, val avanceMs: Long)
+
+    /**
+     * The fine aim with FT8/FT4 listening and the range rate known for the instant ([MondeCat.vitesseRadialeA]), null otherwise
+     * (the loop then writes as it always did). [baseHz]: calibration and offsets, added after the Doppler.
+     */
+    private fun visee(restHz: Long, baseHz: Long, now: Long): Visee? {
+        if (!monde.dopplerFin()) return null
+        val r0 = runCatching { monde.vitesseRadialeA(now) }.getOrNull() ?: return null
+        val r1 = runCatching { monde.vitesseRadialeA(now + 1_000L) }.getOrNull() ?: return null
+        if (!r0.isFinite() || !r1.isFinite()) return null
+        val pente = -restHz * (r1 - r0) / Doppler.C_KM_S
+        val parSeuil = if (kotlin.math.abs(pente) > 1e-6) 1000.0 * PAS_FIN_HZ / kotlin.math.abs(pente) else AVANCE_MAX_MS * 2.0
+        val avance = (maxOf(INTERVALLE_FIN_MS.toDouble(), periodeTourMs, parSeuil) / 2.0).coerceAtMost(AVANCE_MAX_MS.toDouble()).toLong()
+        val cible = Doppler.downlink(restHz, r0 + (r1 - r0) * avance / 1000.0) + baseHz
+        return Visee(cible, restHz * (1.0 - r0 / Doppler.C_KM_S) + baseHz, pente, avance)
+    }
+
+    /** How the audio moves when the dial goes up: −1 in USB (and CW), +1 in LSB, times the converter's own sense. */
+    private fun signeAudio(t: Transmitter, dlSat: Long): Int {
+        val sens = if (monde.posteRx(dlSat + 1_000_000L) >= monde.posteRx(dlSat)) 1 else -1
+        return (if (mode(t, isUplink = false).civ == 0x00) 1 else -1) * sens
+    }
+
+    /** The round's aim noted for the decoder, or everything forgotten when there is none (the operator's hand, no fresh Doppler). */
+    private fun noteVisee(t: Transmitter, v: Visee?, now: Long) {
+        if (v == null) { ecartDescente.oublie(); return }
+        ecartDescente.ancre(now, v.idealeHz, v.penteHzS, signeAudio(t, Math.round(v.idealeHz)))
+    }
+
+    /** The fine write is due: the aim [PAS_FIN_HZ] away from what the rig has, and [INTERVALLE_FIN_MS] since the last write. */
+    private fun finDue(v: Visee?, now: Long): Boolean =
+        v != null && kotlin.math.abs(v.cibleHz - ecritFinDl) >= PAS_FIN_HZ && now - derniereEcritureDlMs >= INTERVALLE_FIN_MS
+
     // ---------------------------------------------- what the rest of the app tells
+
+    // ---------------------------------------------- the band switch and the knob
+
+    private var dernierGesteMs = Long.MIN_VALUE / 2
+    private var gestes = 0L
+    private var evitees = 0L
+    /** Downlink-only writes since the last pair (see [DL_SEULS_MAX]). */
+    private var dlSeuls = 0
+    /** A gesture moved the dial (and the rig, which holds the pair, moved the uplink): the next write is a whole pair. */
+    private var paireRequise = false
+    /**
+     * Downlink reads missed in a row while the software drove a linear transponder: the CI-V line is busy (the rig keying
+     * a CW text answers late), not a hand on the dial. Up to [LECTURES_MANQUEES_MAX] of them the Doppler goes on from the
+     * rest frequency; counted in reads, not in time, since one slow round already lasts longer than a read's timeout.
+     */
+    private var lecturesManquees = 0
+
+    /** No band switch for [CALME_APRES_GESTE_MS] after the last dial gesture seen. */
+    fun calmeActif(now: Long = horloge()): Boolean = now - dernierGesteMs < CALME_APRES_GESTE_MS
+
+    private fun noteGeste(now: Long) {
+        gestes++; dernierGesteMs = now; paireRequise = true
+        change { copy(gestes = this@StationCat.gestes, calme = true) }
+    }
+
+    private fun noteEvitee() { evitees++; change { copy(basculesEvitees = evitees) } }
+
+    /**
+     * Does writing this pair select the uplink's band (SUB) on a CI-V rig, with the receive dial the operator's? Cross-band, one rig, the
+     * downlink read from it. The two-rig pairs and QO-100 (downlink on the dongle) never switch anything and are left as they were.
+     */
+    private fun basculeLaMoletteDuPoste(sameBand: Boolean, auPoste: Boolean): Boolean =
+        auPoste && !sameBand && !monde.poste().paire && !monde.emetSeul()
+
+    /**
+     * Just before a write that selects SUB: the downlink is read once more, and if the dial moved since the last read the loop saw,
+     * the operator's hand is on it: **nothing is switched**, the arbiter holds, the gesture is counted. True when the write must wait.
+     */
+    private suspend fun gardeMolette(now: Long, sameBand: Boolean): Boolean {
+        if (calmeActif(now)) { noteEvitee(); return true }
+        val frais = lireDescente(sameBand) ?: return false
+        if (!rxArbiter.controle(frais, now)) return false
+        noteGeste(now); lastSentDl = 0L; noteEvitee()
+        return true
+    }
+
+    /**
+     * The downlink read failed: may the Doppler still be written (from the rest chosen, else the passband's centre)? Only
+     * when the software drives, something was written already, the last read saw the rig quiet (our own write read back, or nothing moved),
+     * and fewer than [LECTURES_MANQUEES_MAX] reads were missed in a row. Never during the calm after a gesture.
+     */
+    private fun lectureManqueeTolerable(): Boolean =
+        rxArbiter.driven && rxArbiter.calme && lastSentDl != 0L &&
+            lecturesManquees < LECTURES_MANQUEES_MAX && !calmeActif()
+
+    /** The uplink's threshold: wider on the rigs that hold the pair themselves (see [SEUIL_MONTEE_BASCULE_HZ]), else 20 Hz as always. */
+    private fun seuilMonteeHz(bascule: Boolean): Long =
+        if (bascule && SuiviMontee.posteSuitSeul(monde.modelePoste()) && !monde.dopplerFin()) SEUIL_MONTEE_BASCULE_HZ else 20L
 
     /** The knob hold delay, the same for RX, FM and TX: two seconds too long is too long everywhere. */
     fun regleMaintien(ms: Long) { rxArbiter.regle(ms); fmArbiter.regle(ms); txArbiter.regle(ms) }
@@ -184,8 +346,10 @@ class StationCat(private val monde: MondeCat, private val horloge: () -> Long = 
     /** Doppler hold released: everything is written again, the rig set up again. */
     fun relache() {
         lastSentDl = 0L; lastSentUl = 0L
+        lecturesManquees = 0
         oublieArmement()
         rxArbiter.reset(); fmArbiter.reset()
+        ecartDescente.oublie()
     }
 
     /** The TX knob changed role (shift control or not). */
@@ -204,19 +368,45 @@ class StationCat(private val monde: MondeCat, private val horloge: () -> Long = 
      */
     fun nouveauSatellite() {
         ecritDescenteHz = 0L; ecritMonteeHz = 0L; luDescenteHz = 0L
+        lectureDl.oublie(); lectureMode.oublie()
         lastSentDl = 0L; lastSentUl = 0L
         rxArbiter.reset(); fmArbiter.reset(); txArbiter.reset()
         mainSurMoletteTx = false; repriseHorsBandeMs = Long.MIN_VALUE / 2
         oublieArmement()
+        ecartDescente.oublie()
         change { copy(descenteHz = null, monteeHz = null) }
+    }
+
+    private var lectureLibreMs = 0L
+    private var lectureLibreActive = false
+
+    /**
+     * Nothing drives the rig (no satellite followed): where it stands, READ ONLY, put in the state so the top bar, FT4 on the ground and the
+     * EME know the dial (and the TX VFO in split). A reading that fails leaves the old one shown for [PEREMPTION_LECTURE_MS] at most, then
+     * the frequency is unknown again: never an old value kept as if just read.
+     */
+    suspend fun lisLibre() {
+        if (!monde.connecte()) return
+        val t = horloge()
+        val lu = runCatching { monde.poste().lisPoste() }.getOrNull()
+        if (lu == null) {
+            if (lectureLibreActive && t - lectureLibreMs > PEREMPTION_LECTURE_MS) { lectureLibreActive = false; change { copy(descenteHz = null, monteeHz = null) } }
+            return
+        }
+        lectureLibreMs = t; lectureLibreActive = true
+        change { copy(descenteHz = monde.satDepuisPoste(lu.rxHz), monteeHz = lu.txHz?.let { monde.satDepuisPosteTx(it) }, rxPilote = false) }
     }
 
     /** The rig is gone. */
     fun deconnecte() {
+        lectureLibreActive = false
         catArmedFor = null
-        rxArbiter.reset(); fmArbiter.reset()
+        rxArbiter.reset(oublieArrondi = true); fmArbiter.reset(oublieArrondi = true); txArbiter.reset(oublieArrondi = true)
         toursDepuisLeMode = 0
+        lecturesManquees = 0
         ecritDescenteHz = 0L; ecritMonteeHz = 0L; luDescenteHz = 0L
+        lectureDl.oublie(); lectureMode.oublie()
+        ecartDescente.oublie()
         _etat.value = EtatBoucleCat()
     }
 
@@ -261,7 +451,11 @@ class StationCat(private val monde: MondeCat, private val horloge: () -> Long = 
         }
         poste.ecrisCouple(dl, ul, sameBand)
         ecritDescenteHz = dlSat; ecritMonteeHz = ulSat
+        publieBascules()
     }
+
+    /** The switch counter of the rig, on the state (after each write that may have selected SUB). */
+    private fun publieBascules() { val b = monde.poste().basculesSub; if (_etat.value.basculesSub != b) change { copy(basculesSub = b) } }
 
     /** Writes the uplink only — when the operator holds the receive side. */
     private suspend fun ecrireMontee(ulSat: Long, sameBand: Boolean) {
@@ -269,11 +463,30 @@ class StationCat(private val monde: MondeCat, private val horloge: () -> Long = 
         if (!atteignableParLePoste(ul)) return
         monde.poste().ecrisMontee(ul, sameBand)
         ecritMonteeHz = ulSat
+        publieBascules()
     }
 
-    /** Reads the downlink back and converts it straight to sky frequency. */
-    private suspend fun lireDescente(sameBand: Boolean): Long? =
-        runCatching { monde.poste().lisDescente(sameBand) }.getOrNull()?.let { monde.satDepuisPoste(it) }?.also { luDescenteHz = it }
+    /** The rig's downlink as last read (sky Hz), and whether the reads still succeed ([LectureCat]). */
+    private val lectureDl = fr.f4ioz.satcombo.cat.LectureCat<Long>()
+    private val lectureMode = fr.f4ioz.satcombo.cat.LectureCat<Int>(seuil = 2)
+
+    /**
+     * Reads the downlink back and converts it straight to sky frequency. A failed read
+     * (null) keeps the last known state ([lectureDl]) and is flagged on the status; it is
+     * never turned into a value to write.
+     */
+    private suspend fun lireDescente(sameBand: Boolean): Long? {
+        val lu = runCatching { monde.poste().lisDescente(sameBand) }.getOrNull()?.let { monde.satDepuisPoste(it) }
+        lectureDl.note(lu, horloge())
+        if (lu != null) luDescenteHz = lu
+        signaleIncertitude()
+        return lu
+    }
+
+    private fun signaleIncertitude() {
+        val a = lectureDl.incertaine; val b = lectureMode.incertaine
+        if (_etat.value.lectureIncertaine != a || _etat.value.modeIncertain != b) change { copy(lectureIncertaine = a, modeIncertain = b) }
+    }
 
     // ---------------------------------------------- the transponder's rules
 
@@ -283,13 +496,53 @@ class StationCat(private val monde: MondeCat, private val horloge: () -> Long = 
         return (lo + hi) / 2
     }
 
-    private companion object {
+    companion object {
+        /** A frequency read this long ago, and not since, is no longer known (ms). */
+        const val PEREMPTION_LECTURE_MS = 5_000L
+        /** Downlink reads missed in a row that still leave the Doppler running (see [lecturesManquees]). */
+        const val LECTURES_MANQUEES_MAX = 3
+
         /** The fastest range rate of a low orbit, km/s. */
         const val VITESSE_MAX_KMS = 7.6
         /** Beyond the band and its Doppler, what a hand might still do (tuning past an edge, another FM channel). */
         const val MARGE_HORS_BANDE_HZ = 20_000L
         /** The downlink's step while FT8/FT4 listens ([pasDopplerHz]). */
         const val PAS_FIN_HZ = 4L
+        /**
+         * With FT8/FT4 listening and the range rate known for the instant ([MondeCat.vitesseRadialeA]), the downlink is aimed
+         * again between two of the writes the position's second brings, but never sooner than this after the last write: at
+         * most five of these a second, the budget [pasDopplerHz] already counted on, plus the one the position's refresh brings
+         * (about one a second, carrying the uplink exactly as before). An IC-9700 pair is four CI-V frames, ~50 ms each at 40 ms
+         * pacing, so the loop's own round is the usual bound: 2 to 3 writes a second at a pass's fastest, against ~1 before.
+         */
+        const val INTERVALLE_FIN_MS = 200L
+        /** The aim never looks further ahead than this ([visee]). */
+        const val AVANCE_MAX_MS = 1_000L
+        /** Downlink writes kept for the log between two of its seconds. */
+        const val ECRITURES_MAX = 600
+
+        /**
+         * No band switch (SUB selected) for this long after the last dial gesture seen: a click of the knob landing on the uplink's band
+         * moves the downlink too, by the rig's own tracking, and the screen flips. The loop's own takeover delay (2 s) is longer, but
+         * the switches of the loop are also asked outside it (the power read…): this is the floor of all of them.
+         */
+        const val CALME_APRES_GESTE_MS = 1_500L
+
+        /**
+         * The uplink's threshold on an IC-9700, IC-910 or IC-9100 in satellite mode, for voice, CW and data other than FT8/FT4: 50 Hz,
+         * instead of 20. These rigs hold the pair, and the uplink's Doppler is a third of the downlink's (145 against 435 MHz): 50 Hz of
+         * uplink is about a minute of a LEO pass's slow part, inaudible on a voice (a 50 Hz offset of a SSB signal is far under what
+         * the other station tunes by) and under the 100 Hz tolerance of a CW tone. With FT8/FT4 listening ([MondeCat.dopplerFin]) the
+         * threshold stays 20 Hz: a message is 50 Hz wide. FM has its own 200 Hz.
+         */
+        const val SEUIL_MONTEE_BASCULE_HZ = 50L
+
+        /**
+         * With the wide threshold, the downlink is written alone (MAIN stays selected, no switch) between two pairs, at most this many times
+         * in a row: if the rig moves the uplink with the downlink on a CI-V write, the uplink is not left to drift by more than that.
+         * 0: always a whole pair, as before.
+         */
+        const val DL_SEULS_MAX = 2
     }
 
     /** True if the chosen transmitter is FM (fixed channels) vs linear transponder. */
@@ -300,6 +553,9 @@ class StationCat(private val monde: MondeCat, private val horloge: () -> Long = 
 
     /** Effective inversion: manual override if set, else the transmitter's flag. */
     private fun effectiveInvert(t: Transmitter): Boolean = monde.inversionForcee() ?: t.invert
+
+    /** How the loop sets the rig up for [t]: satellite mode (cross-band), split (same band), or receive only. */
+    fun dispositionPour(t: Transmitter): DispositionSat = layoutFor(t)
 
     private fun layoutFor(t: Transmitter): DispositionSat {
         val dl = t.downlinkLowHz ?: centreRx(t) ?: 0L
@@ -315,11 +571,16 @@ class StationCat(private val monde: MondeCat, private val horloge: () -> Long = 
     private fun civModeFor(t: Transmitter, isUplink: Boolean): Int {
         val m = t.mode?.uppercase() ?: ""
         return when {
+            // The operator's own choice, a gesture on the page: the uplink in CW until he takes it back.
+            isUplink && monde.monteeCw() -> 0x03
             // FM, and the digital modes heard in FM (ISS APRS is "AFSK").
             ModeRadio.surFm(m, t.baud) -> 0x05
-            // Linear in CW op-mode: use CW both sides.
-            t.isTransponder && monde.modeCw() -> 0x03
+            // Linear in CW op-mode (a transponder, or a fixed SSB pair such as an FT4 preset): use CW both sides.
+            (t.isTransponder || paireBlu(t)) && monde.modeCw() -> 0x03
             m.contains("CW") -> 0x03
+            // A preset of an inverting satellite (a fixed pair): the uplink is the downlink's mirror, USB heard goes up as LSB.
+            fixeInverse(t) && isUplink && m.contains("USB") -> 0x00
+            fixeInverse(t) && isUplink && m.contains("LSB") -> 0x01
             // Linear SSB: by convention downlink USB; uplink mirror is LSB if inverting.
             t.isTransponder && effectiveInvert(t) -> if (isUplink) 0x00 else 0x01  // LSB up / USB down
             m.contains("LSB") -> 0x00
@@ -327,13 +588,26 @@ class StationCat(private val monde: MondeCat, private val horloge: () -> Long = 
         }
     }
 
+    /** A fixed pair (not a transponder's band) heard in SSB with an uplink: an FT4/FT8 preset through a linear transponder. */
+    private fun paireBlu(t: Transmitter): Boolean {
+        val m = t.mode?.uppercase() ?: return false
+        return !t.isTransponder && (t.uplinkLowHz ?: 0L) > 0L && (m.contains("USB") || m.contains("LSB"))
+    }
+
+    /** A fixed pair (not a transponder's band) that inverts: an FT4/FT8 preset through an inverting linear transponder. */
+    private fun fixeInverse(t: Transmitter): Boolean = !t.isTransponder && t.invert && (t.uplinkLowHz ?: 0L) > 0L
+
     /** FT-817 mode string for a transmitter leg (same policy as civModeFor). */
     private fun ft817ModeFor(t: Transmitter, isUplink: Boolean): String {
         val m = (t.mode ?: "").uppercase()
         return when {
+            isUplink && monde.monteeCw() -> "CW"
             ModeRadio.surFm(m, t.baud) -> "FM"
+            (t.isTransponder || paireBlu(t)) && monde.modeCw() -> "CW"
             m.contains("CW") && !isUplink -> "CW"
             t.isTransponder && effectiveInvert(t) -> if (isUplink) "LSB" else "USB"
+            fixeInverse(t) && isUplink && m.contains("USB") -> "LSB"
+            fixeInverse(t) && isUplink && m.contains("LSB") -> "USB"
             m.contains("LSB") -> "LSB"
             else -> "USB"
         }
@@ -343,6 +617,12 @@ class StationCat(private val monde: MondeCat, private val horloge: () -> Long = 
         val civ = civModeFor(t, isUplink)
         return ModePoste(civ, ft817ModeFor(t, isUplink), donnees = (monde.donnees() || (!t.isTransponder && ModeRadio.donnees(t.mode, t.baud))) && civ in fr.f4ioz.satcombo.cat.CivController.MODES_DONNEES)
     }
+
+    /** The mode the loop wants on the uplink now (the transponder's, or CW while [MondeCat.monteeCw]); null without a transponder. */
+    fun modeMonteeVoulu(): ModePoste? = monde.transpondeur()?.let { mode(it, isUplink = true) }
+
+    /** The mode the loop wants on the downlink now (the transponder's); null without a transponder. */
+    fun modeDescenteVoulu(): ModePoste? = monde.transpondeur()?.let { mode(it, isUplink = false) }
 
     /**
      * Extract a CTCSS tone (tenths of Hz) from a transmitter description such as
@@ -414,8 +694,8 @@ class StationCat(private val monde: MondeCat, private val horloge: () -> Long = 
         // the rig. Return before the "already armed" test so nothing is
         // recorded as done: full arming happens on release.
         if (monde.maintienDoppler()) return
-        // Keyed: arming writes modes, never between PTT on and off. Done at release.
-        if (monde.emissionEnCours()) return
+        // Keyed, or the rig keys a CW text: arming writes modes, never between PTT on and off. Done at release.
+        if (pasDeReglage()) return
         val catnum = monde.catnum() ?: return
         val t = monde.transpondeur() ?: return
         if (catArmedFor == catnum && catArmedTxDesc == t.description) return
@@ -428,6 +708,8 @@ class StationCat(private val monde: MondeCat, private val horloge: () -> Long = 
         }
         catArmedFor = catnum
         catArmedTxDesc = t.description
+        toursApresArmement = 0
+        monteeArmee = mode(t, isUplink = true)
         catLayout = layout
         tonArme = if (isFmMode(t) && tone > 0) tone else 0
         armements++
@@ -450,13 +732,20 @@ class StationCat(private val monde: MondeCat, private val horloge: () -> Long = 
      */
     suspend fun tour() {
         if (!monde.connecte()) return
+        val debutTour = horloge()
+        val ecartTours = debutTour - dernierTourMs
+        dernierTourMs = debutTour
+        if (ecartTours in 1..5_000) periodeTourMs = if (periodeTourMs <= 0.0) ecartTours.toDouble() else 0.8 * periodeTourMs + 0.2 * ecartTours
         // An APRS frame is going out: no frequency write for that second or two.
         if (monde.aprsEnEmission()) return
+        // The rig's own CW text does not stop the loop: only the settings that would cut it wait ([pasDeReglage]).
         val poste = monde.poste()
+        poste.basculesSub.let { b -> if (_etat.value.basculesSub != b) change { copy(basculesSub = b) } }
+        if (_etat.value.calme && !calmeActif()) change { copy(calme = false) }
         val pos = monde.satellite()
         val belowHorizon = pos == null || pos.elevationDeg < 0
         if (belowHorizon && !monde.sousHorizonAussi()) {
-            val dlNow = runCatching { poste.lisDescente(memeBande = false) }.getOrNull()?.let { monde.satDepuisPoste(it) }
+            val dlNow = lireDescente(sameBand = false)
             // Below the horizon nobody drives: the hold countdown restarts
             // from zero at AOS.
             rxArbiter.reset(); fmArbiter.reset()
@@ -465,6 +754,7 @@ class StationCat(private val monde: MondeCat, private val horloge: () -> Long = 
         }
         val rr = pos?.rangeRateKmS ?: 0.0
         val t = monde.transpondeur() ?: return
+        lectureLibreActive = false
         armCatForCurrent()
         val shift = monde.calibrationHz()
         val txShift = monde.decalageTxHz()
@@ -474,15 +764,21 @@ class StationCat(private val monde: MondeCat, private val horloge: () -> Long = 
                 val dlRest = monde.repos() ?: centreRx(t) ?: return
                 val dl = Doppler.downlink(dlRest, rr) + shift + monde.afcRxHz()
                 if (monde.maintienDoppler()) {
+                    ecartDescente.oublie()
                     // On hold, show the rig as it is, not the command we do not
                     // send (that would fake tracking). Read via `lireDescente`,
                     // so already a sky frequency, never the LNB IF.
                     val lu = lireDescente(sameBand = false)
-                    change { copy(descenteHz = lu ?: dl, monteeHz = null, rxPilote = false) }
+                    change { copy(descenteHz = lu ?: lectureDl.dernier ?: dl, monteeHz = null, rxPilote = false) }
                 } else {
-                    if (kotlin.math.abs(dl - lastSentDl) >= dopplerThreshold(t)) {
-                        lastSentDl = dl
-                        runCatching { poste.ecrisDescente(monde.posteRx(dl)); ecritDescenteHz = dl }
+                    // FT8/FT4: aimed by the range rate of the instant between two of the position's seconds (no uplink here).
+                    val v = if (isFmMode(t)) null else visee(dlRest, shift + monde.afcRxHz(), horloge())
+                    noteVisee(t, v, horloge())
+                    val dlEcrit = v?.cibleHz ?: dl
+                    val dlDu = kotlin.math.abs(dl - lastSentDl) >= dopplerThreshold(t)
+                    if (dlDu || finDue(v, horloge())) {
+                        if (dlDu) lastSentDl = dl
+                        runCatching { poste.ecrisDescente(monde.posteRx(dlEcrit)); ecritDescenteHz = dlEcrit; noteEcritureDl(dlEcrit, v, null) }
                     }
                     change { copy(descenteHz = dl, monteeHz = null) }
                 }
@@ -501,7 +797,30 @@ class StationCat(private val monde: MondeCat, private val horloge: () -> Long = 
         }
 
         surveillerLeMode(t)
+        verifierApresArmement()
     }
+
+    /**
+     * Arming writes the modes BEFORE the frequencies; a rig that recalls a band's own mode when a VFO changes band
+     * (the TS-2000, 2 m back to LSB) undoes it. So, a few rounds after the arming and once more later, the modes
+     * are checked and written again if they moved. Never while holding or keyed.
+     */
+    private suspend fun verifierApresArmement() {
+        if (toursApresArmement < 0) return
+        toursApresArmement++
+        if (toursApresArmement != 3 && toursApresArmement != 40) return
+        if (toursApresArmement == 40) toursApresArmement = -1
+        if (monde.maintienDoppler() || pasDeReglage()) return
+        // The operator changed the uplink's mode since the arming (« Passer la montée en CW »): his choice, not checked against the old one.
+        if (modeMonteeVoulu() != monteeArmee) return
+        runCatching { monde.poste().verifieModes() }
+    }
+
+    /**
+     * No setting of the rig now (mode, satellite mode, split, tone): it is keyed, or its keyer sends a CW text — a mode
+     * written then cuts the text or changes what goes on the air. The frequencies go on all the same.
+     */
+    private fun pasDeReglage(): Boolean = monde.emissionEnCours() || monde.texteCwEnCours()
 
     /**
      * Checks and shows the rig's mode. Set once at arming, nobody looked at it
@@ -516,7 +835,11 @@ class StationCat(private val monde: MondeCat, private val horloge: () -> Long = 
         if (poste.paire) return
         if (++toursDepuisLeMode < 20) return
         toursDepuisLeMode = 0
-        val lu = runCatching { poste.lisMode() }.getOrNull() ?: return
+        val lu = runCatching { poste.lisMode() }.getOrNull()
+        lectureMode.note(lu, horloge())
+        signaleIncertitude()
+        // A failed read: the mode shown stays the last known one, and nothing is written back.
+        if (lu == null) return
         val attendu = mode(t, isUplink = false)
         // The data flag, on the rigs SatMe switches it on: shown (USB-D), and
         // put back only while FT8/FT4 wants it — an operator's own USB-D is
@@ -526,7 +849,7 @@ class StationCat(private val monde: MondeCat, private val horloge: () -> Long = 
         change { copy(mode = CatDecode.civModeName(lu) + (if (donnees == true) "-D" else ""), modeEcart = ecart, donnees = donnees) }
         // Restoring the mode is a write like any other: on Doppler hold, only
         // report the mismatch; while keyed, nothing (the next look will).
-        if (ecart && !monde.maintienDoppler() && !monde.emissionEnCours())
+        if (ecart && !monde.maintienDoppler() && !pasDeReglage())
             runCatching { poste.ecrisMode(attendu.civ, attendu.donnees) }
     }
 
@@ -572,7 +895,7 @@ class StationCat(private val monde: MondeCat, private val horloge: () -> Long = 
         } else {
             // No readback (mute rig and hold): show the computed command
             // rather than nothing.
-            change { copy(descenteHz = dlObserved ?: dl, monteeHz = ul, rxPilote = false) }
+            change { copy(descenteHz = dlObserved ?: lectureDl.dernier ?: dl, monteeHz = ul, rxPilote = false) }
         }
     }
 
@@ -594,12 +917,22 @@ class StationCat(private val monde: MondeCat, private val horloge: () -> Long = 
         // arbitrate, and the rest chosen elsewhere drives TX.
         val auPoste = descenteAuPoste(monde.repos() ?: centreRx(t) ?: return)
         val dlObserved = if (auPoste) lireDescente(sameBand) else null
-        if (auPoste && dlObserved == null) return
+        if (auPoste && dlObserved == null) {
+            // A missed read is not a gesture: while the software drove and the last reads were quiet, the Doppler goes on
+            // from the rest frequency for a few reads; beyond, or when the operator held the dial, nothing is written.
+            if (!lectureManqueeTolerable()) return
+            lecturesManquees++
+        } else lecturesManquees = 0
         val now = horloge()
         val loin = dlObserved != null &&
             horsBande(t, dlObserved - shift - monde.decalageRxHz() - monde.afcRxHz(), dlObserved, rxArbiter)
+        val tenuParLOperateur = !rxArbiter.driven
         val geste = dlObserved != null && !loin && rxArbiter.observe(dlObserved, now)
-        if (geste) lastSentDl = 0L
+        if (geste) { lastSentDl = 0L; noteGeste(now) }
+        // The hold just ended: tracking resumes from where the dial stopped,
+        // read now — not from a rest noted a few reads earlier (it moved by up
+        // to 20 Hz of hysteresis, and the first write wound the dial back).
+        val reprise = tenuParLOperateur && rxArbiter.driven && dlObserved != null && !loin
         val pilote = (!auPoste || rxArbiter.driven) && monde.dopplerRx() && !monde.maintienDoppler()
 
         // While not driving, rest is read from the rig, with calibration,
@@ -614,6 +947,8 @@ class StationCat(private val monde: MondeCat, private val horloge: () -> Long = 
             val clamped = lu.coerceIn(minOf(lo, hi), maxOf(lo, hi))
             val r = monde.repos()
             if (r == null || kotlin.math.abs(r - clamped) >= 20) monde.poseRepos(clamped)
+        } else if (reprise) {
+            monde.poseRepos(lu.coerceIn(minOf(lo, hi), maxOf(lo, hi)))
         }
         // Driving with no rest chosen: the passband centre, never the rig's
         // read-back — that only told the rig it was right, and kept it on the
@@ -657,18 +992,53 @@ class StationCat(private val monde: MondeCat, private val horloge: () -> Long = 
         if (pilote) {
             // 20 Hz: below that the gap is inaudible and writing only loads
             // the CI-V bus — except to FT8/FT4 ([pasDopplerHz]): the
-            // downlink then by finer steps (the uplink stays at 20).
-            if (kotlin.math.abs(dl - lastSentDl) >= pasDopplerHz() || kotlin.math.abs(ul - lastSentUl) >= 20) {
-                lastSentDl = dl; lastSentUl = ul
-                // Recognise ourselves on readback, or our own command would
-                // look like an operator gesture and we would let go every round.
-                rxArbiter.commanded(dl)
-                // Same for our own uplink.
-                txArbiter.commanded(ul)
-                runCatching { ecrireCouple(dl, ul, sameBand) }
+            // downlink then by finer steps (the uplink stays at 20). On a rig that
+            // holds the pair itself and is switched band to band for each pair, the
+            // uplink waits for [SEUIL_MONTEE_BASCULE_HZ] and the downlink goes alone
+            // in between (MAIN stays selected: no band switch, nothing under the
+            // operator's hand).
+            val bascule = basculeLaMoletteDuPoste(sameBand, auPoste)
+            val seuilUl = seuilMonteeHz(bascule)
+            // FT8/FT4: the downlink aimed by the range rate of the instant ([visee]), null otherwise. Everything else — when
+            // the uplink is written and what — is decided below on the position's second exactly as before: [dl] and
+            // [lastSentDl] keep their old meaning, only the value written on the downlink changes.
+            val v = visee(rest, shift + monde.decalageRxHz() + monde.afcRxHz(), now)
+            noteVisee(t, v, now)
+            val dlEcrit = v?.cibleHz ?: dl
+            val dlDu = kotlin.math.abs(dl - lastSentDl) >= pasDopplerHz()
+            val ulDu = kotlin.math.abs(ul - lastSentUl) >= seuilUl
+            // Between those writes, the fine aim alone: the uplink sent again as it stands (the rig's uplink does not move).
+            val finSeule = auPoste && !dlDu && !ulDu && finDue(v, now)
+            if (dlDu || ulDu || finSeule) {
+                // A write that selects SUB: not during the calm that follows a gesture, and not if the dial moved since the last read.
+                if (bascule && gardeMolette(now, sameBand)) {
+                    change { copy(descenteHz = dl, monteeHz = ul, rxPilote = rxArbiter.driven) }
+                    return
+                }
+                if (finSeule) {
+                    rxArbiter.commanded(dlEcrit)
+                    // A pair of rigs: the receiving one alone. One rig: the whole pair, the uplink unchanged.
+                    if (poste.paire) runCatching { poste.ecrisDescente(monde.posteRx(dlEcrit)); ecritDescenteHz = dlEcrit; noteEcritureDl(dlEcrit, v, null) }
+                    else runCatching { ecrireCouple(dlEcrit, lastSentUl, sameBand); noteEcritureDl(dlEcrit, v, lastSentUl) }
+                } else {
+                    val seulDl = bascule && !ulDu && seuilUl > 20L && !paireRequise && dlSeuls < DL_SEULS_MAX && lastSentUl != 0L && atteignableParLePoste(monde.posteRx(dl))
+                    lastSentDl = dl
+                    rxArbiter.commanded(dlEcrit)
+                    if (seulDl) {
+                        dlSeuls++
+                        runCatching { poste.ecrisDescente(monde.posteRx(dlEcrit)); ecritDescenteHz = dlEcrit; noteEcritureDl(dlEcrit, v, null) }
+                    } else {
+                        dlSeuls = 0; paireRequise = false
+                        lastSentUl = ul
+                        // Same for our own uplink.
+                        txArbiter.commanded(ul)
+                        runCatching { ecrireCouple(dlEcrit, ul, sameBand); noteEcritureDl(dlEcrit, v, ul) }
+                    }
+                }
             }
             change { copy(descenteHz = dl, monteeHz = ul, rxPilote = true) }
         } else {
+            ecartDescente.oublie()
             // The uplink follows the RX knob — but not on every rig. "The hold
             // protects the RX knob, no reason to hold back TX" is false on a
             // dual-VFO rig with one knob: on an IC-9700 in satellite mode,
@@ -686,7 +1056,7 @@ class StationCat(private val monde: MondeCat, private val horloge: () -> Long = 
                 txArbiter.commanded(ul)
                 runCatching { ecrireMontee(ul, sameBand) }
             }
-            change { copy(descenteHz = dlObserved, monteeHz = ul, rxPilote = false) }
+            change { copy(descenteHz = dlObserved ?: lectureDl.dernier, monteeHz = ul, rxPilote = false) }
         }
     }
 }

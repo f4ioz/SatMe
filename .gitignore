@@ -22,3 +22,4 @@ local.properties
 *.aab
 pc/build/
 build-windows/
+pc/satme-deploiement.log

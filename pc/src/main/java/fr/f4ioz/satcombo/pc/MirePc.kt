@@ -45,8 +45,8 @@ class MirePc(private val dossierExports: File, private val horloge: () -> Long =
 
     /** The outputs a 16-bit mono line can play on (the system's default first, as ""). */
     fun sorties(): List<Pair<String, String>> = if (ModeDemo.actif) emptyList() else listOf("" to "sortie par défaut") + runCatching {
-        AudioSystem.getMixerInfo().filter { info ->
-            AudioSystem.getMixer(info).isLineSupported(DataLine.Info(SourceDataLine::class.java, FORMAT))
+        CartesJava.infos().filter { info ->
+            CartesJava.mixer(info).isLineSupported(DataLine.Info(SourceDataLine::class.java, FORMAT))
         }.map { it.name to it.description }
     }.getOrDefault(emptyList())
 
@@ -65,8 +65,8 @@ class MirePc(private val dossierExports: File, private val horloge: () -> Long =
             var ligne: SourceDataLine? = null
             try {
                 val info = DataLine.Info(SourceDataLine::class.java, FORMAT)
-                val mixer = sortie.takeIf { it.isNotBlank() }?.let { n -> AudioSystem.getMixerInfo().firstOrNull { it.name == n } }
-                ligne = (if (mixer != null) AudioSystem.getMixer(mixer).getLine(info) else AudioSystem.getLine(info)) as SourceDataLine
+                val mixer = sortie.takeIf { it.isNotBlank() }?.let { n -> CartesJava.info(n) }
+                ligne = (if (mixer != null) CartesJava.mixer(mixer).getLine(info) else AudioSystem.getLine(info)) as SourceDataLine
                 ligne.open(FORMAT, RATE / 4 * 2); ligne.start()
                 val src = SstvEncoder.Source(mode, pixels(image(mode, indicatif, locator)), RATE)
                 val sim = if (c.active) ReceptionSim(c, RATE, src.totalSamples) else null

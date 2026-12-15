@@ -48,6 +48,7 @@ object RetourArriere {
         FERMER_NOMMAGE,
         FERMER_AGENDA,
         FERMER_ACTIVITES,
+        FERMER_PLANNING,
         FERMER_FT8,
         FERMER_DATV,
         FERMER_GENESIS,
@@ -88,6 +89,7 @@ object RetourArriere {
         ecran == Screen.NOMMAGE -> Geste.FERMER_NOMMAGE
         ecran == Screen.AGENDA -> Geste.FERMER_AGENDA
         ecran == Screen.ACTIVITES -> Geste.FERMER_ACTIVITES
+        ecran == Screen.PLANNING -> Geste.FERMER_PLANNING
         ecran == Screen.DATV -> Geste.FERMER_DATV
         ecran == Screen.GENESIS -> Geste.FERMER_GENESIS
         // Only then the sheet underneath.

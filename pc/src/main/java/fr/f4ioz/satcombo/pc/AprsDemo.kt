@@ -82,7 +82,21 @@ class AprsDemo(private val maintenant: Long, private val lat0: Double, private v
         val digi = "QF6DIG-2"
         val (dLa, dLo) = km(-1.0, -9.5)   // the hilltop west of the town
         chaque(30) { t -> ajoute(t, digi, emptyList(), pos(dLa, dLo, "/#") + "PHG5730 Digipeater du sommet (fictif)") }
-        chaque(120) { t -> ajoute(t, digi, emptyList(), "T#%03d,%03d,%03d,000,%03d,200,00000000".format(Locale.US, (t / 7_200_000L % 1000).toInt(), 130 + rnd.nextInt(10), 12 + rnd.nextInt(4), 40 + rnd.nextInt(30))) }
+        // Its telemetry every 20 minutes, with what it says of its channels: the graphs of « Télémesure ».
+        chaque(20) { t ->
+            val h = (t % 86_400_000L) / 3_600_000.0
+            val soleil = Math.max(0.0, Math.sin((h - 7.0) / 10.0 * Math.PI))
+            ajoute(t, digi, emptyList(), "T#%03d,%03d,%03d,%03d,%03d,%03d,%d%d000000".format(Locale.US, (t / 1_200_000L % 1000).toInt(),
+                (172 + 20 * soleil + rnd.nextInt(3)).toInt(), 8 + rnd.nextInt(14), (3 + rnd.nextInt(6)), (20 + 60 * soleil + rnd.nextInt(8)).toInt(),
+                (95 + 90 * soleil + rnd.nextInt(5)).toInt(), if (soleil > 0.15) 1 else 0, if (h < 6 || h > 21) 1 else 0))
+        }
+        val moiMeme = digi.padEnd(9)
+        chaque(360) { t ->
+            ajoute(t, digi, emptyList(), ":$moiMeme:PARM.Batterie,Recues_1h,Relayees_1h,Panneau,Temperature,Charge,Nuit")
+            ajoute(t + 2_000L, digi, emptyList(), ":$moiMeme:UNIT.V,trames,trames,%,deg C,oui,oui")
+            ajoute(t + 4_000L, digi, emptyList(), ":$moiMeme:EQNS.0,0.073,0,0,1,0,0,1,0,0,1,0,0,0.12,0")
+            ajoute(t + 6_000L, digi, emptyList(), ":$moiMeme:BITS.11111111,Relais solaire (fictif)")
+        }
 
         val (iLa, iLo) = km(2.0, 3.0)
         chaque(20) { t -> ajoute(t, "QF5IGT-10", emptyList(), "=" + la(iLa) + "I" + lo(iLo) + "&iGate de réception, rien en émission (fictif)") }

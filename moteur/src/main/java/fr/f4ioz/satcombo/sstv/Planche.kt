@@ -34,7 +34,7 @@ object Planche {
         }
     }
 
-    enum class Champ { INDICATIF, NOM_LOCATOR, DATES, TITRE, LIBRE }
+    enum class Champ { INDICATIF, NOM_LOCATOR, DATES, TITRE, LIBRE, NOM, LOCATOR }
 
     data class Texte(
         val champ: Champ,
@@ -212,7 +212,7 @@ object Planche {
      */
     data class Ecusson(val fichier: String, val zone: Zone, val sansContour: Boolean = false)
 
-    const val ECUSSONS_MAX = 3
+    const val ECUSSONS_MAX = 6
 
     /** Boxes on one sheet at most: what the station keeps of a sheet saved (« + Case » stops there). */
     const val CASES_MAX = 60
@@ -292,6 +292,18 @@ object Planche {
         }
     }
 
+    /**
+     * The template laid out again with [n] boxes (1..[CASES_MAX]), as large as the template's own
+     * area allows (a 12-box sheet made 24, say): the pictures of the boxes that remain are kept.
+     */
+    fun regrille(m: Modele, n: Int): Modele {
+        val d = duModele(m)
+        val k = n.coerceIn(1, CASES_MAX)
+        val zone = englobe(d.cases) ?: Zone(0.33f, 0.03f, 0.65f, 0.94f)
+        return d.copy(cases = grilleOptimale(k, zone, d.ratio, aspectCase(d.legende)),
+            images = d.images.filterKeys { it < k }, versions = d.versions.filterKeys { it < k })
+    }
+
     /** Width / height of a box: a 4:3 picture, and the line under it when there is one. */
     fun aspectCase(legende: Boolean): Float = if (legende) 4f / 3f * (1 - BANDE) else 4f / 3f
 
@@ -340,6 +352,23 @@ object Planche {
             Texte(Champ.INDICATIF, Zone(0.04f, 0.55f, 0.20f, 0.09f), MARINE, VOILE_BLANC),
             Texte(Champ.NOM_LOCATOR, Zone(0.04f, 0.68f, 0.25f, 0.09f), MARINE, VOILE_BLANC)))
 
+    /** [n] boxes (24 for a long series) in the right part, the title, dates and callsign kept in the left column. */
+    fun genereGrilleN(id: String, nom: String, n: Int): Modele = genereGrille(id, nom, n)
+        .let { it.copy(cases = grilleOptimale(n, Zone(0.33f, 0.03f, 0.65f, 0.94f), it.ratio, aspectCase(true), 0.02f)) }
+
+    /**
+     * « Ribbon »: the title, dates and callsign on one line across the top, then [n] boxes (24: six by four)
+     * as large as the rest of the sheet allows.
+     */
+    fun genereRuban(id: String, nom: String, n: Int = 24): Modele = Modele(
+        id = id, nom = nom, legende = true, numeros = true,
+        cases = grilleOptimale(n, Zone(0.015f, 0.16f, 0.97f, 0.82f), 1.414f, aspectCase(true), 0.02f),
+        textes = listOf(
+            Texte(Champ.TITRE, Zone(0.02f, 0.02f, 0.44f, 0.12f), JAUNE),
+            Texte(Champ.DATES, Zone(0.48f, 0.02f, 0.20f, 0.05f), BLANC),
+            Texte(Champ.INDICATIF, Zone(0.70f, 0.02f, 0.14f, 0.05f), MARINE, VOILE_BLANC),
+            Texte(Champ.NOM_LOCATOR, Zone(0.70f, 0.085f, 0.28f, 0.05f), MARINE, VOILE_BLANC)))
+
     fun genereTour(id: String, nom: String): Modele = Modele(
         id = id, nom = nom, cases = tour(), legende = true,
         textes = listOf(
@@ -363,6 +392,78 @@ object Planche {
             textes = listOf(
                 Texte(Champ.INDICATIF, ind?.first ?: Zone(0.08f, 0.66f, 0.20f, 0.06f), MARINE, ind?.second ?: 0),
                 Texte(Champ.NOM_LOCATOR, nl?.first ?: Zone(0.08f, 0.775f, 0.20f, 0.06f), MARINE, nl?.second ?: 0)))
+    }
+
+
+    // ------------------------------------------------------ labelled fields, layers
+
+    /**
+     * A labelled field (« Callsign / Name / Locator / Date » over a framed value): two
+     * texts, the label small above and the value on a box below, both free to move and
+     * resize on their own. [zone] holds the pair; the label takes its upper third.
+     */
+    fun encart(champ: Champ, etiquette: String, zone: Zone, couleur: Int = BLANC, fond: Int = VOILE_NOIR,
+               police: String = "", style: PlancheStyle.Style = PlancheStyle.Style.SIMPLE): List<Texte> {
+        val hl = zone.h * 0.34f
+        return listOf(
+            Texte(Champ.LIBRE, Zone(zone.x, zone.y, zone.w, hl), couleur, 0, etiquette.take(SAISIE_MAX), police),
+            Texte(champ, Zone(zone.x, zone.y + hl + zone.h * 0.04f, zone.w, zone.h - hl - zone.h * 0.04f), couleur, fond, "", police, style))
+    }
+
+    /** [m] with a labelled field added (at most [TEXTES_MAX] texts); unchanged when full. */
+    fun ajouteEncart(m: Modele, champ: Champ, etiquette: String, zone: Zone = Zone(0.35f, 0.40f, 0.30f, 0.14f)): Modele {
+        if (m.textes.size + 2 > TEXTES_MAX) return m
+        return m.copy(textes = m.textes + encart(champ, etiquette, zone.bornee()))
+    }
+
+    /** Texts on one sheet at most. */
+    const val TEXTES_MAX = 20
+
+    /** [l] with the item at [i] moved [delta] places along (toward the end = in front); same list when it cannot move. */
+    fun <T> decale(l: List<T>, i: Int, delta: Int): List<T> {
+        val j = (i + delta).coerceIn(0, l.size - 1)
+        if (i !in l.indices || j == i) return l
+        return l.toMutableList().also { val x = it.removeAt(i); it.add(j, x) }
+    }
+
+    /** The text [i] moved [delta] layers (+1 in front); the texts' template places follow it. */
+    fun decaleTexte(m: Modele, i: Int, delta: Int): Modele {
+        val l = decale(m.textes, i, delta)
+        if (l === m.textes) return m
+        val o = if (m.textesOrigine.size == m.textes.size) decale(m.textesOrigine, i, delta) else m.textesOrigine
+        return m.copy(textes = l, textesOrigine = o)
+    }
+
+    /** The patch [i] moved [delta] layers (+1 in front). */
+    fun decaleEcusson(m: Modele, i: Int, delta: Int): Modele = decale(m.ecussons, i, delta).let { if (it === m.ecussons) m else m.copy(ecussons = it) }
+
+    /**
+     * « Banner » sheets, drawn after a poster's layout without copying any: a side column
+     * (title block, dates), a title banner, a grid of [n] boxes and a band of four labelled
+     * fields (callsign, name, locator, date) under it. [variante] 0: deep nebula, gold
+     * and steel type; 1: orbit, neon type in rounded frames. [etiq]: the four labels.
+     */
+    fun genereBandeau(id: String, nom: String, etiq: List<String>, variante: Int = 0, n: Int = 12): Modele {
+        val r = 16f / 9f
+        val v = variante == 1
+        val c1 = if (v) CYAN else JAUNE
+        val fT = if (v) "michroma" else "exo2"
+        val fE = if (v) "orbitron" else "audiowide"
+        val stT = if (v) PlancheStyle.Style.NEON else PlancheStyle.Style.OR
+        fun e(i: Int) = etiq.getOrElse(i) { "" }
+        val bas = 0.86f
+        val enc = listOf(Champ.INDICATIF to Zone(0.25f, bas, 0.17f, 0.12f), Champ.NOM to Zone(0.44f, bas, 0.19f, 0.12f),
+            Champ.LOCATOR to Zone(0.65f, bas, 0.14f, 0.12f), Champ.DATES to Zone(0.81f, bas, 0.17f, 0.12f))
+            .withIndex().flatMap { (i, p) -> encart(p.first, e(i), p.second, BLANC, VOILE_NOIR, fE) }
+        return Modele(
+            id = id, nom = nom, ratio = r, legende = true, numeros = true,
+            decor = if (v) "orbite" else "nebuleuse",
+            cadre = if (v) PlancheStyle.Cadre.ARRONDI else PlancheStyle.Cadre.FIN, cadreCouleur = c1,
+            cases = grilleOptimale(n, Zone(0.23f, 0.215f, 0.755f, 0.615f), r, aspectCase(true), if (n > 12) 0.03f else 0.05f),
+            textes = listOf(
+                Texte(Champ.TITRE, Zone(0.24f, 0.03f, 0.74f, 0.15f), c1, 0, "", fT, stT, italique = true, espacement = 0.04f, filets = v),
+                Texte(Champ.DATES, Zone(0.015f, 0.20f, 0.195f, 0.06f), BLANC, 0, "", fE),
+                Texte(Champ.LIBRE, Zone(0.015f, 0.30f, 0.195f, 0.05f), c1, 0, "SSTV", fE, PlancheStyle.Style.SIMPLE, espacement = 0.1f)) + enc)
     }
 
     // ------------------------------------------------------- the mark kept
@@ -634,12 +735,26 @@ object Planche {
             .maxByOrNull { it.value }?.key ?: ""
 
     /**
-     * The line under a picture: "PD 120 | 2025/05/31 20:00 UTC | F4IOZ", and « corrigée » for a processed
-     * version ([SstvMeta.SstvShot.traitement]); « IA » always for a picture through a learnt denoiser.
+     * Whether a sheet writes « IA » on a picture through the learnt denoiser (legend, corner label, processing
+     * text). On by default — honesty first; the owner may switch it off (SSTV › Réglages, [OptionsSstv.mentionIaPlanches]).
+     * Only the drawing of sheets reads it: the gallery badge and the recorded metadata ([SstvMeta.SstvShot.retoucheIa]) never change.
      */
-    fun legende(s: SstvMeta.SstvShot, indicatif: String, avecTraitement: Boolean = false): String =
+    @Volatile var mentionIa: Boolean = true
+
+    /** The name prefixes of the pictures made by the local image engine ([IA_DECOR], [IA_ECUSSON]): the sheet that uses one says so. */
+    const val IA_DECOR = "decor_ia_"
+    const val IA_ECUSSON = "ecusson_ia_"
+
+    /** Whether the sheet's background or one of its patches is a picture made by the AI ([mentionIa] decides whether it is written). */
+    fun illustrationIa(m: Modele): Boolean = m.decor.startsWith(IA_DECOR) || m.ecussons.any { it.fichier.startsWith(IA_ECUSSON) }
+
+    /**
+     * The line under a picture: "PD 120 | 2025/05/31 20:00 UTC | F4IOZ", and « corrigée » for a processed
+     * version ([SstvMeta.SstvShot.traitement]); « IA » for a picture through a learnt denoiser.
+     */
+    fun legende(s: SstvMeta.SstvShot, indicatif: String, avecTraitement: Boolean = false, mentionIa: Boolean = Planche.mentionIa): String =
         listOf(s.mode, if (s.timeMs > 0) minute.format(Date(s.timeMs)) + " UTC" else "",
-            indicatif.ifBlank { s.callsign }, if (avecTraitement) s.traitement else if (s.retoucheIa) fr.f4ioz.satcombo.i18n.t("sstv_planche_ia") else "")
+            indicatif.ifBlank { s.callsign }, if (avecTraitement) s.traitement else if (s.retoucheIa && mentionIa) fr.f4ioz.satcombo.i18n.t("sstv_planche_ia") else "")
             .filter { it.isNotBlank() }.joinToString(" | ")
 
     /**

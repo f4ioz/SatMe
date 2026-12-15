@@ -111,6 +111,28 @@ data class LogEntry(
     val state: String = "",
     val cnty: String = "",
     val myState: String = "",
+    // ---- The logbook of listening (TellusMe, 2026-11-08), all optional ----
+    // An older qso_log.json reads as it is (none of them set); SatMe-PC ignores
+    // them until it shows them. Written to disk only when set.
+    /**
+     * A station **heard**, not a contact made (ADIF `SWL=Y`): listening, no
+     * report sent. **Never uploaded to an online log nor to the site** —
+     * [Adif.enregistrement], the one-record builder of every upload, gives nothing for it.
+     */
+    val swl: Boolean = false,
+    /** When the contact ended (QSO_DATE_OFF / TIME_OFF), or 0: unknown, the same as [timeMs]. */
+    val finMs: Long = 0L,
+    /** The transmit power in watts (TX_PWR), or 0: unknown. */
+    val puissanceW: Double = 0.0,
+    /** PROP_MODE of a contact that is not a satellite one: "EME" for a moonbounce contact, "" when none. */
+    val propMode: String = "",
+    /**
+     * Where the contact was taken from: "skimmer", "texte-cw", "ft8", "ft4", "cluster", "aprs", "phonie",
+     * "main" (typed)… (APP_TELLUSME_ORIGINE). Empty: unknown (written before 2026-11-08).
+     */
+    val origine: String = "",
+    /** The recording it belongs to: the file's name, and « @seconds » into it when known (APP_TELLUSME_ENREG). */
+    val enreg: String = "",
 )
 
 /** Persists quick log entries to disk (`qso_log.json`: the phone's files, the PC's folder). */
@@ -144,7 +166,13 @@ class LogStore(private val file: java.io.File) {
                     qth = o.optString("qt"),
                     courriel = o.optString("em"),
                     retenu = o.optBoolean("rt", false),
-                    envoiAdif = o.optString("es")
+                    envoiAdif = o.optString("es"),
+                    swl = o.optBoolean("sw", false),
+                    finMs = o.optLong("fin", 0L),
+                    puissanceW = o.optDouble("pw", 0.0).takeIf { !it.isNaN() } ?: 0.0,
+                    propMode = o.optString("pm"),
+                    origine = o.optString("or"),
+                    enreg = o.optString("en"),
                 ).let { e -> o.optJSONObject("x")?.let { ChampsAdif.deJson(e, it) } ?: e }
             }
         }.getOrDefault(emptyList())
@@ -165,6 +193,13 @@ class LogStore(private val file: java.io.File) {
                 put("nm", e.nom); put("qt", e.qth); put("em", e.courriel)
                 if (e.retenu) put("rt", true)
                 if (e.envoiAdif.isNotEmpty()) put("es", e.envoiAdif)
+                // The listening logbook's keys, only when set: a file without them is the file of before.
+                if (e.swl) put("sw", true)
+                if (e.finMs > 0L) put("fin", e.finMs)
+                if (e.puissanceW > 0.0) put("pw", e.puissanceW)
+                if (e.propMode.isNotEmpty()) put("pm", e.propMode)
+                if (e.origine.isNotEmpty()) put("or", e.origine)
+                if (e.enreg.isNotEmpty()) put("en", e.enreg)
                 // Contest and portable fields in one object, only when one is set:
                 // an older version reads the file and ignores the key.
                 ChampsAdif.json(e)?.let { put("x", it) }
@@ -305,8 +340,8 @@ class LogStore(private val file: java.io.File) {
      * "to be named" queue flag, which let anonymous compass marks through. The
      * callsign decides, and only it.
      */
-    fun toAdif(station: String = ""): String =
-        Adif.export(load().filter { it.callsign.isNotBlank() }, station)
+    fun toAdif(station: String = "", nomsLotw: Boolean = true): String =
+        Adif.export(load().filter { it.callsign.isNotBlank() }, station, nomsLotw = nomsLotw)
 
     companion object {
 
@@ -314,7 +349,7 @@ class LogStore(private val file: java.io.File) {
          * ADIF of a selection of entries (whole log or activation). Built by
          * [Adif], which has no Android dependency and is tested on the JVM.
          */
-        fun toAdif(entries: List<LogEntry>, station: String = ""): String =
-            Adif.export(entries, station)
+        fun toAdif(entries: List<LogEntry>, station: String = "", nomsLotw: Boolean = true): String =
+            Adif.export(entries, station, nomsLotw = nomsLotw)
     }
 }

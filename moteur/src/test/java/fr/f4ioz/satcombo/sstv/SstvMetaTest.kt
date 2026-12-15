@@ -149,4 +149,13 @@ class SstvMetaTest {
         assertEquals("x.png", p.reunieDans)
         assertEquals(emptyList<IntRange>(), SstvMeta.trousDe("n'importe;5-2;x"))
     }
+
+    @Test fun `the end identifier is kept in the sidecar and cleaned when read`() {
+        val shot = SstvMeta.SstvShot(fileName = "SatMe_SSTV_ISS_20261211_130035Z_PD120.png", satName = "ISS", mode = "PD120", idFin = "F4XYZ/P")
+        val texte = SstvMeta.encode(shot)
+        org.junit.Assert.assertTrue(texte.contains("fskid=F4XYZ/P"))
+        org.junit.Assert.assertEquals("F4XYZ/P", SstvMeta.decode(shot.fileName, texte).idFin)
+        org.junit.Assert.assertEquals("", SstvMeta.decode(shot.fileName, SstvMeta.encode(shot.copy(idFin = ""))).idFin)
+        org.junit.Assert.assertEquals("F4XYZ", SstvMeta.decode(shot.fileName, "fskid= f4xyz<b>\n").idFin.take(5))
+    }
 }

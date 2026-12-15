@@ -50,7 +50,7 @@ object CommandesJs {
       <div class="petit aide">SatMe-PC publie l'état de la station vers votre broker MQTT (celui de Home Assistant, Mosquitto…) avec la découverte automatique : prochain passage et AOS, satellites visibles, auto-pilote, dernière image SSTV, DATV (verrouillage, MER, station), balise, rotor, dernier QSO. Avec « Actions », des interrupteurs (auto-pilote, réception SSTV et DATV, son coupé) et un champ « Commande SatMe ». Alexa ou Google Home les reprennent par Home Assistant : voir <a href="""" + DOC + """" target="_blank" rel="noopener">la documentation</a>. C'est SatMe-PC qui se connecte au broker : rien n'est ouvert sur ce PC.</div>
       """ + SECURITE + """
       <div class="ligne" style="margin-top:6px"><input id="ha-hote" placeholder="Broker : 192.168.1.10 ou homeassistant.local" spellcheck="false" autocomplete="off"><input id="ha-port" type="number" min="1" max="65535" style="max-width:90px" placeholder="1883"><label class="petit"><input type="checkbox" id="ha-tls"> TLS</label></div>
-      <div class="ligne"><input id="ha-utilisateur" placeholder="Utilisateur MQTT" autocomplete="off" spellcheck="false"><input id="ha-mdp" type="password" placeholder="Mot de passe (gardé sur ce PC, jamais réaffiché)" autocomplete="new-password"><button id="ha-sans-mdp" hidden onclick="if (confirm('Oublier le mot de passe MQTT ?')) haRegle('sansMdp=1')">Oublier le mot de passe</button></div>
+      <div class="ligne"><input id="ha-utilisateur" placeholder="Utilisateur MQTT" autocomplete="off" spellcheck="false"><input id="ha-mdp" type="password" placeholder="Mot de passe (gardé sur ce PC, jamais réaffiché)" autocomplete="new-password"><button id="ha-sans-mdp" hidden onclick="msgSiOui('Oublier le mot de passe MQTT ?', () => haRegle('sansMdp=1'))">Oublier le mot de passe</button></div>
       <div class="ligne"><span class="petit">Racine des sujets</span><input id="ha-racine" style="max-width:140px" spellcheck="false"><span class="petit">Préfixe de découverte</span><input id="ha-prefixe" style="max-width:160px" spellcheck="false"><button class="primaire" onclick="haEnregistre()">Enregistrer</button></div>
       <label class="petit" style="display:block"><input type="checkbox" id="ha-on" onchange="haRegle('on=' + (this.checked ? 1 : 0))"> Publier vers Home Assistant</label>
       <label class="petit" style="display:block"><input type="checkbox" id="ha-actions" onchange="haRegle('actions=' + (this.checked ? 1 : 0))"> Actions : interrupteurs et champ « Commande » (réception et son seulement)</label>
@@ -79,7 +79,7 @@ let CMD = null, CMD_SEQ = 0, CMD_VU = 0, CMD_PAGE = 0, CMD_T = null;
 const CMD_SOURCES = { voix: '🎙', page: '⌨', domotique: '🏠', site: '🌐' };
 async function cmdPost(u, corps) {
   try { const j = await (await fetch(u, { method: 'POST', body: corps || '', headers: { 'Content-Type': 'application/x-www-form-urlencoded' } })).json();
-    if (j && j.ok === false && j.erreur) alert(j.erreur); return j; } catch (x) { return null; }
+    if (j && j.ok === false && j.erreur) msgAvertit(j.erreur); return j; } catch (x) { return null; }
 }
 async function cmdCharge() {
   try { CMD = await (await fetch('api/commandes?depuis=' + CMD_SEQ)).json(); } catch (x) { CMD = null; }
@@ -145,7 +145,7 @@ async function asvMicros(choisi) {
 }
 async function asvRegle(q) { await cmdPost('api/commandes/assistant', q); cmdCharge(); }
 async function asvInstalle() {
-  if (!confirm('Télécharger le modèle « ' + g('asv-modele').value + ' » (et faster-whisper s’il manque) dans l’environnement Python de SatMe ?')) return;
+  if (!(await msgDemande('Télécharger le modèle « ' + g('asv-modele').value + ' » (et faster-whisper s’il manque) dans l’environnement Python de SatMe ?'))) return;
   await cmdPost('api/commandes/assistant/installe'); cmdCharge();
 }
 async function asvTexte() {

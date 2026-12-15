@@ -182,4 +182,85 @@ object DecodeursMultiples {
     }
 
     private fun arrondi(hz: Long, pas: Long): Long = Math.floorDiv(hz + pas / 2, pas) * pas
+
+    // ------------------------------------------------------------ « Décoder tout le transpondeur »
+
+    /** A signal on the waterfall, for the automatic plan: where the receiver hears it, its kind ([TypeEmission.cle]), its strength. */
+    data class Vu(val hz: Long, val type: String, val snrDb: Double)
+
+    /**
+     * The channels worth running for what is on the waterfall, at most
+     * [max]: FT8 first (one channel hears every FT8 station in its 3 kHz),
+     * then the CW, PSK and RTTY signals by strength, FT4, and one voice only
+     * when « Phonie → texte » already runs ([phonie]: it is the heaviest).
+     */
+    fun planAuto(vus: List<Vu>, max: Int, phonie: Boolean): List<Pair<Decodeur, Long>> {
+        val out = ArrayList<Pair<Decodeur, Long>>()
+        fun plus(d: Decodeur, cadran: Long) {
+            if (out.size >= max) return
+            if (d.unique && out.any { it.first == d }) return
+            if (out.any { it.first == d && kotlin.math.abs(it.second - cadran) < 100 }) return
+            out += d to cadran
+        }
+        // FT8 / FT4: one dial per 2.7 kHz of stations (the usual dial when they are in its window), the busiest first.
+        fun parCadran(d: Decodeur, type: String): List<Long> {
+            val usuel = if (d == Decodeur.FT4) CADRAN_FT4_HZ else TraficQo100.CADRAN_FT8_HZ
+            val reste = vus.filter { it.type == type }.sortedBy { it.hz }.toMutableList()
+            val groupes = ArrayList<Pair<Long, List<Vu>>>()
+            while (reste.isNotEmpty()) {
+                val h = reste.first().hz
+                val cadran = if (h - usuel in 200L..2_900L) usuel else arrondi(h - 300, 100)
+                val dedans = reste.filter { it.hz - cadran in 200L..2_900L }.ifEmpty { listOf(reste.first()) }
+                groupes += cadran to dedans
+                reste.removeAll(dedans)
+            }
+            return groupes.sortedByDescending { (_, l) -> l.size * 100 + l.maxOf { it.snrDb } }.map { it.first }
+        }
+        parCadran(Decodeur.FT8, "ft8").forEach { plus(Decodeur.FT8, it) }
+        val etroits = vus.filter { it.type == "cw" || it.type == "psk" || it.type == "rtty" }.sortedByDescending { it.snrDb }
+        for (v in etroits) {
+            val d = when (v.type) { "cw" -> Decodeur.CW; "psk" -> Decodeur.PSK31; else -> Decodeur.RTTY }
+            plus(d, cadranPour(d, v.hz, if (v.type == "psk") "psk31" else v.type))
+        }
+        parCadran(Decodeur.FT4, "ft4").forEach { plus(Decodeur.FT4, it) }
+        if (phonie) vus.filter { it.type == "blu" }.maxByOrNull { it.snrDb }?.let { plus(Decodeur.PHONIE, cadranPour(Decodeur.PHONIE, it.hz, "blu")) }
+        return out
+    }
+
+    /**
+     * The list once the plan is applied: the channels set by hand stay as
+     * they are; the automatic ones ([autos]) still in the plan keep their
+     * decoder (and its slot under way), as do those in [retenus] (seen lately:
+     * no flicker); the others go and the plan's new ones come in, within
+     * [MAX]. Returns the list and the automatic ids.
+     */
+    fun appliqueAuto(liste: List<Canal>, autos: Set<Int>, plan: List<Pair<Decodeur, Long>>, retenus: Set<Int> = emptySet()): Pair<List<Canal>, Set<Int>> {
+        fun meme(c: Canal, p: Pair<Decodeur, Long>) = c.decodeur == p.first && kotlin.math.abs(c.cadranHz - p.second) < 150
+        val main = liste.filter { it.id !in autos }
+        val gardes = liste.filter { it.id in autos && (plan.any { p -> meme(it, p) } || it.id in retenus) }
+        var l = main + gardes
+        val ids = gardes.map { it.id }.toMutableSet()
+        for (p in plan) {
+            if (l.any { meme(it, p) }) continue
+            val r = ajoute(l, p.second, p.first)
+            if (r.erreur != null) continue
+            l = r.liste; ids += r.id
+        }
+        return l to ids
+    }
+
+    /**
+     * How many automatic channels this machine may run: from its cores
+     * (a Pi or a small PC: two), lowered while the channels' measured load
+     * on the receiver's thread ([charge], share of one core) is over
+     * [CHARGE_MAX].
+     */
+    fun plafondAuto(coeurs: Int, charge: Double?, actuels: Int): Int {
+        val base = when { coeurs <= 2 -> 1; coeurs <= 4 -> 2; else -> MAX }
+        if (charge != null && charge > CHARGE_MAX) return (actuels - 1).coerceIn(1, base)
+        return base
+    }
+
+    /** Over this share of one core spent by the channels on the receiver's thread, one automatic channel goes. */
+    const val CHARGE_MAX = 0.35
 }

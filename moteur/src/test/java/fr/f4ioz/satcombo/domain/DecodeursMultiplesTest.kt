@@ -113,4 +113,51 @@ class DecodeursMultiplesTest {
         l = D.lit(D.json(l).toString())
         assertEquals(Decodeur.BALISE, l.single().decodeur)
     }
+
+    // ---- « Décoder tout le transpondeur »
+
+    private val vus = listOf(
+        DecodeursMultiples.Vu(10_489_541_022L, "ft8", -5.0), DecodeursMultiples.Vu(10_489_541_800L, "ft8", 2.0),
+        DecodeursMultiples.Vu(10_489_521_000L, "cw", 8.0), DecodeursMultiples.Vu(10_489_525_000L, "cw", 3.0),
+        DecodeursMultiples.Vu(10_489_542_000L, "psk", 6.0), DecodeursMultiples.Vu(10_489_701_500L, "blu", 12.0))
+
+    @Test fun plan_auto_ft8_d_abord_puis_les_plus_forts() {
+        val p = DecodeursMultiples.planAuto(vus, 4, phonie = false)
+        // One FT8 channel for both stations (same dial), then the strong CW, the PSK, the weak CW; no voice (transcript off).
+        assertEquals(listOf(Decodeur.FT8, Decodeur.CW, Decodeur.PSK31, Decodeur.CW), p.map { it.first })
+        assertEquals(TraficQo100.CADRAN_FT8_HZ, p[0].second)
+        assertEquals(10_489_521_000L - TraficQo100.NOTE_CW_HZ, p[1].second)
+        assertEquals(2, DecodeursMultiples.planAuto(vus, 2, phonie = false).size)
+        // FT8 heard away from the usual dial: one channel for stations 2 kHz apart, not one each.
+        val loin = listOf(DecodeursMultiples.Vu(10_489_548_500L, "ft8", 0.0), DecodeursMultiples.Vu(10_489_548_700L, "ft8", 0.0), DecodeursMultiples.Vu(10_489_550_400L, "ft8", 0.0))
+        assertEquals(1, DecodeursMultiples.planAuto(loin, 4, phonie = false).size)
+        assertEquals(Decodeur.PHONIE, DecodeursMultiples.planAuto(vus.filter { it.type == "blu" || it.type == "ft8" }, 4, phonie = true).last().first)
+    }
+
+    @Test fun plan_auto_garde_les_canaux_a_la_main_et_les_decodeurs_en_route() {
+        val main = DecodeursMultiples.ajoute(emptyList(), 10_489_600_000L, Decodeur.RTTY).liste
+        val plan1 = DecodeursMultiples.planAuto(vus, 2, phonie = false)
+        val (l1, a1) = DecodeursMultiples.appliqueAuto(main, emptySet(), plan1)
+        assertEquals(3, l1.size); assertEquals(2, a1.size)
+        assertTrue("le canal mis à la main reste", l1.any { it.decodeur == Decodeur.RTTY && it.id !in a1 })
+        // Same plan again: the same ids (no FT8 slot lost).
+        val (l2, a2) = DecodeursMultiples.appliqueAuto(l1, a1, plan1)
+        assertEquals(l1, l2); assertEquals(a1, a2)
+        // The CW gone from the plan: its channel goes, unless retained.
+        val plan2 = plan1.filter { it.first != Decodeur.CW }
+        val cwId = l1.first { it.decodeur == Decodeur.CW }.id
+        assertTrue(DecodeursMultiples.appliqueAuto(l1, a1, plan2).first.none { it.id == cwId })
+        assertTrue(DecodeursMultiples.appliqueAuto(l1, a1, plan2, setOf(cwId)).first.any { it.id == cwId })
+        // Never over the four.
+        val plein = DecodeursMultiples.appliqueAuto(l1, a1, DecodeursMultiples.planAuto(vus, 4, false)).first
+        assertEquals(DecodeursMultiples.MAX, plein.size)
+    }
+
+    @Test fun plafond_selon_les_coeurs_et_la_charge() {
+        assertEquals(1, DecodeursMultiples.plafondAuto(2, null, 0))
+        assertEquals(2, DecodeursMultiples.plafondAuto(4, null, 0))
+        assertEquals(4, DecodeursMultiples.plafondAuto(12, 0.05, 4))
+        assertEquals(3, DecodeursMultiples.plafondAuto(12, 0.5, 4))
+        assertEquals(1, DecodeursMultiples.plafondAuto(4, 0.9, 1))
+    }
 }

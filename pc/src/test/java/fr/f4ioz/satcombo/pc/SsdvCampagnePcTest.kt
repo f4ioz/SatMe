@@ -85,6 +85,21 @@ class SsdvCampagnePcTest {
         assertEquals("SSDV", j.getString("images"))
     }
 
+    @Test fun `un contact ARISS annonce donne une campagne de phonie FM, sans decodeur d image`() {
+        val st = StationPc(StockageMemoire(), Catalogue(File(dossier, "cache"), enLigne = false), PortsSeriePc(), portee, { heure })
+        val ap = AutoPiloteSstvPc(st, dossier, { heure }, { _, _, _ -> emptyList() }, stationPilote = Fausse())
+        val a = ActivitesAVenir.Activite(id = "ariss:ecole", type = ActivitesAVenir.Type.CONTACT, satNom = "ISS", catnum = 25544,
+            debutMs = t0 + 3 * 3_600_000L, finMs = t0 + 3 * 3_600_000L + 12 * m, freqHz = 145_800_000L, modulation = "FM",
+            titre = "Contact ARISS : une ecole", sources = listOf(ActivitesAVenir.Source("ARISS")))
+        val c = ap.depuisActivite(a, 25544).getOrThrow()
+        assertFalse(c.chaine.sstv); assertFalse(c.chaine.ssdv)
+        assertTrue(c.chaine.poste); assertTrue(c.chaine.rotor); assertTrue(c.chaine.enregistrer)
+        assertEquals("FM", c.modulation); assertEquals(145_800_000L, c.freqHz)
+        assertEquals(a.id, c.activite)
+        // The activity has its auto-pilot too (it was SSTV and SSDV only).
+        assertTrue(ap.activeActivite(a, 25544).isSuccess)
+    }
+
     /** SO-127-like audio (USB, GENESIS FSK 800 bit/s, 1600 Hz shift): [n] packets of a test picture. */
     private fun so127(n: Int, numero: Int, fs: Int = 48_000): ShortArray {
         val paquets = SignalPaquets.paquetsMire(numero).take(n).map { Ssdv.recachete(it, Genesis.INDICATIF_SSDV) }

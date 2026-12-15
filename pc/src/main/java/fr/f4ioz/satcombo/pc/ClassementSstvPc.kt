@@ -11,7 +11,13 @@ package fr.f4ioz.satcombo.pc
 import fr.f4ioz.satcombo.data.SatPass
 import fr.f4ioz.satcombo.demo.ApiClassementSstv
 import fr.f4ioz.satcombo.domain.CampagneSstv
+import fr.f4ioz.satcombo.sstv.Appris
 import fr.f4ioz.satcombo.sstv.ClassementGalerie
+import fr.f4ioz.satcombo.sstv.LectureIa
+import fr.f4ioz.satcombo.sstv.LectureIaFile
+import fr.f4ioz.satcombo.sstv.PauseIa
+import fr.f4ioz.satcombo.sstv.StyleGenerique
+import fr.f4ioz.satcombo.sstv.ZonesSstv
 import fr.f4ioz.satcombo.sstv.EvenementSstv
 import fr.f4ioz.satcombo.sstv.SerieSstv
 import org.json.JSONObject
@@ -31,7 +37,104 @@ class ClassementSstvPc(
     private val autopilote: () -> AutoPiloteSstvPc?,
     private val horloge: () -> Long = System::currentTimeMillis,
 ) {
+    /** Reglages of the AI reading (cut, URL, model): set by Main from the SSTV options. */
+    @Volatile var reglagesIa: () -> Triple<Boolean, String, String> = { Triple(true, LectureIa.URL_DEFAUT, LectureIa.MODELE_DEFAUT) }
+
     val galerie = ClassementGalerie(::pixels)
+
+    /** What this station learnt of the footers, and the AI readings: private files beside the gallery, never published. */
+    val appris = Appris(File(sstv.dossier.parentFile ?: sstv.dossier, "sstv-appris.json"))
+    val ia = LectureIaFile(LectureIa({ reglagesIa().second }, { reglagesIa().third }), ::pixels,
+        File(sstv.dossier.parentFile ?: sstv.dossier, "sstv-ia.json"), coupe = { !reglagesIa().first },
+        pause = PauseIa(horloge, ::fenetresDePassage, { occupationRaison() }, { sstv.recoit() }, ::charge))
+    /** What holds the station now (the auto-pilot, the rig, the rotor), "" free: set by Main. */
+    @Volatile var occupationRaison: () -> String = { "" }
+    /** The passes of the series' satellite and the followed pass: (AOS, LOS), set by Main for the followed one. */
+    @Volatile var fenetresSuivies: () -> List<Pair<Long, Long>> = { emptyList() }
+
+    private fun fenetresDePassage(): List<Pair<Long, Long>> {
+        val t = horloge()
+        val l = ArrayList(fenetresSuivies())
+        serie(t)?.let { s -> val (avenir, faits) = passes(s, t); (avenir + faits).forEach { l += it.aosEpochMs to it.losEpochMs } }
+        return l
+    }
+    init { galerie.iaDans = { s -> serie(horloge())?.let { SerieSstv.dans(it, s) } == true }; galerie.horloge = horloge; galerie.appris = appris; galerie.ia = ia; galerie.registre = StyleGenerique.Registre(File(sstv.dossier.parentFile ?: sstv.dossier, "sstv-styles.json")) }
+
+    /** The processor is busy (a decode, a recording, anything): the AI waits. */
+    private fun charge(): Double {
+        val b = java.lang.management.ManagementFactory.getOperatingSystemMXBean()
+        val l = b.systemLoadAverage
+        return if (l < 0) 0.0 else l / b.availableProcessors
+    }
+
+    @Volatile private var apprendEn = 0L
+    @Volatile private var apprendEnCours = false
+
+    /** Learning from the slides known without being read, in the background, at most once a minute. */
+    private fun apprendsEnFond(e: ClassementGalerie.Etat, p: SerieSstv.Prevision?, t: Long) {
+        if (apprendEnCours || t - apprendEn < 60_000L || e.restent > 0) return
+        apprendEn = t; apprendEnCours = true
+        Thread({
+            try {
+                val m = p?.modele
+                val fiable = m != null && m.reperes >= 2 && m.residuS <= 20.0
+                val gr = p?.groupes ?: e.groupes
+                galerie.decouvre(sstv.dossier, e, gr, fiable)
+                galerie.apprends(sstv.dossier, e, gr, fiable)
+            } catch (_: Throwable) {} finally { apprendEnCours = false }
+        }, "apprentissage-sstv").apply { isDaemon = true; priority = Thread.MIN_PRIORITY; start() }
+    }
+
+    /** `GET /api/sstv/lecture-ia`: the AI reading and the learning, for Settings. */
+    fun jsonIa(): JSONObject {
+        val e = ia.etat(); val (actif, url, modele) = reglagesIa()
+        return JSONObject().put("active", ia.actif()).put("autorisee", actif).put("url", url).put("modele", modele)
+            .put("joignable", e.joignable).put("modelePresent", e.modelePresent).put("version", e.version)
+            .put("enAttente", ia.enAttente()).put("pause", ia.raisonPause()).put("enCours", ia.enCours).put("lues", ia.toutes().values.count { it.diapo > 0 })
+            .put("lot", ia.lot().let { l -> JSONObject().put("total", l.total).put("faits", l.faits).put("moyS", l.moyS).put("etaS", l.etaS).put("debutMs", l.debutMs).put("enCoursDepuisMs", l.enCoursDepuisMs) })
+            .put("appris", appris.resume())
+    }
+
+    val zones = ZonesSstv(File(sstv.dossier.parentFile ?: sstv.dossier, "sstv-zones.json")).also { galerie.zones = it }
+
+    /** `GET /api/sstv/zones`: the framed zones and what was learnt on each. */
+    fun jsonZones(): JSONObject = JSONObject().put("zones", org.json.JSONArray(zones.toutes().map { (k, z) ->
+        JSONObject().put("cle", k).put("x", z.x).put("y", z.y).put("w", z.w).put("h", z.h)
+            .put("appris", appris.resume().optJSONObject(ZonesSstv.style(k)) ?: JSONObject()) }))
+
+    /**
+     * `POST /api/sstv/zone`: the owner framed the number of [nom] (x, y, w, h in the picture's 320-wide
+     * coordinates) and says its value [n] of [sur] (0: only the zone): kept for the series, the number set on
+     * the picture (« confirmed »), a first example learnt; the other pictures read again.
+     */
+    fun zoneDefinit(p: (String) -> String): JSONObject {
+        val nom = p("nom"); val s = images().firstOrNull { it.fileName == nom } ?: return JSONObject().put("ok", false).put("erreur", "image introuvable")
+        val z = ZonesSstv.Zone(p("x").toIntOrNull() ?: -1, p("y").toIntOrNull() ?: -1, p("w").toIntOrNull() ?: 0, p("h").toIntOrNull() ?: 0)
+        val n = p("n").toIntOrNull() ?: 0; val sur = p("sur").toIntOrNull() ?: 12
+        val serie = p("serie").toIntOrNull() ?: etat().analyses[nom]?.serie ?: 0
+        if (!zones.definit(s.satName, serie, z)) return JSONObject().put("ok", false).put("erreur", "zone refusée")
+        val k = ZonesSstv.cle(s.satName, serie)
+        if (n in 1..99) {
+            galerie.numerote(sstv.dossier, images(), nom, n, sur)
+            pixels(File(sstv.dossier, nom))?.let { px ->
+                appris.apprend(ZonesSstv.style(k), n, appris.zone(fr.f4ioz.satcombo.sstv.LectureDiapo.gris(px.px, px.w, px.h), z.x + z.w, z.y, z.h, z.w), z.h, nom, z.w)
+            }
+        }
+        galerie.relisNonLues()
+        return JSONObject().put("ok", true).put("cle", k)
+    }
+
+    /** `POST /api/sstv/zone/efface`: a series' zone forgotten (and what was learnt on it). */
+    fun zoneEfface(cle: String): JSONObject {
+        val r = zones.efface(cle); if (r) { appris.oublie(ZonesSstv.style(cle)); galerie.relisNonLues() }
+        return JSONObject().put("ok", r)
+    }
+
+    /** `POST /api/sstv/lecture-ia/historique`: the old pictures read by the AI too (on request only). */
+    fun lireHistorique(): JSONObject = JSONObject().put("ok", true).put("n", galerie.lireHistorique(sstv.dossier, images()))
+
+    /** `POST /api/sstv/lecture-ia/oublier`: forgets what was learnt (and the AI readings). */
+    fun oubliApprentissage(): JSONObject { appris.oublie(); ia.oublie(); galerie.registre?.oublie(); galerie.relance(sstv.dossier, images()); return JSONObject().put("ok", true) }
 
     /** Its pictures corrected and its copies put together ([CorrectionsSstvPc]). */
     val corrections by lazy { CorrectionsSstvPc(sstv, this) }
@@ -74,7 +177,9 @@ class ClassementSstvPc(
     fun json(): JSONObject {
         val t = horloge()
         val e = etat()
-        return ApiClassementSstv.json(e, prevision(e, t), t) { g -> corrections.api.pourGroupe(g) }
+        val p = prevision(e, t)
+        apprendsEnFond(e, p, t)
+        return ApiClassementSstv.json(e, p, t) { g -> corrections.api.pourGroupe(g) }
     }
 
     /** The series under way as the page sees it (its slides, the passes to come); null none. */

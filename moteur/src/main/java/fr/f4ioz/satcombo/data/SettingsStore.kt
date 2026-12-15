@@ -653,6 +653,25 @@ class SettingsStore(
         get() = prefs.getBoolean("psk_reporter", false)
         set(v) { prefs.edit().putBoolean("psk_reporter", v).apply() }
 
+    /** Each contact logged told on UDP to the log programs that listen to WSJT-X ([MessageWsjtx]): off unless chosen. */
+    var wsjtxUdp: Boolean
+        get() = prefs.getBoolean("wsjtx_udp", false)
+        set(v) { prefs.edit().putBoolean("wsjtx_udp", v).apply() }
+
+    /**
+     * The satellite names LoTW expects (« ARISS » for the ISS…, [fr.f4ioz.satcombo.domain.NomSatellite.satNameAdif]) in the ADIF file
+     * export and in the UDP feed to another program. On by default (what SatMe always did); off: the names as SatMe has them.
+     * An upload to LoTW or to an online log always uses LoTW's names.
+     */
+    var nomsLotw: Boolean
+        get() = prefs.getBoolean("noms_lotw", true)
+        set(v) { prefs.edit().putBoolean("noms_lotw", v).apply() }
+
+    /** Where to: « hôte:port »; empty: this PC, port 2237. */
+    var wsjtxUdpCible: String
+        get() = prefs.getString("wsjtx_udp_cible", "") ?: ""
+        set(v) { prefs.edit().putString("wsjtx_udp_cible", v.trim()).apply() }
+
     /** Each new contact sent on to the online log after a minute (EnvoiAuto). */
     var carnetAuto: Boolean
         get() = prefs.getBoolean("carnet_auto", false)
@@ -1750,6 +1769,11 @@ class SettingsStore(
         get() = prefs.getString("rotor_link", "GS232") ?: "GS232"
         set(v) { prefs.edit().putString("rotor_link", v).apply() }
 
+    /** The network rotor is a S.A.T. (CSN Technologies): its Hamlib server answers only P and p, and it has a tracking of its own. */
+    var rotorSat: Boolean
+        get() = prefs.getBoolean("rotor_sat", false)
+        set(v) { prefs.edit().putBoolean("rotor_sat", v).apply() }
+
     /** The adapter the GS-232 answered on (its key): the only one plugging in starts the rotor by itself. */
     var rotorUsbCle: String
         get() = prefs.getString("rotor_usb_cle", "") ?: ""
@@ -1894,6 +1918,14 @@ class SettingsStore(
     var rotorPreAos: Int
         get() = prefs.getInt("rotor_pre_aos", 3)
         set(v) { prefs.edit().putInt("rotor_pre_aos", v.coerceIn(0, 30)).apply() }
+
+    /**
+     * « Pause entre commandes » (ms, 0 to 1000): the quiet time left to a slow GS-232 interface after its last frame before a move or a
+     * position query. 0: as before.
+     */
+    var rotorPauseMs: Int
+        get() = prefs.getInt("rotor_pause_ms", 0).coerceIn(0, 1000)
+        set(v) { prefs.edit().putInt("rotor_pause_ms", v.coerceIn(0, 1000)).apply() }
 
     /** Simulated rotor: everything works, nothing turns. */
     var rotorSim: Boolean

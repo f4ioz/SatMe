@@ -118,6 +118,25 @@ class SstvPcTest {
         assertTrue(SstvPc.conseilAfc(true, -90, false, 0).contains("en FM"))
     }
 
+    @Test fun `l'identifiant de fin (FSK ID) est garde avec son image et dit sous elle`() {
+        val s = sstv()
+        val rate = Dsp.AUDIO_RATE
+        val id = fr.f4ioz.satcombo.sstv.FskId.signal("DL1ABC", rate, decalageHz = 60.0)
+        verse(signal(rate) + ShortArray(rate / 3) + id + ShortArray(rate * 2), rate) { b, n -> s.ecouteSdr(b, n, rate) }
+        val i = s.images().single()
+        assertEquals("DL1ABC", i.idFin)
+        assertEquals("DL1ABC", s.etat.value.idFin)
+        assertEquals(i.fileName, s.etat.value.idFinImage)
+        // Read again from its sidecar.
+        assertTrue(File(File(dossier, "sstv"), fr.f4ioz.satcombo.sstv.SstvMeta.sidecarName(i.fileName)).readText().contains("fskid=DL1ABC"))
+        // An identifier long after any picture belongs to none: shown, written nowhere.
+        maintenant += 120_000L
+        verse(fr.f4ioz.satcombo.sstv.FskId.signal("F4XYZ/P", rate) + ShortArray(rate), rate) { b, n -> s.ecouteSdr(b, n, rate) }
+        assertEquals("F4XYZ/P", s.etat.value.idFin)
+        assertEquals("", s.etat.value.idFinImage)
+        assertEquals("DL1ABC", s.images().single().idFin)
+    }
+
     @Test fun `les images du generateur d'essai ne sont jamais gardees`() {
         val s = sstv()
         s.horsAntenne = { src -> if (src == SstvPc.SDR) SstvPc.HorsAntenne(SstvPc.ESSAI) else null }

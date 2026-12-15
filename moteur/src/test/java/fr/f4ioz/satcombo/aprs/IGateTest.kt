@@ -89,4 +89,14 @@ class IGateTest {
         assertNull(IGate.reponseConnexion("# aprsc 2.1 1 Nov 2026 T2TEST"))
         assertEquals("T2TEST", IGate.nomServeur("# logresp F4ABC-10 verified, server T2TEST"))
     }
+
+    @Test fun `the passcode of a callsign is the public APRS-IS calculation`() {
+        assertEquals(13023, IGate.passcodePour("N0CALL"))
+        assertEquals(25988, IGate.passcodePour("W1AW"))
+        assertEquals(9881, IGate.passcodePour("F4IOZ"))
+        // The SSID and the case change nothing.
+        assertEquals(9881, IGate.passcodePour("f4ioz-10"))
+        assertNull(IGate.passcodePour("pas un indicatif !"))
+        assertTrue(IGate.passcodeValide(IGate.passcodePour("F4IOZ").toString()))
+    }
 }

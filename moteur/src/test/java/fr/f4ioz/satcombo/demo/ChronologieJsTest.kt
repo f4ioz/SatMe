@@ -137,6 +137,8 @@ class ChronologieJsTest {
         lance(code + """
             // One pass, AOS 1 000 000 → LOS 1 360 000, 5 minutes before and after; a picture 60 s after the AOS.
             const aos = 1000000, los = 1360000;
+            // No markers moved: a pass is its AOS → LOS (the page's marqGet reads them from the browser).
+            globalThis.marqGet = q => [q.de, q.a];
             globalThis.O = { vHors: 2000, vPassage: 20, vImage: 3, accelere: false, avecSon: false };
             globalThis.S = { segs: [[aos - 300000, los + 300000]], ps: [{ de: aos, a: los }], mode: 'passages', actifs: [[aos + 57000, aos + 99000]], ecoute: [] };
             piecesAllure();

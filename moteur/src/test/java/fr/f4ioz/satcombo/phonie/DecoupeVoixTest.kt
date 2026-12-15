@@ -9,6 +9,7 @@
 package fr.f4ioz.satcombo.phonie
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.PI
@@ -71,6 +72,51 @@ class DecoupeVoixTest {
         l.forEach { assertTrue(it.dureeS <= 25.01) }
         // Nothing lost between two pieces.
         for (k in 1 until l.size) assertEquals(l[k - 1].debut + l[k - 1].pcm.size, l[k].debut)
+    }
+
+    @Test fun `coupe a maxS - la suite est marquee, rien de perdu`() {
+        val d = DecoupeVoix(maxS = 12.0)
+        val l = pousse(d, bruit(1.0) + voix(30.0) + bruit(2.0))
+        assertTrue("${l.size} morceaux", l.size >= 3)
+        l.forEach { assertTrue(it.dureeS <= 12.01) }
+        assertFalse(l[0].suite)
+        for (k in 1 until l.size) { assertTrue(l[k].suite); assertEquals(l[k - 1].debut + l[k - 1].pcm.size, l[k].debut) }
+        // A new over after a silence is no continuation.
+        val m = pousse(d, voix(3.0) + bruit(2.0))
+        assertEquals(1, m.size); assertFalse(m[0].suite)
+    }
+
+    @Test fun `le morceau en cours se lit sans rien changer`() {
+        val d = DecoupeVoix()
+        pousse(d, bruit(2.0))
+        assertEquals(null, d.enCours()); assertEquals(-1L, d.debutEnCours)
+        pousse(d, voix(0.6))
+        // Shorter than minS: nothing yet.
+        assertEquals(null, d.enCours())
+        pousse(d, voix(2.0, t0 = 9_600))
+        val e = d.enCours()!!
+        assertEquals(d.debutEnCours, e.debut)
+        assertTrue("durée ${e.dureeS}", e.dureeS in 2.5..3.0)
+        // Read twice, the same; the piece closed afterwards begins where it did and holds what was read.
+        assertEquals(e.pcm.size, d.enCours()!!.pcm.size)
+        val l = pousse(d, bruit(2.0))
+        assertEquals(1, l.size)
+        assertEquals(e.debut, l[0].debut)
+        assertTrue(l[0].pcm.size >= e.pcm.size)
+        assertEquals(null, d.enCours())
+    }
+
+    @Test fun `le capteur donne le morceau ouvert a la meme heure que le ferme`() {
+        val c = CapteurPhonie()
+        val x = bruit(2.0) + voix(3.0)
+        val pcm = ShortArray(x.size) { (x[it] * 32767).toInt().toShort() }
+        c.pousse(pcm, pcm.size, 16_000, 1_000_000L)
+        val ouvert = c.enCours()!!
+        assertEquals(ouvert.debutMs, c.debutEnCoursMs())
+        val y = bruit(2.0); val fin = ShortArray(y.size) { (y[it] * 32767).toInt().toShort() }
+        val l = c.pousse(fin, fin.size, 16_000, 1_002_000L)
+        assertEquals(1, l.size); assertEquals(ouvert.debutMs, l[0].debutMs)
+        assertEquals(null, c.debutEnCoursMs())
     }
 
     @Test fun `silencieux ferme c'est le silence`() {

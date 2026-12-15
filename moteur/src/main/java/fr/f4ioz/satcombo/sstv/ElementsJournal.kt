@@ -235,7 +235,7 @@ object ElementsJournal {
         val tuiles = listOf(
             Triple("${c.recues}/${c.prevues}", t("jel_t_passage"), ""),
             Triple(if (c.meilleure >= 0) "${c.meilleure}" else "—", t("rev_t_meilleure"), if (c.meilleure >= 0) "/100" else ""),
-            Triple("${c.serie}/${c.nb}", t("jel_t_serie"), ""),
+            Triple(RapportEvenement.surNb("${c.serie}", c.nb), t("jel_t_serie"), ""),
             Triple(c.images.toString(), t("jel_t_images"), ""))
         tuiles.forEachIndexed { i, (v, lib, suite) ->
             val x = x0 + (P + i * (92f + 6f)) * e; val y = y0 + P * e
@@ -261,7 +261,7 @@ object ElementsJournal {
         val n = r.diapos.size.coerceAtLeast(1); val col = colonnesDiapos(n)
         val ici = d.passage?.recues.orEmpty().toSet()
         val largeur = col * 60f + (col - 1) * 5f + 2 * P
-        titre(tl, m, t("rev_diapos"), "${r.stats.diapos}/${r.evenement.nb}" + (if (ici.isNotEmpty()) " · " + tf("jel_ce_passage", ici.size) else ""),
+        titre(tl, m, t("rev_diapos"), RapportEvenement.surNb("${r.stats.diapos}", r.evenement.nb) + (if (ici.isNotEmpty()) " · " + tf("jel_ce_passage", ici.size) else ""),
             x0, y0, e, largeur)
         r.diapos.forEachIndexed { i, s ->
             val x = x0 + (P + (i % col) * 65f) * e; val y = y0 + (TITRE + (i / col) * 53f) * e
@@ -278,7 +278,7 @@ object ElementsJournal {
             }
             // This pass's slides picked out: a thick frame of the received colour.
             if (s.n in ici) tl.rect(x - 1.5f * e, y - 1.5f * e, wd + 3f * e, hd + 3f * e, null, RapportPdf.RECU, 2.6f * e, 4f * e)
-            val num = (if (s.origine == ClassementSstv.Origine.ESTIME) "≈${s.n}" else "${s.n}") + "/${r.evenement.nb}"
+            val num = RapportEvenement.surNb(if (s.origine == ClassementSstv.Origine.ESTIME) "≈${s.n}" else "${s.n}", r.evenement.nb)
             val lw = m.largeur(num, 7f * e, true) + 6f * e
             tl.rect(x + 2.5f * e, y + 2.5f * e, lw, 10f * e, if (s.n in ici) RapportPdf.RECU else RapportPdf.NOIR_BADGE, rayon = 2.5f * e)
             tl.ecrit(m, num, x + 5.5f * e, y + 10.2f * e, 7f * e, RapportPdf.BLANC, true)

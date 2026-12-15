@@ -262,6 +262,11 @@ class IGatePc(
 
     /** The page's settings: actif, serveur, indicatif, passcode (empty: kept), passcodeEfface. */
     fun action(q: Map<String, String>): JSONObject {
+        // « Calculer »: the passcode of the callsign given, handed back to the page (nothing is kept until « Enregistrer »).
+        q["calcul"]?.let { v ->
+            val n = IGate.passcodePour(v) ?: return JSONObject().put("ok", false).put("erreur", "indicatif de l'iGate illisible (F4XYZ-10)")
+            return JSONObject().put("ok", true).put("calcul", n)
+        }
         q["serveur"]?.let { v ->
             if (v.isNotBlank() && IGate.serveur(v) == null) return JSONObject().put("ok", false).put("erreur", "serveur illisible : hôte:port")
             serveur = v

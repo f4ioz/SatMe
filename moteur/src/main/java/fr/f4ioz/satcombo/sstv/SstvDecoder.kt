@@ -39,6 +39,11 @@ class SstvDecoder(
     interface Listener {
         /** A header was recognised; the picture is about to start. */
         fun onVis(mode: SstvMode) {}
+        /**
+         * A damaged header was looked at again with the satellite's expected modes ([ModesAttendus]):
+         * [mode] kept ([accepte]), or the mode it came to is not expected ([accepte] false, [mode] possibly null).
+         */
+        fun onVisRepare(vis: Int, mode: SstvMode?, bitCorrige: Int, accepte: Boolean) {}
         /** [linesDone] rows of [pixels] are now valid (ARGB, mode.width wide). */
         fun onProgress(mode: SstvMode, pixels: IntArray, linesDone: Int) {}
         /** Frame over — [complete] is false when the audio ran out mid-picture. */
@@ -49,6 +54,9 @@ class SstvDecoder(
 
     private val spms = sampleRate / 1000.0            // samples per millisecond
     private val demod = Demodulator(sampleRate)
+    /** The live sound's band-pass (null while the option is off) and the copy it works on. */
+    private var bandeLive: BandePasseSstv.Causal? = null
+    private var pcmBande = ShortArray(0)
 
     // ---- instantaneous frequency, linear buffer with an absolute origin ----
     private var freq = FloatArray((1.4 * sampleRate).toInt())
@@ -272,6 +280,14 @@ class SstvDecoder(
     @Volatile var forcedMode: SstvMode? = null
 
     /**
+     * The modes the satellite heard sends ([ModesAttendus.pour]); empty: unknown, a damaged header is refused as
+     * ever. With a list, a header with one bit wrong (parity broken, or a bit too close to the threshold) is mended
+     * — the least sure bit flipped — and kept only if the mode it names is in the list.
+     */
+    @Volatile var modesAttendus: Set<SstvMode> = emptySet()
+    private var dernierAvisVisMs = Long.MIN_VALUE / 2
+
+    /**
      * Continuous decoding: while idle, a regular train of sync
      * pulses starts a picture on its own, header or not — a header lost in a
      * fade, or a pass joined late. Off, a headerless picture waits for the
@@ -404,7 +420,13 @@ class SstvDecoder(
     fun feed(pcm: ShortArray, count: Int) {
         if (count <= 0) return
         if (scratch.size < count) { scratch = FloatArray(count); scratchN = FloatArray(count) }
-        demod.process(pcm, count, scratch, scratchN)
+        // The band-pass 1000–2500 Hz first ([BandePasseSstv.Causal]; the caller's samples, which it may record, stay as they are).
+        val src = if (!RedecodageSstv.bandeParDefaut) { bandeLive = null; pcm } else {
+            val b = bandeLive ?: BandePasseSstv.Causal(sampleRate).also { bandeLive = it }
+            if (pcmBande.size < count) pcmBande = ShortArray(count)
+            System.arraycopy(pcm, 0, pcmBande, 0, count); b.traite(pcmBande, count); pcmBande
+        }
+        demod.process(src, count, scratch, scratchN)
         append(scratch, scratchN, count)
         produceMs()
         entetePrevue?.let { (m, fin, e) -> if (fin <= total) { entetePrevue = null; lisEntete(m, fin, e) } }
@@ -724,17 +746,28 @@ class SstvDecoder(
             var vis = 0
             var ones = 0
             var ok = true
+            val fs = DoubleArray(8)
             for (b in 0 until 8) {
                 val f = msMean(s + 641 + 30L * b, s + 669 + 30L * b) - off
-                if (abs(f - 1200.0) < 40.0) { ok = false; break }
+                fs[b] = f
+                if (abs(f - 1200.0) < 40.0) ok = false
                 val one = f < 1200.0
                 if (one) {
                     ones++
                     if (b < 7) vis = vis or (1 shl b)
                 }
             }
-            if (!ok) continue
-            if (ones % 2 != 0) continue                      // even parity
+            if (!ok || ones % 2 != 0) {                      // even parity
+                // A damaged header: one bit mended, only if the satellite sends the mode it names.
+                val r = ReparationVis.repare(fs, 40.0, modesAttendus) ?: continue
+                val bon = r.mode != null
+                if (s - dernierAvisVisMs > 2_000L) {
+                    dernierAvisVisMs = s
+                    runCatching { listener?.onVisRepare(r.vis, r.mode ?: SstvMode.byVis(r.vis), r.bitCorrige, bon) }
+                }
+                if (!bon) continue
+                vis = r.vis
+            }
             // A forced mode overrides the header, which then only marks the start.
             val m = forcedMode ?: SstvMode.byVis(vis) ?: continue
 

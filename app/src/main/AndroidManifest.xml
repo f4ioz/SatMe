@@ -17,6 +17,9 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-feature android:name="android.hardware.usb.host" android:required="false" />
+    <!-- The activity is locked to portrait, which implies this feature as required: Play then hides
+         the app from devices that do not declare it (desktop, XR, some tablets). Optional here. -->
+    <uses-feature android:name="android.hardware.screen.portrait" android:required="false" />
     <!-- QRV photo goes through the system camera app, so no CAMERA
          permission is requested. -->
     <uses-feature android:name="android.hardware.camera" android:required="false" />

@@ -121,18 +121,18 @@ class ApiCorrectionSstv(
      * is kept in [SstvMeta.SstvShot.traitement] (shown only with
      * [Planche.Modele.marqueTraitees]).
      */
-    fun pourCases(m: Planche.Modele, parNom: Map<String, Pair<File, SstvMeta.SstvShot>>): Cases {
+    fun pourCases(m: Planche.Modele, parNom: Map<String, Pair<File, SstvMeta.SstvShot>>, mentionIa: Boolean = Planche.mentionIa): Cases {
         val gs = runCatching { groupes() }.getOrDefault(emptyList())
         val d = dossier()
         val replis = ArrayList<Int>()
         val places = m.images.mapNotNull { (i, f) ->
             val p = parNom[f] ?: return@mapNotNull null
             val v = Planche.version(m, i)
-            if (v == Planche.Version.AUTO && !m.corrigees) return@mapNotNull i to retouchee(f, p)
+            if (v == Planche.Version.AUTO && !m.corrigees) return@mapNotNull i to retouchee(f, p, mentionIa)
             val g = gs.firstOrNull { gr -> gr.images.any { it.fileName == f } }
-            val c = runCatching { corrections.pourCase(d, f, g?.notes?.get(f) ?: -1, g, v, m.corrigees) }.getOrNull() ?: return@mapNotNull i to retouchee(f, p)
+            val c = runCatching { corrections.pourCase(d, f, g?.notes?.get(f) ?: -1, g, v, m.corrigees) }.getOrNull() ?: return@mapNotNull i to retouchee(f, p, mentionIa)
             if (c.repli) replis += i
-            i to retouchee(f, if (c.fichier != null && c.fiche != null) c.fichier to p.second.copy(traitement = etiquette(c.fiche)) else p)
+            i to retouchee(f, if (c.fichier != null && c.fiche != null) c.fichier to p.second.copy(traitement = etiquette(c.fiche)) else p, mentionIa)
         }.toMap()
         return Cases(places, replis.sorted())
     }
@@ -177,13 +177,13 @@ class ApiCorrectionSstv(
      * ([RetouchesGalerie]), what was done added to its
      * [SstvMeta.SstvShot.traitement], « IA » marked; else as it is.
      */
-    fun retouchee(png: String, p: Pair<File, SstvMeta.SstvShot>): Pair<File, SstvMeta.SstvShot> {
+    fun retouchee(png: String, p: Pair<File, SstvMeta.SstvShot>, mentionIa: Boolean = Planche.mentionIa): Pair<File, SstvMeta.SstvShot> {
         val r = retouches ?: return p
         val d = dossier()
         val e = runCatching { r.effet(d, png) }.getOrNull()?.takeIf { it.actif } ?: return p
         val f = runCatching { r.finie(d, p.first, e) }.getOrNull() ?: return p
         val dit = listOfNotNull(p.second.traitement.takeIf { it.isNotEmpty() }, if (f.fiche.couleur) t("sstv_planche_couleur") else null,
-            if (f.fiche.ia.isNotEmpty()) t("sstv_planche_ia") else null).joinToString(" · ")
+            if (f.fiche.ia.isNotEmpty() && mentionIa) t("sstv_planche_ia") else null).joinToString(" · ")
         return f.fichier to p.second.copy(traitement = dit, retoucheIa = f.fiche.ia.isNotEmpty())
     }
 

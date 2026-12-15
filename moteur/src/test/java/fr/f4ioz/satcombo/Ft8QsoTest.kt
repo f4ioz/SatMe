@@ -66,7 +66,7 @@ class Ft8QsoTest {
         q.envoye(1, slot(2) + 13_000)
         // He sends me a report: R and mine.
         assertTrue(q.recoit(listOf(recu("F4IOZ K1ABC -12", "K1ABC", "F4IOZ", 3)), true))
-        assertEquals(3, q.prochain); assertEquals("K1ABC F4IOZ R-07", q.aEnvoyer())
+        assertEquals(3, q.prochain); assertEquals("K1ABC F4IOZ R-10", q.aEnvoyer())
         q.envoye(3, slot(4) + 13_000)
         // RR73: our 73, then over and offered to the log.
         q.recoit(listOf(recu("F4IOZ K1ABC RR73", "K1ABC", "F4IOZ", 5)), true)
@@ -75,7 +75,7 @@ class Ft8QsoTest {
         assertEquals(0, q.prochain); assertEquals(Etape.FINI, q.etape); assertNull(q.aEnvoyer())
         val f = q.aNoter!!
         assertEquals("K1ABC", f.indicatif); assertEquals("FN42", f.carre)
-        assertEquals("-07", f.rapportEnvoye); assertEquals("-12", f.rapportRecu)
+        assertEquals("-10", f.rapportEnvoye); assertEquals("-12", f.rapportRecu)
     }
 
     @Test fun etre_appele_apres_mon_cq_et_finir_par_rr73() {
@@ -125,7 +125,7 @@ class Ft8QsoTest {
         q.recoit(listOf(recu("F4IOZ K1ABC -12", "K1ABC", "F4IOZ", 3)), false)
         assertEquals(1, q.prochain)
         assertEquals(-12, q.rapportRecu)
-        q.choisit(3, slot(4))
+        q.choisit(3)
         assertEquals("K1ABC F4IOZ R-10", q.aEnvoyer())
     }
 
@@ -151,31 +151,26 @@ class Ft8QsoTest {
         assertFalse(q.recoit(listOf(recu("F4IOZ K1ABC -12", "K1ABC", "F4IOZ", 5)), true))
     }
 
-    @Test fun le_chien_de_garde_de_presence() {
+    @Test fun plus_de_chien_de_garde_ni_de_sequence_a_envoyer_toute_seule() {
+        // Nothing here sends: the class only proposes. No watchdog, no gesture clock any more.
+        val noms = Ft8Qso::class.java.declaredMethods.map { it.name }
+        assertTrue(noms.none { it.startsWith("chien") || it == "geste" })
         val q = Ft8Qso("F4IOZ", "JN18")
-        q.appelleCq(true, T0)
-        assertEquals(3 * 60_000L, q.chienRestantMs(T0))
-        assertFalse(q.chienExpire(T0 + 179_000))
-        assertTrue(q.chienExpire(T0 + 180_000))
-        // Received messages do not count as presence; an operator gesture does.
-        q.recoit(listOf(recu("F4IOZ G4ABC IO91", "G4ABC", "F4IOZ", 1)), true)
-        assertTrue(q.chienExpire(T0 + 180_000))
-        q.edite(2, "G4ABC F4IOZ -01", T0 + 170_000)
-        assertFalse(q.chienExpire(T0 + 180_000))
-        q.chienMin = 1
-        assertTrue(q.chienExpire(T0 + 231_000))
-        q.chienMin = 99
-        assertEquals(10, q.chienMin)
+        q.appelleCq(true, slot(1))
+        assertEquals(6, q.prochain)
+        // A CQ sent stays proposed as it is (one click, one CQ): nothing moves on its own.
+        q.envoye(6, slot(1))
+        assertEquals(6, q.prochain)
     }
 
     @Test fun le_message_edite_remplace_le_genere() {
         val q = Ft8Qso("F4IOZ", "JN18")
         q.repond(recu("CQ K1ABC FN42", "K1ABC", null, 1), slot(2))
-        q.edite(1, "k1abc f4ioz jn18 ", slot(2))
+        q.edite(1, "k1abc f4ioz jn18 ")
         assertEquals("K1ABC F4IOZ JN18", q.messages()[0])
-        q.edite(1, "", slot(2))
+        q.edite(1, "")
         assertEquals("K1ABC F4IOZ JN18", q.messages()[0])
-        q.edite(6, "CQ DX F4IOZ JN18", slot(2))
+        q.edite(6, "CQ DX F4IOZ JN18")
         assertEquals("CQ DX F4IOZ JN18", q.messages()[5])
     }
 

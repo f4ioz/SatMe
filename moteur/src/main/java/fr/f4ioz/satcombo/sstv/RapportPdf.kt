@@ -455,7 +455,7 @@ object RapportPdf {
         private fun tuiles(): Bloc {
             val s = r.stats; val e = r.evenement
             val l = listOf(
-                Triple("${s.diapos}/${e.nb}", t("rev_t_diapos"), if (s.diaposEstimees > 0) tf("rev_t_dont_estimees", s.diaposEstimees) else ""),
+                Triple(RapportEvenement.surNb("${s.diapos}", e.nb), t(if (e.nb > 0) "rev_t_diapos" else "rev_t_distinctes"), if (s.diaposEstimees > 0) tf("rev_t_dont_estimees", s.diaposEstimees) else ""),
                 Triple(s.images.toString(), t("rev_t_images"), tf("rev_t_completes", s.completes)),
                 Triple("${s.passagesRecus}/${s.passagesHauts}", tf("rev_t_passages", RapportEvenement.el(r.elMin)), if (s.passagesRates > 0) tf("rev_t_rates", s.passagesRates) else ""),
                 Triple(if (s.noteMax >= 0) "${s.noteMax}" else "—", t("rev_t_meilleure"), if (s.noteMoyenne >= 0) tf("rev_t_moyenne", s.noteMoyenne) else ""))

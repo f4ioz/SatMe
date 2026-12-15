@@ -300,7 +300,7 @@ object CatDecode {
         if (!fromRig) {
             if (f.size < 5) return t("catj_incomplete")
             return when (f[4].toInt() and 0xFF) {
-                0x00 -> t("catj_ptt_closed")
+                0x00, 0x08 -> t("catj_ptt_closed")
                 0x01 -> yaesuFreqOf(f)?.let { tf("catj_freq_set", mhz(it)) } ?: t("catj_set_freq")
                 0x03 -> t("catj_read_freq_mode")
                 0x07 -> tf("catj_mode_set", yaesuMode(f[0].toInt() and 0xFF))
@@ -315,7 +315,7 @@ object CatDecode {
                         (f[1].toInt() shr 4 and 0x0F) * 10 + (f[1].toInt() and 0x0F))
                     tf("catj_tone_set", "%.1f".format(java.util.Locale.US, ton / 10.0))
                 }
-                0x81 -> t("catj_ptt_open")
+                0x81, 0x88 -> t("catj_ptt_open")
                 0xF7 -> t("catj_read_tx")
                 else -> tf("catj_command", "%02X".format(f[4].toInt() and 0xFF))
             }

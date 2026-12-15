@@ -9,6 +9,7 @@
 package fr.f4ioz.satcombo.sdr
 
 import fr.f4ioz.satcombo.cw.DecodeurCw
+import fr.f4ioz.satcombo.cw.emission.FormeCw
 import fr.f4ioz.satcombo.phonie.Reechantillonneur
 import kotlin.math.PI
 import kotlin.math.cos
@@ -90,8 +91,9 @@ class TamponAudio(
 
 /**
  * CW as audio: a tone of [tonHz], keyed with raised-cosine edges of
- * [rampeMs] (no clicks: the spectrum stays within ±100 Hz), by text queued
- * ([envoie], at [wpm]) or by a straight key ([touche]). Silence between.
+ * [rampeMs] (2 to 10 ms; no clicks: the spectrum stays narrow) and the
+ * weight [poids] ([FormeCw]), by text queued ([envoie], at [wpm]) or by a
+ * straight key ([touche]). Silence between.
  * Never ends by itself: the transmitter's own guards stop it.
  */
 class ManipulateurCw(
@@ -99,18 +101,41 @@ class ManipulateurCw(
     @Volatile var wpm: Int = 20,
     val tonHz: Double = 700.0,
     private val niveau: Double = 0.9,
-    private val rampeMs: Double = 5.0,
+    rampeMs: Double = FormeCw.RAMPE_DEFAUT_MS,
+    poids: Int = FormeCw.POIDS_DEFAUT,
 ) : (ShortArray) -> Int {
     private val elements = ArrayDeque<Pair<Boolean, Int>>()
     private var restant = 0
     private var bas = false
     @Volatile private var cle = false
-    private var enveloppe = 0.0
-    private val pasEnv = 1.0 / (rampeMs * debit / 1000.0)
+    private val enveloppe = FormeCw.Enveloppe(debit, rampeMs)
+    /** The edges' raised cosine (ms, 2 to 10): taken at once, even in the middle of a text. */
+    var rampeMs: Double
+        get() = enveloppe.rampeMs
+        set(v) { enveloppe.rampeMs = v }
+    /** The weight (30 to 70, 50 standard): for the text queued from now on. */
+    @Volatile var poids: Int = FormeCw.poids(poids)
+        set(v) { field = FormeCw.poids(v) }
     private var phase = 0.0
 
     /** Text still to send (characters queued, roughly). */
     @Volatile var enAttente = 0; private set
+
+    /**
+     * The keyboard keyer's feed: asked for the next character only when everything queued is out (null: nothing waits), so that a
+     * buffer ([fr.f4ioz.satcombo.cw.emission.TamponFrappeCw]) knows what is gone and what may still be taken back.
+     */
+    @Volatile var alimentation: (() -> Char?)? = null
+
+    /** One character from the feed, after the previous one's letter gap: a space is the rest of the word gap (4 units). */
+    private fun ajouteFrappe(c: Char) {
+        val v = wpm.coerceIn(5, 50)
+        val u = 1200.0 / v * debit / 1000
+        if (c == ' ') { elements.addLast(false to (4 * u).roundToInt()); return }
+        val m = DecodeurCw.manipulation(c.toString(), v)
+        if (m.isEmpty()) return
+        for ((b, ms) in FormeCw.pondere(m + (false to 3 * 1200.0 / v), v, poids)) elements.addLast(b to (ms * debit / 1000).roundToInt())
+    }
 
     /**
      * Queues [texte] at the current speed; a word gap before it when
@@ -125,11 +150,11 @@ class ManipulateurCw(
             if (elements.isNotEmpty() || restant > 0) { elements.addLast(false to (4 * u).roundToInt()); enAttente++ }
             return
         }
-        val m = DecodeurCw.manipulation(texte, wpm.coerceIn(5, 50))
+        val v = wpm.coerceIn(5, 50)
+        val m = DecodeurCw.manipulation(texte, v)
         if (m.isEmpty()) return
-        if (!enchaine && (elements.isNotEmpty() || restant > 0)) elements.addLast(false to (7 * 1200.0 / wpm * debit / 1000).roundToInt())
-        for ((b, ms) in m) elements.addLast(b to (ms * debit / 1000).roundToInt())
-        elements.addLast(false to (3 * 1200.0 / wpm * debit / 1000).roundToInt())
+        if (!enchaine && (elements.isNotEmpty() || restant > 0)) elements.addLast(false to (7 * 1200.0 / v * debit / 1000).roundToInt())
+        for ((b, ms) in FormeCw.pondere(m + (false to 3 * 1200.0 / v), v, poids)) elements.addLast(b to (ms * debit / 1000).roundToInt())
         enAttente += texte.length
     }
 
@@ -148,14 +173,13 @@ class ManipulateurCw(
         val w = 2 * PI * tonHz / debit
         for (i in dst.indices) {
             if (restant <= 0) {
+                if (elements.isEmpty()) alimentation?.let { f -> runCatching { f() }.getOrNull()?.let { ajouteFrappe(it) } }
                 val e = elements.removeFirstOrNull()
                 if (e != null) { bas = e.first; restant = e.second } else { bas = false; enAttente = 0 }
             }
             if (restant > 0) restant--
-            val veut = bas || cle
-            enveloppe = if (veut) minOf(1.0, enveloppe + pasEnv) else maxOf(0.0, enveloppe - pasEnv)
             // Raised cosine of the linear ramp: the edges' spectrum falls fast.
-            val g = 0.5 - 0.5 * cos(PI * enveloppe)
+            val g = enveloppe.suivant(bas || cle)
             phase += w; if (phase > 2 * PI) phase -= 2 * PI
             dst[i] = (sin(phase) * g * niveau * 32767).roundToInt().toShort()
         }

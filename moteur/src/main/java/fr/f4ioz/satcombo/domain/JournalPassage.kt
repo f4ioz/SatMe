@@ -228,6 +228,14 @@ object JournalPassage {
     /** The window of a pass, a little wider: a contact logged just after LOS still belongs to it. */
     fun fenetre(e: Entree, margeMs: Long = 120_000L): LongRange = (e.debutMs - margeMs)..(e.finMs + margeMs)
 
+    /**
+     * Does something that happened at [tMs], received while [satEvenement] was followed, belong to the pass [e]? In its window **and**
+     * of the same satellite when the event says which one: two passes overlap (the ISS and RS-44 in the sky together), and a picture
+     * finished a minute after the follow went over to the next satellite is still the first one's.
+     */
+    fun duPassage(satEvenement: String, tMs: Long, e: Entree): Boolean =
+        tMs in fenetre(e) && (satEvenement.isBlank() || memeSatellite(satEvenement, e.satName))
+
     /** Same satellite? Names differ by source ("ISS (ZARYA)", "ISS"): compared on the short form. */
     /** A satellite's name reduced to compare: "ISS (ZARYA)" → "ISS", "SO-50" → "SO50". */
     fun nomNormalise(s: String) = s.uppercase().substringBefore(" (").replace(Regex("[^A-Z0-9]"), "")

@@ -20,6 +20,26 @@ import java.util.concurrent.ConcurrentHashMap
  */
 class ClassementGalerie(private val charge: (File) -> Pixels?) {
 
+    /** The numbers learnt on this station ([Appris]); null: none. */
+    @Volatile var appris: Appris? = null
+    /** The local AI readings ([LectureIaFile]); null: none. */
+    @Volatile var ia: LectureIaFile? = null
+    /** The footer styles known (tests give their own). */
+    @Volatile var styles: List<LectureDiapo.Style> = LectureDiapo.STYLES
+    /** The styles found by the station for series it did not know ([StyleGenerique]); null: none. */
+    @Volatile var registre: StyleGenerique.Registre? = null
+
+    /** The clock; the AI reads by itself only the pictures of the last [FENETRE_IA_MS] that [iaDans] accepts (the active series). */
+    @Volatile var horloge: () -> Long = System::currentTimeMillis
+    @Volatile var iaDans: (SstvMeta.SstvShot) -> Boolean = { true }
+
+    /** The zones framed by the owner (troubleshooting, optional); null: none. */
+    @Volatile var zones: ZonesSstv? = null
+
+    private fun tous(): List<LectureDiapo.Style> = styles + registre?.styles().orEmpty()
+
+
+
     class Pixels(val px: IntArray, val w: Int, val h: Int)
 
     /** Where the sorting stands: the groups, the measures, how many pictures are still to measure. */
@@ -31,6 +51,28 @@ class ClassementGalerie(private val charge: (File) -> Pixels?) {
 
     private fun cle(f: File) = f.name + "@" + f.lastModified() + "@" + f.length()
 
+    /** The number the framed zone of [s]'s series reads in [g], null when none is framed or nothing is clear. */
+    private fun lireZone(s: SstvMeta.SstvShot, serie: Int, g: IntArray): Int? {
+        val ap = appris ?: return null
+        val (k, z) = zones?.pour(s.satName, serie) ?: return null
+        return ap.lit(g, ZonesSstv.style(k), z.x + z.w, z.y, z.h, z.w)
+    }
+
+    /**
+     * « Relire l'historique »: on the owner's request only, every picture of [shots] the patterns could not
+     * read is put in the AI's queue (it reads them when nothing is on air). How many were queued.
+     */
+    fun lireHistorique(dossier: File, shots: List<SstvMeta.SstvShot>): Int {
+        val f = ia ?: return 0
+        var n = 0
+        for (s in shots) {
+            val file = File(dossier, s.fileName)
+            val a = cache[cle(file)] ?: continue
+            if (a.lu == 0 && s.diapo == 0 && f.lue(s.fileName) == null) { if (f.demande(file)) n++ }
+        }
+        return n
+    }
+
     /** One picture measured (and its footer read), kept; null when it cannot be read. */
     fun analyse(f: File, s: SstvMeta.SstvShot): ClassementSstv.Analyse? {
         val k = cle(f)
@@ -38,8 +80,13 @@ class ClassementGalerie(private val charge: (File) -> Pixels?) {
         val p = runCatching { charge(f) }.getOrNull() ?: return null
         val a = runCatching {
             val hm = SstvMode.byName(s.mode)?.height ?: 0
-            ClassementSstv.avecLu(ClassementSstv.analyse(p.px, p.w, p.h, hm, s.complete), LectureDiapo.litTout(p.px, p.w, p.h))
+            var l = LectureDiapo.litTout(p.px, p.w, p.h, appris, tous())
+            // Nothing read: the zone the owner framed for this series, with the numbers learnt on it.
+            if (l.diapo == 0) lireZone(s, l.serie, LectureDiapo.gris(p.px, p.w, p.h))?.let { l = l.copy(diapo = it, source = 1) }
+            ClassementSstv.avecLu(ClassementSstv.analyse(p.px, p.w, p.h, hm, s.complete), l)
         }.getOrNull() ?: return null
+        // Not read by the patterns: the AI is asked later, in the background (this runs apart from any decoding).
+        if (a.lu == 0 && s.diapo == 0 && s.timeMs >= horloge() - FENETRE_IA_MS && iaDans(s)) ia?.let { if (it.actif()) it.demande(f) }
         if (cache.size > 5000) cache.clear()
         cache[k] = a
         return a
@@ -59,12 +106,132 @@ class ClassementGalerie(private val charge: (File) -> Pixels?) {
         }
         val analyses = HashMap<String, ClassementSstv.Analyse>()
         for ((f, s) in fichiers) cache[cle(f)]?.let { analyses[s.fileName] = it }
+        totauxLus(shots, analyses, ia?.toutes().orEmpty())
+        val nbIa = avecIa(shots, analyses)
         val restent = fichiers.count { (f, s) -> f.isFile && analyses[s.fileName] == null }
-        val signature = shots.joinToString("|") { it.fileName + ":" + it.groupe + ":" + it.diapo + ":" + it.diapos + ":" + it.satName + ":" + it.complete } + "#" + analyses.size
+        val signature = shots.joinToString("|") { it.fileName + ":" + it.groupe + ":" + it.diapo + ":" + it.diapos + ":" + it.satName + ":" + it.complete } + "#" + analyses.size + "#" + nbIa + "#" + (ia?.toutes()?.size ?: 0) + "#" + (appris?.resume()?.toString() ?: "") + "#" + (registre?.styles()?.size ?: 0)
         dernier?.let { (k, e) -> if (k == signature) return e }
         val e = Etat(ClassementSstv.groupe(shots, analyses), analyses, restent)
         dernier = signature to e
         return e
+    }
+
+    /**
+     * What a number was read « of »: the patterns and the learnt reading find the digits, not the « /24 ». The AI's
+     * total when it read the same number; else a number above 12 cannot be « /12 » (the second series has 24 slides).
+     * [analyses] is the copy the groups are made from.
+     */
+    internal fun totauxLus(shots: List<SstvMeta.SstvShot>, analyses: MutableMap<String, ClassementSstv.Analyse>, lues: Map<String, LectureIaFile.Lue>) {
+        for (s in shots) {
+            val a = analyses[s.fileName] ?: continue
+            if (a.lu <= 0) continue
+            val sur = a.lecture?.sur ?: 12
+            val ia = lues[s.fileName]?.takeIf { it.diapo == a.lu && it.sur >= a.lu }?.sur
+            val bon = ia ?: if (a.lu > sur) (if (a.lu <= 24) 24 else 36) else sur
+            if (bon != sur) analyses[s.fileName] = ClassementSstv.avecLu(a, a.lu, a.serie, (a.lecture ?: LectureDiapo.Lecture(a.lu)).copy(sur = bon))
+        }
+    }
+
+    /**
+     * The AI readings that may be believed ([LectureIa.Validation]) put in
+     * [analyses] where the patterns read nothing (a copy: the cache keeps
+     * what the patterns said). How many were taken.
+     */
+    private fun avecIa(shots: List<SstvMeta.SstvShot>, analyses: MutableMap<String, ClassementSstv.Analyse>): Int {
+        val f = ia ?: return 0
+        val lues = f.toutes()
+        if (lues.isEmpty()) return 0
+        fun lu(s: SstvMeta.SstvShot, a: ClassementSstv.Analyse, n: Int, sur: Int, serie: Int, src: Int) =
+            LectureIa.Validation.Lu(s.fileName, ClassementSstv.debut(s, a), n, sur, serie, src)
+        val sures = shots.mapNotNull { s -> analyses[s.fileName]?.takeIf { it.lu > 0 && s.complete && it.manque < 0.02f }?.let { lu(s, it, it.lu, it.lecture?.sur ?: 12, it.serie, 0) } }
+        val candidats = shots.mapNotNull { s ->
+            val a = analyses[s.fileName] ?: return@mapNotNull null
+            val l = lues[s.fileName] ?: return@mapNotNull null
+            if (a.lu > 0 || l.diapo <= 0 || !s.complete || a.manque >= 0.02f) null else lu(s, a, l.diapo, l.sur, l.serie, 2)
+        }
+        var n = 0
+        // The loop's real period, fitted on the sure readings (162.66 s where 156 s is announced): with the announced
+        // one, far-away neighbours contradict a right reading and it is dropped.
+        val modele = HoraireDiapos.ajuste(sures.filter { it.diapo in 1..12 }.distinctBy { it.debutMs / 20_000L }.map { HoraireDiapos.Repere(it.debutMs, it.diapo) })
+        val periode = modele?.takeIf { it.reperes >= 2 && it.residuS <= 20.0 }?.periodeS ?: HoraireDiapos.PERIODE_ANNONCEE_S
+        for (c in LectureIa.Validation.accepte(candidats, sures, periode)) {
+            val a = analyses[c.nom] ?: continue
+            analyses[c.nom] = ClassementSstv.avecLu(a, c.diapo, maxOf(a.serie, c.serie),
+                (a.lecture ?: LectureDiapo.Lecture(0)).copy(diapo = c.diapo, sur = c.sur, serie = c.serie, source = 2)); n++
+        }
+        return n
+    }
+
+    /**
+     * A footer style for a series the styles do not know: from the pictures
+     * of [groupes] whose slide is known (not read by a style: none found
+     * there) the « /12 » is looked for ([StyleGenerique]); kept in the
+     * [registre], the pictures measured again with it. True when one was found.
+     */
+    fun decouvre(dossier: File, e: Etat, groupes: List<ClassementSstv.Groupe>, fiable: Boolean): Boolean {
+        val r = registre ?: return false
+        val l = ArrayList<Pair<IntArray, Int>>(); var serie = 0
+        for (g in groupes) {
+            if (g.diapo <= 0 || g.origine == ClassementSstv.Origine.AUCUNE) continue
+            if (g.origine == ClassementSstv.Origine.ESTIME && !fiable) continue
+            for (s in g.images) {
+                val a = e.analyses[s.fileName] ?: continue
+                if (a.lecture?.style?.isNotEmpty() == true || a.note < 60 || a.manque > 0.02f || l.size >= 16) continue
+                val p = runCatching { charge(File(dossier, s.fileName)) }.getOrNull() ?: continue
+                l += LectureDiapo.gris(p.px, p.w, p.h) to g.diapo
+                if (a.serie > 0) serie = a.serie
+            }
+        }
+        val nom = "?" + (if (serie > 0) serie.toString() else "")
+        val st = StyleGenerique.decouvre(l, nom) ?: return false
+        r.ajoute(st)
+        for ((k, v) in cache.entries.toList()) if (v.lecture?.style.isNullOrEmpty()) cache.remove(k)
+        dernier = null
+        return true
+    }
+
+    /**
+     * Learns the footer numbers ([Appris]) from the pictures of [groupes]
+     * whose slide is known though the patterns did not read it: set by hand,
+     * agreed by the AI, or worked out from the timetable when it stands on
+     * several anchors ([fiable]); only a picture of a good mark with its
+     * "/12" found. The pictures the patterns could not read are measured
+     * again when something new was kept. How many examples were kept.
+     */
+    fun apprends(dossier: File, e: Etat, groupes: List<ClassementSstv.Groupe>, fiable: Boolean): Int {
+        val ap = appris ?: return 0
+        var gardes = 0
+        // The framed zones: each picture of a known slide gives an example of its number there.
+        zones?.let { zs -> for (g in groupes) {
+            if (g.diapo <= 0 || g.origine == ClassementSstv.Origine.AUCUNE || (g.origine == ClassementSstv.Origine.ESTIME && !fiable)) continue
+            for (s in g.images) {
+                val a = e.analyses[s.fileName] ?: continue
+                val (k, z) = zs.pour(s.satName, a.serie) ?: continue
+                if (a.manque > 0.02f || (a.lu > 0 && a.source != 3)) continue
+                val p = runCatching { charge(File(dossier, s.fileName)) }.getOrNull() ?: continue
+                if (ap.apprend(ZonesSstv.style(k), g.diapo, ap.zone(LectureDiapo.gris(p.px, p.w, p.h), z.x + z.w, z.y, z.h, z.w), z.h, s.fileName, z.w)) gardes++
+            }
+        } }
+        for (g in groupes) {
+            if (g.diapo <= 0 || g.origine == ClassementSstv.Origine.AUCUNE) continue
+            if (g.origine == ClassementSstv.Origine.ESTIME && !fiable) continue
+            for (s in g.images) {
+                val a = e.analyses[s.fileName] ?: continue
+                val l = a.lecture ?: continue
+                // Only where the patterns read nothing (the AI reading counts): a number the style does not know yet.
+                if (l.style.isEmpty() || l.barre < 0.8f || a.note < 70 || a.manque > 0.02f) continue
+                if (a.lu > 0 && l.source != 2) continue
+                val st = tous().firstOrNull { it.nom == l.style } ?: continue
+                val p = runCatching { charge(File(dossier, s.fileName)) }.getOrNull() ?: continue
+                val z = ap.zone(LectureDiapo.gris(p.px, p.w, p.h), l.x, l.y, st.bh)
+                if (ap.apprend(l.style, g.diapo, z, st.bh, s.fileName)) gardes++
+            }
+        }
+        if (gardes > 0) {
+            for ((k, v) in cache.entries.toList()) if (v.lu == 0 && v.lecture?.style?.isNotEmpty() == true) cache.remove(k)
+            dernier = null
+        }
+        return gardes
     }
 
     @Synchronized private fun lance(l: List<Pair<File, SstvMeta.SstvShot>>) {
@@ -99,6 +266,9 @@ class ClassementGalerie(private val charge: (File) -> Pixels?) {
         dernier = null
         return n
     }
+
+    /** The pictures the patterns could not read are measured again (something new may read them). */
+    fun relisNonLues() { for ((k, v) in cache.entries.toList()) if (v.lu == 0) cache.remove(k); dernier = null }
 
     /** How many of [shots] are measured now (for « Relancer l'analyse »'s progress). */
     fun mesurees(dossier: File, shots: List<SstvMeta.SstvShot>): Int = shots.count { cache[cle(File(dossier, it.fileName))] != null }
@@ -151,5 +321,7 @@ class ClassementGalerie(private val charge: (File) -> Pixels?) {
     companion object {
         /** [deplace] to a group of its own. */
         const val SEULE = "seule"
+        /** The AI reads by itself only pictures this recent. */
+        const val FENETRE_IA_MS = 24 * 3_600_000L
     }
 }

@@ -323,8 +323,8 @@ class AssistantVocalPc(
 
     /** The microphones of this PC (for the list), the decoders' card left out of nothing: the page warns. */
     fun micros(): JSONArray = JSONArray(runCatching {
-        AudioSystem.getMixerInfo().filter { info ->
-            val m = AudioSystem.getMixer(info)
+        CartesJava.infos().filter { info ->
+            val m = CartesJava.mixer(info)
             m.targetLineInfo.any { it.lineClass == TargetDataLine::class.java }
         }.map { JSONObject().put("nom", it.name).put("description", it.description) }
     }.getOrDefault(emptyList()))
@@ -340,7 +340,7 @@ class AssistantVocalPc(
         /** The system's default microphone, or a card by name, at 16 kHz when it can (else 48 / 44.1 kHz). */
         fun ouvreMicro(nom: String, recoit: (ShortArray, Int, Int) -> Unit): Pair<(() -> Unit)?, String> {
             val formats = listOf(16_000f, 48_000f, 44_100f).map { AudioFormat(it, 16, 1, true, false) }
-            val mixer = if (nom.isBlank()) null else AudioSystem.getMixerInfo().firstOrNull { it.name == nom }?.let { AudioSystem.getMixer(it) }
+            val mixer = if (nom.isBlank()) null else CartesJava.info(nom)?.let { CartesJava.mixer(it) }
                 ?: return null to "microphone introuvable : $nom"
             for (f in formats) {
                 val l = runCatching {

@@ -20,9 +20,13 @@ import fr.f4ioz.satcombo.plateforme.portPttRigExpert
  * USB cable, a TM-D710, a Mobilinkd…), as on the phone: put in KISS and
  * tuned for APRS (the ground, the ISS, or the ISS when it is up, stepped
  * by its Doppler), its frames into the APRS tab; put back as it was when
- * left. It sends what the operator asks (a message, the position, a
- * status) and, when chosen, the ISS beacon — every check of the phone's
- * before the radio keys ([EmissionKiss]).
+ * left. It sends only what the operator asks, **one frame per click** (a
+ * message, the position, a status), never a beacon, and only under the
+ * same guard as the rest of SatMe-PC's transmitting: a valid callsign
+ * ([ArmementSession]), the request a click on this
+ * PC's own page (`geste`), every check of the phone's before the radio keys
+ * ([EmissionKiss]: frequency, 20 s between frames, callsign), each attempt
+ * in the session's log.
  *
  * **RTS and DTR low unless asked**: opened with them up, a rig interface
  * goes to transmit. A port in use by the rig or the rotator, or a
@@ -31,6 +35,18 @@ import fr.f4ioz.satcombo.plateforme.portPttRigExpert
 class KissPc(private val station: StationPc, private val aprs: AprsPc, private val horloge: () -> Long = System::currentTimeMillis) {
 
     val lien = LienKiss { t -> aprs.ajoute(t, horloge()) }
+
+    /**
+     * The session's arming and log ([EmissionPostePc.armement]), set by the
+     * station at start. Absent: nothing is sent (the guard is not optional).
+     */
+    @Volatile var armement: ArmementSession? = null
+
+    /**
+     * « Puissance max » (Réglages): why the power forbids this frame, null when it may go. Set by the PC's start-up; it only
+     * answers for the TH-D72 when that is the rig the CAT drives (any other radio's power is not read here).
+     */
+    @Volatile var gardePuissance: () -> String? = { null }
 
     /** Raise RTS/DTR on opening: only for a TNC that needs them (a TH-D72's own adapter), never on a rig interface. */
     var lignesLevees: Boolean
@@ -96,34 +112,58 @@ class KissPc(private val station: StationPc, private val aprs: AprsPc, private v
     fun chemin(choix: String): List<String> = when (choix) {
         "ARISS" -> listOf("ARISS")
         "WIDE" -> listOf("WIDE1-1", "WIDE2-1")
-        else -> EmissionKiss.chemin(station.settings.aprsTravail, issEnVue())
+        // A satellite of the table chosen by its key; else where APRS works now (the ISS's path being the table's, or the operator's).
+        else -> cheminSatellite(choix) ?: EmissionKiss.chemin(station.settings.aprsTravail, issEnVue()).let { c ->
+            if (c == listOf("ARISS")) cheminSatellite("ISS") ?: c else c
+        }
     }
 
+    /** The path of the satellites' table for one of its keys ([CheminsAprsPc.parCle]); null: not a key of it. */
+    @Volatile var cheminSatellite: (String) -> List<String>? = { null }
+
     /**
-     * Sends through the radio: [type] "message" (to [dest], numbered for its
-     * ack when [numero]), "position" (the QTH, approximate when chosen, with
-     * [texte] as comment) or "statut". Null when the radio took it, else why
-     * not. [frequenceConfirmee]: the operator vouches for the radio's
-     * frequency when SatMe could not read it.
+     * Sends **one** frame through the radio: [type] "message" (to [dest],
+     * numbered for its ack when [numero]), "position" (the QTH, with [texte]
+     * as comment) or "statut". Null when the radio took it, else why not.
+     *
+     *  - [geste]: the request came from a click on this PC's own page (the
+     *    server decides: local address, own origin); anything else is refused;
+     *  - the settings must hold a valid callsign ([ArmementSession]);
+     *  - [position] is the position joined to **this** frame
+     *    ([EmissionKiss.POS_AUCUNE] by default, [EmissionKiss.POS_FLOUE],
+     *    [EmissionKiss.POS_EXACTE]); only a "position" frame carries one, and
+     *    without a choice it is refused;
+     *  - [frequenceConfirmee]: the operator vouches for the radio's
+     *    frequency when SatMe could not read it.
      */
-    suspend fun emet(type: String, dest: String, texte: String, numero: Boolean, choixChemin: String, frequenceConfirmee: Boolean): String? {
+    suspend fun emet(type: String, dest: String, texte: String, numero: Boolean, choixChemin: String, frequenceConfirmee: Boolean,
+                     position: String? = null, geste: Boolean = false): String? {
         ModeDemo.refus("l'émission APRS")?.let { return it }
+        val a = armement
+        fun refuse(m: String): String { a?.journalise("APRS $type (TH-D72)", "refusé : $m"); return m.also { envoi = it } }
+        if (!geste) return refuse("l'émission APRS part d'un clic sur la page de ce PC, pas d'une autre origine")
+        if (a == null) return refuse("garde d'émission absente : rien n'est émis")
+        a.refus()?.let { return refuse(it) }
+        gardePuissance()?.let { return refuse(it) }
         val s = station.settings
         val info = when (type) {
             "message" -> {
-                if (dest.isBlank()) return "à qui ? (son indicatif)"
-                if (texte.isBlank()) return "le message est vide"
+                if (dest.isBlank()) return refuse("à qui ? (son indicatif)")
+                if (texte.isBlank()) return refuse("le message est vide")
                 AprsEmission.message(dest, texte, if (numero) EmissionKiss.numeroSuivant(s) else null)
             }
             "position" -> {
-                val o = station.etat.value.observateur ?: return "position inconnue (locator dans Réglages)"
-                val (la, lo) = EmissionKiss.position(s, o.latDeg, o.lonDeg)
+                val o = station.etat.value.observateur ?: return refuse("position inconnue (locator dans Réglages)")
+                val (la, lo) = EmissionKiss.positionChoisie(s, position, o.latDeg, o.lonDeg)
+                    ?: return refuse("choisir la position à joindre à cette trame : floue (moins de 500 m) ou exacte ; « aucune » = rien à envoyer")
                 AprsEmission.position(la, lo, "/-", texte.ifBlank { "SatMe " + station.etat.value.locator.take(4) })
             }
-            "statut" -> { if (texte.isBlank()) return "le statut est vide"; AprsEmission.statut(texte) }
-            else -> return "quoi émettre ?"
+            "statut" -> { if (texte.isBlank()) return refuse("le statut est vide"); AprsEmission.statut(texte) }
+            else -> return refuse("quoi émettre ?")
         }
-        return envoie(AprsEmission.trame(EmissionKiss.source(s), chemin(choixChemin), info), frequenceConfirmee)
+        val r = envoie(AprsEmission.trame(EmissionKiss.source(s), chemin(choixChemin), info), frequenceConfirmee)
+        a.journalise("APRS $type (TH-D72)" + (if (type == "position") " [position $position]" else ""), r ?: "émis")
+        return r
     }
 
     private suspend fun envoie(t: fr.f4ioz.satcombo.aprs.Trame, frequenceConfirmee: Boolean): String? {
@@ -138,54 +178,8 @@ class KissPc(private val station: StationPc, private val aprs: AprsPc, private v
         return null
     }
 
-    /** AOS of the ISS pass already beaconed: one position a pass, never more. */
-    @Volatile private var baliseAos = 0L
-
-    /**
-     * The LOS of the ISS pass the beacon was armed for (0: not armed in this
-     * run). The setting alone never sends: ticked from a stored value, a
-     * phone's backup or a previous pass, it is unticked at the next look.
-     */
-    @Volatile var baliseLos = 0L; private set
-
-    /** The ISS beacon armed (for the pass under way, or the next within 30 min) or disarmed; null when done, else why not. */
-    fun armeBalise(on: Boolean): String? {
-        val s = station.settings
-        if (!on) { s.aprsBaliseIss = false; baliseLos = 0L; return null }
-        val t = horloge()
-        val p = station.passageEnCours(25544, t)
-            ?: station.etat.value.passages.firstOrNull { it.catalogNumber == 25544 && it.losEpochMs > t && it.aosEpochMs - t <= 30 * 60_000L }
-                ?.let { it.aosEpochMs to it.losEpochMs }
-            ?: return "pas de passage de l'ISS en cours ni dans les 30 min : armer la balise juste avant le passage"
-        baliseLos = p.second
-        s.aprsBaliseIss = true
-        return null
-    }
-
-    /**
-     * The ISS beacon, when armed for this pass ([armeBalise]): once the ISS
-     * is 15° up, one position through the ARISS digipeater — only when SatMe read the radio on
-     * 145.825 itself. Every check still applies.
-     */
-    private suspend fun balise() {
-        val s = station.settings
-        val maintenant = horloge()
-        // Armed for one pass only: past its LOS (or never armed in this run), unticked.
-        if (s.aprsBaliseIss && (baliseLos == 0L || maintenant >= baliseLos)) { s.aprsBaliseIss = false; baliseLos = 0L; return }
-        if (!s.aprsBaliseIss || !EmissionKiss.balisePrete(lien.etat.value)) return
-        if ((iss(maintenant)?.elevationDeg ?: -90.0) < 15.0) return
-        val aos = station.passageEnCours(25544, maintenant)?.first ?: return
-        if (aos == baliseAos || EmissionKiss.source(s).isBlank()) return
-        baliseAos = aos
-        val o = station.etat.value.observateur ?: return
-        val (la, lo) = EmissionKiss.position(s, o.latDeg, o.lonDeg)
-        envoie(AprsEmission.trame(EmissionKiss.source(s), listOf("ARISS"),
-            AprsEmission.position(la, lo, "/-", "SatMe " + station.etat.value.locator.take(4))), frequenceConfirmee = true)
-    }
-
-    /** Every few seconds: the ISS's arrival or its Doppler followed, one switch a minute at most (as on the phone); the ISS beacon. */
+    /** Every few seconds: the ISS's arrival or its Doppler followed, one switch a minute at most (as on the phone). Never sends. */
     suspend fun tic() {
-        runCatching { balise() }
         val s = station.settings
         if (!FrequenceKiss.suivie(s.aprsTravail, s.aprsKissDoppler)) return
         val k = lien.etat.value

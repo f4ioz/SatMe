@@ -41,6 +41,17 @@ class CapteurPhonie(private val creeDecoupe: () -> DecoupeVoix = { DecoupeVoix()
         return decoupe.pousse(x, x.size, squelch).map { Piece(it, origineMs + it.debut * 1000L / ProtocolePhonie.RATE) }
     }
 
+    /** The piece still open, as far as it goes ([DecoupeVoix.enCours]): for a provisional transcript; null when none. */
+    @Synchronized
+    fun enCours(): Piece? {
+        val s = decoupe.enCours() ?: return null
+        return Piece(s, origineMs + s.debut * 1000L / ProtocolePhonie.RATE)
+    }
+
+    /** When the open piece began (epoch ms, as its [Piece.debutMs] will be), null when none: cheap, nothing copied. */
+    @Synchronized
+    fun debutEnCoursMs(): Long? = decoupe.debutEnCours.takeIf { it >= 0 }?.let { origineMs + it * 1000L / ProtocolePhonie.RATE }
+
     /** The piece in progress closed (the source stops or changes). */
     @Synchronized
     fun vide(): List<Piece> {

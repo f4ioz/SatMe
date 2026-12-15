@@ -42,6 +42,16 @@ object PageJournalFt {
   .num-zone.choisie { background:rgba(157,107,255,.18); outline:1px solid rgba(157,107,255,.6); }
   .num-lignes { max-height:180px; overflow:auto; font-family:ui-monospace,Consolas,monospace; font-size:.88em; margin:4px 0; }
   .num-lignes .h { color:#9AA7B4; white-space:pre; }
+  .dlg-lia { width:min(1100px, 96vw); max-height:86vh; padding:0; border:1px solid var(--bord); border-radius:10px; background:var(--fond, #0B1016); color:var(--clair, #E8F0F7); }
+  .dlg-lia::backdrop { background:rgba(0,0,0,.55); }
+  .dlg-lia .lia-tete { display:flex; align-items:center; gap:8px; padding:8px 12px; border-bottom:1px solid var(--bord); }
+  .dlg-lia .lia-tete b { flex:1; }
+  .dlg-lia .lia-corps { max-height:calc(86vh - 52px); overflow:auto; padding:6px 12px 12px; }
+  .dlg-lia table { width:100%; border-collapse:collapse; font-size:12px; margin:4px 0 12px; }
+  .dlg-lia th { text-align:left; cursor:pointer; color:var(--gris, #9AA7B4); font-weight:600; padding:3px 6px; border-bottom:1px solid var(--bord); white-space:nowrap; }
+  .dlg-lia td { padding:2px 6px; border-bottom:1px solid rgba(128,128,128,.15); white-space:nowrap; }
+  .dlg-lia tr.moi td { color:#FF6B6B; font-weight:700; }
+  .dlg-lia .ok { color:#5BD68A; } .dlg-lia h4 { margin:8px 0 2px; font-size:13px; }
 """
 
     const val JS = """
@@ -158,6 +168,7 @@ function blocFt(p) {
       el('label', { class: 's-curseur' }, [el('span', { text: T.ft_ordre }), o])]));
     b.appendChild(el('div', { class: 'aide', text: T.ft_aide }));
   } else b.appendChild(el('div', { class: 'aide', text: T.ft_aucun }));
+  if (avec) ftSite(b);
   if (relire) {
     // Both by default: after the fact, which one was on the air is rarely known (RS-44, 27 October 2026: FT4 read as FT8).
     const m = el('select', {}, [['FT4+FT8', T.ft_deux], ['FT8', 'FT8'], ['FT4', 'FT4']].map(x => el('option', { value: x[0], text: x[1] })));
@@ -166,6 +177,27 @@ function blocFt(p) {
     b.appendChild(el('div', { class: 'rangee' }, [m, bt, z]));
   }
   p.appendChild(b);
+}
+/**
+ * SatMe-PC only: « Envoyer vers le site » for this pass's FT4 / FT8 messages (the kind `ft8-passage` of « Publication web »,
+ * the same as the 🌐 of the FT8 tab's list), when the module is on, the site set and the kind not « Jamais ».
+ */
+async function ftSite(b) {
+  if (!window.SATME_PC || !P) return;
+  const id = P.id;
+  let S2 = null; try { S2 = await (await fetch(base + '/api/site')).json(); } catch (x) {}
+  if (!S2 || !S2.ok || !S2.module || !S2.configure || (S2.modes || {})['ft8-passage'] === 'jamais' || !P || P.id !== id) return;
+  const dit = el('span', { class: 'aide' });
+  const bt = el('button', { text: '🌐 Envoyer ce passage FT4/FT8 vers le site' });
+  bt.onclick = async () => {
+    bt.disabled = true; dit.textContent = '…';
+    let j = null;
+    try { j = await (await fetch(base + '/api/site/publie', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: 'type=ft8-passage&ref=' + encodeURIComponent(id) })).json(); } catch (x) {}
+    dit.textContent = j ? (j.ok ? '🌐 ' + j.message : '✗ ' + (j.erreur || T.echec)) : '✗ ' + T.echec;
+    bt.disabled = false;
+  };
+  b.appendChild(el('div', { class: 'rangee', style: 'margin-top:6px' }, [bt, dit]));
 }
 async function ftRedecode(mode, z, bt) {
   if (!P) return; const id = P.id;
@@ -312,6 +344,67 @@ function blocNum(p) {
     b.appendChild(el('div', { class: 'rangee' }, [pb, s]));
   }
   p.appendChild(b);
+}
+
+// ------------------------------------------------------------ the pass's contacts and CQs: a table (sortable), a CSV, a copy
+let liaTri = { c: [0, 1], q: [0, 1] };
+function liaOuvre() {
+  if (!P || !P.lia) return;
+  let d = g('dlgLia');
+  if (!d) { d = el('dialog', { id: 'dlgLia', class: 'dlg-lia' }); document.body.appendChild(d); d.addEventListener('click', ev => { if (ev.target === d) d.close(); }); }
+  liaRend(d);
+  if (d.showModal) d.showModal(); else d.setAttribute('open', '');
+}
+/** The rows of a list sorted by a column (a number or text), the direction kept. */
+function liaTrie(l, cle, tri) { const [k, sens] = liaTri[cle]; return l.slice().sort((a, b) => { const x = tri[k](a), y = tri[k](b); return (x < y ? -1 : x > y ? 1 : 0) * sens; }); }
+/** A square, « ~ » in front when it was not read in this pass's messages (another pass of the day, the log). */
+function liaLoc(l, o) { return l ? (o && o !== 'passage' ? '~' : '') + l : ''; }
+function liaOrigTitre(o) { return o === 'jour' ? T.lia_orig_jour : o === 'carnet' ? T.lia_orig_carnet : o === 'passage' ? T.lia_orig_passage : ''; }
+/** A station with its square: the square in italics with « ~ » and its origin in the tooltip when it came from elsewhere than this pass. */
+function liaStation(nom, l, o) {
+  const td = el('td', {}, [document.createTextNode(nom)]);
+  if (l) { const s = el('span', { class: 'aide', title: liaOrigTitre(o), text: ' · ' + liaLoc(l, o) }); if (o && o !== 'passage') s.style.fontStyle = 'italic'; td.appendChild(s); }
+  return td;
+}
+function liaTexte() {
+  const C = P.lia.c, Q = P.lia.q, l = [[T.lia_debut, T.lia_fin, T.lia_duree, T.lia_a, 'Loc A', T.lia_b, 'Loc B', T.lia_km, T.lia_cotes, T.lia_mode, T.lia_etapes, T.lia_complet].join('\t')];
+  C.forEach(c => l.push([ftHeure(c[0]), ftHeure(c[1]), Math.round((c[1] - c[0]) / 1000), c[2], liaLoc(c[4], c[15]), c[3], liaLoc(c[5], c[16]), c[6] == null ? '' : c[6], c[14] || '', c[7], c[8].join(' > '), c[9] ? 'x' : ''].join('\t')));
+  l.push('', ['CQ', T.lia_debut, T.lia_fin, T.lia_appels, T.lia_station, 'Loc', T.lia_repondus].join('\t'));
+  Q.forEach((c, i) => l.push([i + 1, ftHeure(c[0]), ftHeure(c[1]), c[4], c[2], liaLoc(c[3], c[8]), c[5].join(' ')].join('\t')));
+  return l.join('\n');
+}
+function liaRend(d) {
+  const C = P.lia.c, Q = P.lia.q;
+  const tab = (cle, tetes, lignes, trs, rend, moi) => {
+    const t = el('table'), tr = el('tr');
+    tetes.forEach((h, i) => tr.appendChild(el('th', { text: h + (liaTri[cle][0] === i ? (liaTri[cle][1] > 0 ? ' ▲' : ' ▼') : ''), onclick: () => { liaTri[cle] = [i, liaTri[cle][0] === i ? -liaTri[cle][1] : 1]; liaRend(d); } })));
+    t.appendChild(el('thead', {}, [tr]));
+    const b = el('tbody'); liaTrie(lignes, cle, trs).forEach(r => { const x = el('tr', moi(r) ? { class: 'moi' } : {}); rend(r).forEach(v => x.appendChild(v instanceof Node ? v : el('td', { text: String(v) }))); b.appendChild(x); });
+    t.appendChild(b); return t;
+  };
+  const corps = el('div', { class: 'lia-corps' });
+  if (!C.length && !Q.length) corps.appendChild(el('p', { class: 'aide', text: T.lia_vide }));
+  if (C.length) {
+    corps.appendChild(el('h4', { text: T.lia_contacts + ' (' + C.length + ')' }));
+    corps.appendChild(tab('c', [T.lia_debut, T.lia_fin, T.lia_duree, T.lia_a, T.lia_b, T.lia_km, T.lia_cotes, T.lia_mode, T.lia_etapes, T.lia_complet], C,
+      [c => c[0], c => c[1], c => c[1] - c[0], c => c[2], c => c[3], c => c[6] == null ? -1 : c[6], c => c[14] || '', c => c[7], c => c[8].join(' '), c => c[9] ? 1 : 0],
+      c => [ftHeure(c[0]), ftHeure(c[1]), Math.round((c[1] - c[0]) / 1000) + ' s', liaStation(c[2], c[4], c[15]), liaStation(c[3], c[5], c[16]), c[6] == null ? '' : c[6], c[14] || '', c[7], c[8].join(' › '),
+        el('td', { class: c[9] ? 'ok' : '', text: c[9] ? '✓' : '·' })], c => c[10]));
+  }
+  if (Q.length) {
+    corps.appendChild(el('h4', { text: 'CQ (' + Q.length + ')' }));
+    corps.appendChild(tab('q', [T.lia_debut, T.lia_fin, T.lia_appels, T.lia_station, T.lia_repondus], Q,
+      [c => c[0], c => c[1], c => c[4], c => c[2], c => c[5].join(' ')],
+      c => [ftHeure(c[0]), ftHeure(c[1]), c[4], liaStation(c[2], c[3], c[8]), c[5].length ? c[5].join(' ') : '—'], c => c[6]));
+  }
+  d.innerHTML = '';
+  d.appendChild(el('div', { class: 'lia-tete' }, [el('b', { text: T.lia_titre + ' — ' + (P.sat || '') }),
+    el('a', { class: 'bouton', href: url('/contacts-ft', { id: P.id }), text: T.lia_csv, download: '' }),
+    el('button', { type: 'button', class: 'bouton', text: T.lia_images, title: T.tabimg, onclick: () => { d.close(); onglet = 'fabriquer'; panneau(); fabrique('tableau'); } }),
+    el('button', { type: 'button', class: 'bouton', text: T.lia_copier, onclick: () => { try { navigator.clipboard.writeText(liaTexte()); } catch (x) { /* nothing */ } } }),
+    el('button', { type: 'button', class: 'bouton', text: T.lia_fermer, onclick: () => d.close() })]));
+  corps.appendChild(el('p', { class: 'aide', text: T.lia_aide }));
+  d.appendChild(corps);
 }
 """
 }

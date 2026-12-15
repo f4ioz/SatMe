@@ -67,6 +67,9 @@ class PlancheWebPcTest {
         val png = pl.lit("/exporte", mapOf("id" to id))
         assertTrue(png.entetes.contains("SatMe_Planche_ISS_20261012.png"))
         assertEquals(2400, ImageIO.read(png.corps.inputStream()).width)
+        // « Mentionner « IA » sur les photos »: asked with the export (ia=0|1), preset on.
+        assertTrue(String(pl.lit("/mention-ia").corps).contains("true"))
+        for (ia in listOf("0", "1")) assertEquals(2400, ImageIO.read(pl.lit("/exporte", mapOf("id" to id, "ia" to ia)).corps.inputStream()).width)
         // Only a picture of the gallery is ever served.
         assertEquals("404 Not Found", pl.lit("/vignette", mapOf("f" to "../../reglages.properties")).statut)
     }
@@ -184,8 +187,8 @@ class PlancheWebPcTest {
         val milieu = rgb(240, 240); assertTrue("$milieu", milieu.red > 200 && milieu.green in 100..180)
         // The background's red left edge was cut off (cover, centred): none at the right edge of the sheet either.
         val droite = rgb(2395, 1600); assertTrue("$droite", droite.green > 120 && droite.red < 80)
-        // A fourth patch is refused.
-        repeat(2) { pl.lit("/ecusson", mapOf("id" to id), "POST", png(ecussonRond())) }
+        // A seventh patch is refused.
+        repeat(fr.f4ioz.satcombo.sstv.Planche.ECUSSONS_MAX - 1) { pl.lit("/ecusson", mapOf("id" to id), "POST", png(ecussonRond())) }
         assertTrue(!JSONObject(String(pl.lit("/ecusson", mapOf("id" to id), "POST", png(ecussonRond())).corps)).getBoolean("ok"))
     }
 

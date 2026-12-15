@@ -41,6 +41,10 @@ data class Paquet(
     val meteo: Meteo? = null,
     /** The satellite SatMe followed when the frame was heard (its file's column), "" when none. */
     val satellite: String = "",
+    /** The position worked out from the orbit (the ISS beacon announces a fixed dummy point), not the one in the frame. */
+    val posCalculee: Boolean = false,
+    /** Not heard live: found afterwards in the pass's recording, read again. */
+    val retrouvee: Boolean = false,
 ) {
     val source: String get() = trame.source.toString()
 

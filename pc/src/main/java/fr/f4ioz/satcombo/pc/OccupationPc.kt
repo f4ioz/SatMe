@@ -68,6 +68,14 @@ object OccupationPc {
     ) {
         val occupe: Boolean get() = rotor != null || poste != null
         val raison: String get() = rotor ?: poste ?: ""
+        /**
+         * What makes the SSTV AI reading wait: a pass under way, a transmission, QO-100 or an agenda entry. Not the
+         * Doppler loop alone, the followed satellite above the horizon or the auto-pilot's watch: they last for
+         * hours and cost the processor nothing (the passes' own windows already keep the AI away from a pass).
+         */
+        val raisonPourIa: String get() = listOfNotNull(rotor, poste).firstOrNull {
+            passageEnCours || it.startsWith("SatMe-PC émet") || it.startsWith("QO-100") || it.startsWith("rendez-vous")
+        }.orEmpty()
     }
 
     /** The window of [p]: from [avantMs] before AOS to [MARGE_MS] after LOS. */

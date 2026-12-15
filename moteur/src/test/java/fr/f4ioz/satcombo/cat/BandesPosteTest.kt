@@ -29,11 +29,14 @@ class BandesPosteTest {
 
     @Test
     fun le_ts2000_couvre_la_hf_mais_pas_en_mode_satellite() {
-        assertTrue(BandesPoste.couvre("TS2000", 29_400_000L, satellite = false))
-        assertFalse(BandesPoste.couvre("TS2000", 29_400_000L))
-        assertTrue(BandesPoste.refus("TS2000", 29_400_000L)!!.contains("hors de son mode satellite"))
+        assertTrue(BandesPoste.couvre("TS2000", 14_074_000L, satellite = false))
+        assertFalse(BandesPoste.couvre("TS2000", 14_074_000L))
+        assertTrue(BandesPoste.refus("TS2000", 14_074_000L)!!.contains("hors de son mode satellite"))
+        // 10 m is a satellite band of the TS-2000 (AO-7 mode A downlink, 29,45 MHz).
+        assertTrue(BandesPoste.couvre("TS2000", 29_449_875L))
+        assertNull(BandesPoste.refus("TS2000", 29_449_875L))
         assertTrue(BandesPoste.couvre("TS2000", 1_268_000_000L))
-        assertEquals("2 m, 70 cm, 23 cm (option)", BandesPoste.resume("TS2000"))
+        assertEquals("10 m, 2 m, 70 cm, 23 cm (option)", BandesPoste.resume("TS2000"))
         // The simulated rig is its model.
         assertFalse(BandesPoste.couvre("TS2000SIM", 2_400_000_000L))
         assertFalse(BandesPoste.couvre("SIM", 50_000_000L))

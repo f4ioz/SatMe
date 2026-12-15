@@ -187,7 +187,7 @@ function txfPanneaux() {
   return {
     ptx: { present: !!(px && px.ok && !px.absent && (px.poste || px.emet)), pret: !!(px && px.pret), emet: !!(px && px.emet), pourquoi: px && px.pourquoi || '' },
     btx: { present: !!(bx && bx.ok && !bx.absent && (bx.emet || (typeof bxPluto === 'function' && bxPluto()))), pret: !!(bx && bx.pret), emet: !!(bx && bx.emet), pourquoi: bx && bx.pourquoi || '' },
-    leo: { present: !!(leo && leo.ok !== false && leo.module), pret: !!(leo && leo.module && !leo.refus), emet: !!(leo && (leo.emet || (leo.balise && leo.balise.armee))), pourquoi: leo && leo.refus || '' },
+    leo: { present: !!(leo && leo.ok !== false && leo.module), pret: !!(leo && leo.module && !leo.refus), emet: !!(leo && leo.emet), pourquoi: leo && leo.refus || '' },
   };
 }
 /** This page transmits by one of the window's panels. */

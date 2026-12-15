@@ -51,4 +51,13 @@ class NomsSatellitesTest {
         assertTrue(l.any { it.second == 57172 })
         assertTrue(NomsSatellites.candidats("DEMOSAT-2", "", catalogue).isEmpty())
     }
+
+    @Test fun `l option noms LoTW choisit le nom ecrit`() {
+        for ((nom, lotw) in listOf("ISS" to "ARISS", "ISS (ZARYA)" to "ARISS", "LilacSat-2" to "CAS-3H", "FOX-1B" to "AO-91", "AO-07" to "AO-07", "RS-44" to "RS-44", "SO-50" to "SO-50")) {
+            assertEquals(nom, lotw, NomSatellite.satNameAdif(nom, true))
+            assertEquals(nom, nom, NomSatellite.satNameAdif(nom, false))
+        }
+        // Whatever the table gives is a name LoTW knows.
+        for (n in listOf("LILACSAT-2", "FOX-1A", "FOX-1B", "FOX-1D", "JAS-1B", "JAS-1", "UVSQ-SAT", "INSPIRESAT-7")) assertTrue(n, NomSatellite.connuDeLotw(NomSatellite.satNameAdif(n)))
+    }
 }

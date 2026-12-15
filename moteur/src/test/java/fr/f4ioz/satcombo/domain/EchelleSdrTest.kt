@@ -126,4 +126,38 @@ class EchelleSdrTest {
         assertEquals(12.3, m.getDouble("el"), 1e-9); assertEquals(212, m.getInt("az"))
         assertEquals(-40, m.getLong("corr")); assertEquals(t0 + 300_000, m.getLong("los"))
     }
+
+    @Test fun waterfall_labels_only_satellites_above_the_horizon() {
+        val haut = EchelleSdr.Sat(60, "HAUT", 25.0, 90.0, -4.0)
+        val bientot = EchelleSdr.Sat(61, "BIENTOT", -1.0, 10.0, -7.0, aosMs = t0 + 60_000)
+        val sous = EchelleSdr.Sat(62, "SOUS", -40.0, 200.0, 2.0)
+        val l = EchelleSdr.marques(listOf(sous to listOf(fm("FM", 145.850)), bientot to listOf(fm("FM", 145.900)),
+            haut to listOf(fm("FM", 145.950))), 145_800_000, 146_000_000, t0)
+        // The scale keeps the three (greyed when down); the waterfall labels the one that is up.
+        assertEquals(3, l.size)
+        assertEquals(listOf("HAUT"), EchelleSdr.surChute(l).map { it.sat.nom })
+        val o = EchelleSdr.json(l, t0).getJSONArray("marques")
+        assertEquals(1, (0 until o.length()).count { o.getJSONObject(it).getBoolean("chute") })
+    }
+
+    @Test fun linear_transponder_shows_both_edges_and_its_beacon_at_a_known_doppler() {
+        // Receding at 5 km/s: every downlink heard lower by f × 5 / c (435 MHz: about 7.26 kHz).
+        val s = EchelleSdr.Sat(70, "LIN", 40.0, 0.0, rangeRateKmS = 5.0)
+        val tx = listOf(lineaire("Mode V/U Linear Transponder", 435.610, 435.670),
+            Transmitter("CW Beacon", "CW", null, null, 435_605_000, null, false, true, "Transmitter"),
+            fm("Telemetry", 435.700))
+        val l = EchelleSdr.surChute(EchelleSdr.marques(listOf(s to tx), 435_500_000, 435_800_000, t0))
+        val bande = l.single { it.bande }; val balise = l.single { it.balise }
+        assertEquals(435_610_000 - 435_610_000 * 5.0 / Doppler.C_KM_S, bande.basHz.toDouble(), 1.0)
+        assertEquals(435_670_000 - 435_670_000 * 5.0 / Doppler.C_KM_S, bande.hautHz.toDouble(), 1.0)
+        assertEquals(-7265.0, bande.dopplerHz.toDouble(), 2.0)
+        assertFalse(bande.balise)
+        assertEquals("CW Beacon", balise.emetteur)
+        assertEquals(Doppler.downlink(435_605_000, 5.0), balise.basHz)
+        assertTrue("the beacon sits just under the band", balise.basHz < bande.basHz)
+        assertEquals(1, l.count { it.balise })
+        // The very same satellite at closest approach (range rate 0): at rest.
+        val tca = EchelleSdr.marques(listOf(s.copy(rangeRateKmS = 0.0) to tx), 435_500_000, 435_800_000, t0).single { it.bande }
+        assertEquals(435_610_000, tca.basHz); assertEquals(435_670_000, tca.hautHz)
+    }
 }

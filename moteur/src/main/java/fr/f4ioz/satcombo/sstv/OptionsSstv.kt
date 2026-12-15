@@ -21,6 +21,17 @@ class OptionsSstv(private val prefs: Stockage) {
         const val IA_FILS_MAX = 32
     }
 
+    /**
+     * « Filtre passe-bande du son SSTV » (on by default): the sound is band-passed 1000–2500 Hz before it is
+     * demodulated, live ([SstvDecoder]) and again ([RedecodageSstv]) — [BandePasseSstv]; the received picture is never changed. Read at once
+     * by [RedecodageSstv.bandeParDefaut].
+     */
+    var bandeSon: Boolean
+        get() = prefs.getBoolean("sstvo_bande_son", true)
+        set(v) { prefs.edit().putBoolean("sstvo_bande_son", v).apply(); RedecodageSstv.bandeParDefaut = v }
+
+    init { RedecodageSstv.bandeParDefaut = bandeSon }
+
     /** « Diapo manquante attendue »: on by default (it follows « Activités à venir »'s switch too). */
     var alerteDiapo: Boolean
         get() = prefs.getBoolean("sstvo_alerte", true)
@@ -95,6 +106,28 @@ class OptionsSstv(private val prefs: Stockage) {
         get() = prefs.getInt("sstvo_ia_seuil", (IaAuto.SEUIL_DEFAUT * 10).toInt()).coerceIn(0, (IaAuto.SEUIL_MAX * 10).toInt()) / 10.0
         set(v) { prefs.edit().putInt("sstvo_ia_seuil", Math.round(v.coerceIn(IaAuto.SEUIL_MIN, IaAuto.SEUIL_MAX) * 10).toInt()).apply() }
 
+    /**
+     * « Mentionner « IA » sur les planches »: on by default. Off, the sheets (PNG, PDF, web sheet, sharing) no longer write
+     * « IA » on a denoised picture; the gallery badge and the recorded metadata are unchanged. Kept in [Planche.mentionIa].
+     */
+    var mentionIaPlanches: Boolean
+        get() = prefs.getBoolean("sstvo_mention_ia_planches", true)
+        set(v) { prefs.edit().putBoolean("sstvo_mention_ia_planches", v).apply(); Planche.mentionIa = v }
+
+    /**
+     * « Lecture du numéro par IA locale »: on by itself when Ollama and its model are found on this
+     * station ([LectureIaFile.actif]); this switch cuts it. The service's URL (this machine's own) and the model are the owner's.
+     */
+    var iaLecture: Boolean
+        get() = prefs.getBoolean("sstvo_ia_lecture", true)
+        set(v) { prefs.edit().putBoolean("sstvo_ia_lecture", v).apply() }
+    var iaLectureUrl: String
+        get() = prefs.getString("sstvo_ia_lecture_url", LectureIa.URL_DEFAUT)?.ifBlank { LectureIa.URL_DEFAUT } ?: LectureIa.URL_DEFAUT
+        set(v) { prefs.edit().putString("sstvo_ia_lecture_url", v.trim()).apply() }
+    var iaLectureModele: String
+        get() = prefs.getString("sstvo_ia_lecture_modele", LectureIa.MODELE_DEFAUT)?.ifBlank { LectureIa.MODELE_DEFAUT } ?: LectureIa.MODELE_DEFAUT
+        set(v) { prefs.edit().putString("sstvo_ia_lecture_modele", v.trim()).apply() }
+
     val regleIaAuto: IaAuto.Regle get() = IaAuto.Regle(iaAuto, iaSeuilActif, iaSeuil)
 
     /** How the IA is run, whoever asked it ([IaSstv.Reglages]: strength, tiles, before or after the colour), each kept in its range. */
@@ -115,7 +148,12 @@ class OptionsSstv(private val prefs: Stockage) {
         get() = prefs.getInt("sstvo_ia_fils", 0).coerceIn(0, IA_FILS_MAX)
         set(v) { prefs.edit().putInt("sstvo_ia_fils", v.coerceIn(0, IA_FILS_MAX)).apply() }
 
-    val reglagesIa: IaSstv.Reglages get() = IaSstv.Reglages(iaForce, iaTuile, iaRecouvrement, iaAvantCouleur).borne()
+    /** « Netteté après IA », 0 to 150 % ([IaSstv.Reglages.nettete]): 80 by default, 0 off. */
+    var iaNettete: Int
+        get() = prefs.getInt("sstvo_ia_nettete", IaSstv.NETTETE_DEFAUT).coerceIn(0, IaSstv.NETTETE_MAX)
+        set(v) { prefs.edit().putInt("sstvo_ia_nettete", v.coerceIn(0, IaSstv.NETTETE_MAX)).apply() }
+
+    val reglagesIa: IaSstv.Reglages get() = IaSstv.Reglages(iaForce, iaTuile, iaRecouvrement, iaAvantCouleur, iaNettete).borne()
 
     val defautsRetouche: RetouchesGalerie.Defauts get() =
         RetouchesGalerie.Defauts(couleurDefaut, CouleurSstv.Options(couleurDominante, couleurChroma, couleurNiveaux, couleurSaturation), reglagesIa)

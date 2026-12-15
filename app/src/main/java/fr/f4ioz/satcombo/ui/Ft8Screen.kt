@@ -32,6 +32,7 @@ import androidx.core.content.ContextCompat
 import fr.f4ioz.satcombo.MainViewModel
 import fr.f4ioz.satcombo.UiState
 import fr.f4ioz.satcombo.ft8.Ft8Hub
+import fr.f4ioz.satcombo.ft8.Ft8Simulation
 import fr.f4ioz.satcombo.i18n.t
 import fr.f4ioz.satcombo.ui.theme.*
 
@@ -40,12 +41,21 @@ import fr.f4ioz.satcombo.ui.theme.*
  *
  * Nothing is transmitted from this screen, on purpose: decoding checks itself
  * (you read what others send), while transmitting puts the operator's callsign
- * on the air. TX will come once reception has proven itself in the field.
+ * on the air. The transmit panel below is a SIMULATION (the shared core, no PTT,
+ * no sound); the real path comes once reception has proven itself in the field.
  */
 @Composable
 fun Ft8Screen(ui: UiState, vm: MainViewModel) {
     val ctx = LocalContext.current
     val st by Ft8Hub.state.collectAsState()
+    val sim by Ft8Simulation.vue.collectAsState()
+    var refusSim by remember { mutableStateOf("") }
+
+    // The simulated transmitter runs while this screen is shown; leaving cancels what was armed.
+    DisposableEffect(Unit) {
+        Ft8Simulation.demarre(ctx)
+        onDispose { Ft8Simulation.arrete() }
+    }
 
     val demandeMicro = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -145,6 +155,45 @@ fun Ft8Screen(ui: UiState, vm: MainViewModel) {
         Surface(color = Amber.copy(alpha = 0.13f), shape = RoundedCornerShape(8.dp)) {
             Text(t("ft8_limite"), color = Amber, fontSize = 11.sp,
                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+        }
+
+        // --- transmit, simulated: nothing is ever sent ---
+        Spacer(Modifier.height(10.dp))
+        Surface(color = Magenta.copy(alpha = 0.18f), shape = RoundedCornerShape(8.dp),
+            modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
+                Text(t("ft8_sim_bandeau"), color = Magenta, fontSize = 14.sp, fontWeight = FontWeight.Black)
+                Text(t("ft8_sim_note"), color = TextLo, fontSize = 11.sp)
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { Ft8Simulation.stop(); refusSim = "" },
+                colors = ButtonDefaults.buttonColors(containerColor = Magenta)) {
+                Text(t("ft8_sim_stop"), fontWeight = FontWeight.Black)
+            }
+            OutlinedButton(enabled = st.enMarche, onClick = { refusSim = Ft8Simulation.appelleCq().orEmpty() }) {
+                Text(t("ft8_sim_cq"))
+            }
+            Text(if (sim.arme) t("ft8_sim_arme") else t("ft8_sim_desarme"),
+                color = if (sim.arme) Amber else TextLo, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        }
+        Text("${sim.simules} ${t("ft8_sim_simules")}", color = TextLo, fontSize = 11.sp)
+        val refus = refusSim.ifBlank { sim.raison }
+        if (refus.isNotBlank()) Text(refus, color = Amber, fontSize = 11.sp)
+        if (!st.enMarche) Text(t("ft8_sim_ecoute"), color = TextLo, fontSize = 11.sp)
+        Text("${t("ft8_sim_prochain")} (${sim.etape})", color = TextLo, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
+        Text(sim.prochain.ifBlank { t("ft8_sim_rien") }, color = TextHi, fontSize = 14.sp,
+            fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold)
+        Text(t("ft8_sim_qui"), color = Cyan, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(top = 6.dp))
+        if (sim.appelants.isEmpty()) Text(t("ft8_sim_personne"), color = TextLo, fontSize = 11.sp)
+        sim.appelants.forEach { a ->
+            Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("${a.indicatif}  ${a.locator.orEmpty()}  %+d".format(a.snrDb), color = TextHi, fontSize = 13.sp,
+                    fontFamily = FontFamily.Monospace, modifier = Modifier.weight(1f))
+                Button(onClick = { refusSim = Ft8Simulation.repond(a).orEmpty() }) { Text(t("ft8_sim_repondre")) }
+            }
         }
 
         // --- waterfall ---

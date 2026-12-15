@@ -22,41 +22,53 @@ object CalendrierJs {
     const val CSS = """
   /* ---------------------------------------------------------------- Agenda › Calendrier (CalendrierJs) */
   .cal { display:flex; flex-direction:column; gap:8px; min-height:0; }
-  .cld-barre { display:flex; flex-wrap:wrap; gap:6px 10px; align-items:center; flex:none; }
-  .cld-barre .cld-titre { font-size:var(--fs-l); font-weight:700; min-width:170px; text-transform:capitalize; }
+  .cld-barre { display:flex; flex-wrap:wrap; gap:6px 10px; align-items:center; flex:none; padding:9px 14px; border-radius:var(--r3, 12px);
+    background:linear-gradient(100deg, color-mix(in srgb, var(--info) 62%, #0B1624), color-mix(in srgb, var(--rx) 58%, #0B1624)); box-shadow:0 6px 18px rgba(0,0,0,.28); position:relative; }
+  .cld-barre .cld-titre { font-size:24px; font-weight:900; min-width:200px; text-transform:capitalize; letter-spacing:.02em; color:#fff; text-shadow:0 2px 6px rgba(0,0,0,.35); }
+  .cld-barre button { background:rgba(255,255,255,.14); border-color:rgba(255,255,255,.35); color:#fff; border-radius:999px; }
+  .cld-barre button:hover { background:rgba(255,255,255,.26); }
+  .cld-vues button.actif { background:#fff; color:#10263d; border-color:#fff; font-weight:800; }
   .cld-vues { display:inline-flex; gap:2px; }
-  .cld-vues button.actif { border-color:var(--rx); color:var(--rx); background:color-mix(in srgb, var(--rx) 8%, transparent); }
-  .cld-filtres { display:inline-flex; flex-wrap:wrap; gap:4px 10px; font-size:var(--fs-s); color:var(--texte-2); }
+  .cld-filtres { display:inline-flex; flex-wrap:wrap; gap:4px 10px; font-size:var(--fs-s); color:rgba(255,255,255,.92); }
+  .cld-barre .petit { color:rgba(255,255,255,.8); }
   .cld-corps { display:grid; grid-template-columns:minmax(0,1fr) 330px; gap:10px; min-height:0; flex:1; }
-  .cld-grille { min-height:0; display:flex; flex-direction:column; border:1px solid var(--ligne); border-radius:var(--r2); background:var(--s1); overflow:hidden; }
+  .cld-grille { min-height:0; display:flex; flex-direction:column; border:1px solid var(--ligne); border-radius:var(--r3, 12px); background:var(--s1); overflow:hidden; box-shadow:0 10px 30px rgba(0,0,0,.25); }
   .cld-cote { min-height:0; overflow:auto; margin:0; }
   .cld-js { display:grid; grid-template-columns:repeat(7, minmax(0,1fr)); flex:none; border-bottom:1px solid var(--ligne); }
-  .cld-js div { padding:4px 6px; font-size:var(--fs-xs); font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:var(--texte-3); }
+  .cld-js div { padding:7px 8px; font-size:var(--fs-s); font-weight:800; letter-spacing:.08em; text-transform:uppercase; color:var(--rx); text-align:center; background:color-mix(in srgb, var(--rx) 7%, transparent); }
+  .cld-js div:nth-child(n+6) { color:#F2B544; }
   .cld-mois { display:grid; grid-template-columns:repeat(7, minmax(0,1fr)); grid-template-rows:repeat(6, minmax(0,1fr)); flex:1; min-height:0; }
   .cld-j { border-right:1px solid var(--ligne); border-bottom:1px solid var(--ligne); padding:2px 3px 3px; min-height:0; overflow:auto; cursor:pointer; display:flex; flex-direction:column; gap:2px; }
   .cld-j:nth-child(7n) { border-right:none; }
+  .cld-j:nth-child(7n), .cld-j:nth-child(7n-1) { background:color-mix(in srgb, var(--texte) 3%, transparent); }
   .cld-j.autre { background:var(--s0); }
   .cld-j.autre .cld-n { color:var(--texte-3); }
   .cld-j.passe { background:rgba(0,0,0,.12); }
   .cld-j.choisi { box-shadow:inset 0 0 0 2px var(--info); }
-  .cld-n { font-size:var(--fs-s); font-weight:700; color:var(--texte-2); display:flex; justify-content:space-between; position:sticky; top:0; background:inherit; }
-  .cld-j.auj .cld-n b { background:var(--rx); color:#06231E; border-radius:var(--r2); padding:0 6px; }
-  .cld-span { font-size:10.5px; line-height:15px; height:15px; padding:0 5px; border-radius:3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
-    background:color-mix(in srgb, var(--c) 26%, transparent); border-left:3px solid var(--c); color:var(--texte); cursor:pointer; flex:none; }
-  .cld-span.act { background:transparent; border:1px dashed var(--c); border-left-width:3px; color:var(--texte-2); }
+  .cld-j.auj { background:color-mix(in srgb, #F2B544 13%, var(--s1)); box-shadow:inset 0 0 0 3px #F2B544; }
+  .cld-n { font-size:var(--fs-m, 13px); font-weight:800; color:var(--texte-2); display:flex; justify-content:space-between; position:sticky; top:0; background:inherit; }
+  .cld-j.auj .cld-n b { background:#F2B544; color:#2b1c00; border-radius:999px; padding:0 9px; }
+  .cld-j.auj .cld-n::after { content:'🔔'; font-size:13px; }
+  .cld-span { font-size:11px; line-height:17px; height:17px; padding:0 8px; border-radius:999px; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+    background:color-mix(in srgb, var(--c) 30%, transparent); border:1px solid color-mix(in srgb, var(--c) 80%, transparent); color:var(--texte); cursor:pointer; flex:none; }
+  .cld-span.act { background:transparent; border:1px dashed var(--c); color:var(--texte-2); }
   .cld-span.rdv { --c:var(--info); }
+  .cld-span.suite { border-radius:0; border-left-color:transparent; border-right-color:transparent; margin:0 -3px; }
   .cld-span.fini, .cld-span.off { opacity:.5; }
   .cld-span.supp { text-decoration:line-through; }
-  .cld-p { font-size:10.5px; line-height:15px; padding:0 4px; border-radius:3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; cursor:pointer; flex:none;
-    font-family:var(--mono); color:var(--texte); border:1px solid color-mix(in srgb, var(--c) 70%, transparent); background:color-mix(in srgb, var(--c) 16%, transparent); }
-  .cld-p.fav { background:transparent; border-style:dotted; color:var(--texte-2); }
-  .cld-fav { font-size:10.5px; line-height:15px; color:var(--texte-2); padding:0 4px; flex:none; }
+  .cld-p { font-size:11.5px; line-height:17px; padding:0 9px 0 6px; border-radius:999px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; cursor:pointer; flex:none;
+    font-weight:800; color:#fff; text-shadow:0 1px 2px rgba(0,0,0,.45); border:1px solid color-mix(in srgb, var(--c) 85%, #fff 15%);
+    background:linear-gradient(180deg, color-mix(in srgb, var(--c) 82%, #fff 6%), color-mix(in srgb, var(--c) 66%, #000)); box-shadow:0 2px 5px rgba(0,0,0,.28); }
+  .cld-p::before { content:'🛰'; font-size:.95em; margin-right:3px; text-shadow:none; }
+  .cld-p:hover { filter:brightness(1.12); }
+  .cld-p.fav { background:linear-gradient(180deg, color-mix(in srgb, var(--c) 46%, transparent), color-mix(in srgb, var(--c) 30%, transparent)); border-style:solid; color:var(--texte); text-shadow:none; box-shadow:none; }
+  .cld-fav { font-size:11px; line-height:17px; font-weight:800; color:#2b1c00; padding:0 9px; flex:none; border-radius:999px; background:linear-gradient(90deg, #F2B544, #FFD580); align-self:flex-start; max-width:100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .cld-p.passe { opacity:.5; }
   .cld-p.st-ANNULE, .cld-p.st-CHEVAUCHE, .cld-p.st-ECARTE { text-decoration:line-through; opacity:.6; }
   .cld-p.st-MANQUE { opacity:.45; border-style:dashed; }
   .cld-p.st-EN_COURS { box-shadow:0 0 0 1px var(--ambre); }
   .cld-p.susp { opacity:.55; border-style:dashed; }
-  .cld-p.choisi, .cld-span.choisi { outline:2px solid var(--info); outline-offset:0; }
+  .cld-p.choisi, .cld-span.choisi { outline:3px solid #fff; outline-offset:1px; }
   .cld-p i { font-style:normal; }
   /* The week: the days' spans above, the hours below (scrolling inside). */
   .cld-sem { display:flex; flex-direction:column; flex:1; min-height:0; }
@@ -68,9 +80,37 @@ object CalendrierJs {
   .cld-heures div { height:var(--h-cal, 30px); font-size:10px; color:var(--texte-3); text-align:right; padding-right:4px; box-sizing:border-box; border-top:1px solid var(--ligne); }
   .cld-col { position:relative; border-left:1px solid var(--ligne);
     background:repeating-linear-gradient(to bottom, var(--ligne) 0 1px, transparent 1px var(--h-cal, 30px)); }
-  .cld-col.auj { background-color:color-mix(in srgb, var(--rx) 4%, transparent); }
-  .cld-col .cld-p { position:absolute; left:2px; right:2px; min-height:15px; white-space:normal; overflow:hidden; }
+  .cld-col.auj { background-color:color-mix(in srgb, #F2B544 10%, transparent); box-shadow:inset 0 0 0 2px #F2B544; }
+  .cld-col .cld-p { position:absolute; left:2px; right:2px; min-height:17px; white-space:normal; overflow:hidden; border-radius:10px; }
   .cld-now { position:absolute; left:0; right:0; height:0; border-top:2px solid var(--tx); z-index:2; pointer-events:none; }
+  /* The passes as a frieze, drawn by the Planning tab (OngletPlanning): one lane a satellite, each pass a block with its elevation arc. */
+  .cld-pl { flex:1; min-height:0; overflow:auto; position:relative; }
+  .cld-pl-in { position:relative; min-height:100%; }
+  .cld-pl-axe { display:flex; position:sticky; top:0; z-index:4; background:var(--s1); border-bottom:2px solid var(--ligne); }
+  .cld-pl-coin { width:150px; flex:none; position:sticky; left:0; z-index:5; background:var(--s1); font-size:var(--fs-xs); color:var(--texte-3); padding:7px 10px; }
+  .cld-pl-axe .h { flex:none; box-sizing:border-box; padding:6px 0 6px 6px; font-size:var(--fs-s); font-weight:800; color:var(--texte-2); border-left:2px solid var(--ligne); }
+  .cld-pl-l { display:flex; height:62px; border-bottom:1px solid var(--ligne); }
+  .cld-pl-l:nth-child(odd) { background:color-mix(in srgb, var(--texte) 3%, transparent); }
+  .cld-pl-nom { width:150px; flex:none; position:sticky; left:0; z-index:3; background:var(--s1); display:flex; align-items:center; gap:8px; padding:0 8px 0 12px; font-weight:800;
+    font-size:var(--fs-m, 13px); border-right:2px solid var(--ligne); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .cld-pl-l:nth-child(odd) .cld-pl-nom { background:color-mix(in srgb, var(--texte) 3%, var(--s1)); }
+  .cld-pl-nom i { width:12px; height:12px; border-radius:50%; background:var(--c); flex:none; box-shadow:0 0 8px var(--c); }
+  .cld-pl-piste { position:relative; flex:none; height:100%;
+    background:repeating-linear-gradient(to right, var(--ligne) 0 1px, transparent 1px calc(var(--pxh) / 2)); }
+  .cld-pb { position:absolute; top:7px; bottom:7px; min-width:30px; border-radius:12px; cursor:pointer; overflow:hidden; color:#fff;
+    border:1px solid color-mix(in srgb, var(--c) 85%, #fff 15%); background:linear-gradient(180deg, color-mix(in srgb, var(--c) 86%, #fff 6%), color-mix(in srgb, var(--c) 62%, #000));
+    box-shadow:0 4px 10px rgba(0,0,0,.35); }
+  .cld-pb:hover { filter:brightness(1.12); z-index:2; }
+  .cld-pb svg { position:absolute; inset:0; width:100%; height:100%; }
+  .cld-pb b { position:absolute; left:0; right:0; bottom:1px; text-align:center; font-size:11px; font-weight:800; text-shadow:0 1px 2px rgba(0,0,0,.6); }
+  .cld-pb.fav { opacity:.82; }
+  .cld-pb.passe { opacity:.42; filter:saturate(.6); }
+  .cld-pb.st-ANNULE, .cld-pb.st-CHEVAUCHE, .cld-pb.st-ECARTE { opacity:.4; background:repeating-linear-gradient(45deg, color-mix(in srgb, var(--c) 50%, #000) 0 6px, color-mix(in srgb, var(--c) 30%, #000) 6px 12px); }
+  .cld-pb.st-EN_COURS { box-shadow:0 0 0 2px #F2B544, 0 0 16px #F2B544; }
+  .cld-pb.choisi { outline:3px solid #fff; outline-offset:1px; z-index:2; }
+  .cld-pl-now { position:absolute; top:0; bottom:0; width:4px; margin-left:-2px; background:#F2B544; box-shadow:0 0 14px #F2B544; border-radius:2px; z-index:3; pointer-events:none; }
+  .cld-pl-now::before { content:'🔔'; position:absolute; top:36px; left:-9px; font-size:16px; }
+  .cld-pl-vide { padding:14px; color:var(--texte-2); font-size:var(--fs-s); }
   /* The day (and the phone): a list. */
   .cld-liste { flex:1; min-height:0; overflow:auto; padding:6px 8px; display:flex; flex-direction:column; gap:4px; }
   .cld-liste .cld-p, .cld-liste .cld-span { font-size:var(--fs-s); line-height:20px; height:auto; white-space:normal; }
@@ -215,7 +255,7 @@ function calCourt(s) { const m = /\(([^)]{2,12})\)\s*(?![\s\S])/.exec(s || ''); 
 /** A span (a campaign, an activity, an appointment): its words on its first day of the row only. */
 function calBarre(x, premier) {
   const cl = 'cld-span' + (x.sorte === 'activite' ? ' act' : x.sorte === 'agenda' ? ' rdv' : '') + (x.terminee || x.passe ? ' fini' : '') + (x.sorte === 'campagne' && !x.active ? ' off' : '') +
-    (x.campagneSupprimee ? ' supp' : '') + (CLD.sel === calIdent(x) ? ' choisi' : '');
+    (x.campagneSupprimee ? ' supp' : '') + (premier ? '' : ' suite') + (CLD.sel === calIdent(x) ? ' choisi' : '');
   const ico = x.sorte === 'activite' ? '📡 ' : x.sorte === 'agenda' ? '📅 ' : '🤖 ';
   const t = (x.sorte === 'activite' ? 'Annoncé : ' : x.sorte === 'agenda' ? 'Rendez-vous : ' : 'Campagne : ') + x.titre + ' · ' + calPeriode(x.de, calA(x)) +
     (x.terminee ? ' · terminée' : '') + (x.campagneSupprimee ? ' · campagne supprimée' : '');
@@ -250,7 +290,7 @@ function calDessine() {
       h += '<div class="' + cl + '" data-j="' + k + '" onclick="calJour(+this.dataset.j)"><div class="cld-n"><b>' + calJ(d) + '</b>' + (ps.length - nf ? '<span class="petit" title="Passages des campagnes">🤖 ' + (ps.length - nf) + '</span>' : '') + '</div>' +
         sp.map(x => calBarre(x, calDe(x) >= d0 || i % 7 === 0)).join('') + rdv.map(x => calBarre(x, true)).join('') + ps.filter(x => x.source === 'campagne').map(x => calPuce(x)).join('') +
         // The followed satellites' passes, many a day: counted here, listed in the week, the day and the side panel.
-        (nf ? '<div class="cld-fav" title="Les passages des satellites suivis ce jour : cliquer le jour, ou la semaine">★ ' + nf + ' passage' + (nf > 1 ? 's' : '') + ' suivis' + (hf ? ' · ' + hf + '° max' : '') + '</div>' : '') + '</div>';
+        (nf ? '<div class="cld-fav" title="Les passages des satellites suivis ce jour : cliquer le jour, ou la semaine">★ ' + nf + ' passage' + (nf > 1 ? 's' : '') + (hf ? ' · ' + hf + '°' : '') + '</div>' : '') + '</div>';
     });
     grille.innerHTML = h + '</div>';
   } else if (CLD.vue === 'semaine' && !calTel()) {
@@ -327,7 +367,7 @@ function calCote() {
       dd('Période', esc(calPeriode(x.de, x.a)) + (x.precision === 'JOURS' ? ' <span class="petit">(journées, horaire à confirmer)</span>' : x.precision === 'INCONNUE' ? ' <span class="petit">(dates non annoncées)</span>' : '')) +
       dd('Campagne', x.campagne ? 'oui' : x.campagneSupprimee ? 'campagne supprimée' : 'aucune') + '</dl><div class="cld-act">' +
       (x.campagne ? '<button data-c="' + escA(x.campagne) + '" onclick="acApVoir(this.dataset.c)">Ouvrir la campagne</button>' :
-        (x.type === 'SSTV' || x.type === 'SSDV') && !x.passe ? '<button data-id="' + escA(x.id) + '" onclick="acAuto(this.dataset.id)">' + (x.campagneSupprimee ? 'Recréer la campagne' : 'Activer l’auto-pilote') + '</button>' : '') +
+        (x.type === 'SSTV' || x.type === 'SSDV' || x.type === 'CONTACT') && !x.passe ? '<button data-id="' + escA(x.id) + '" onclick="acAuto(this.dataset.id)">' + (x.campagneSupprimee ? 'Recréer la campagne' : x.type === 'CONTACT' ? 'Auto-pilote sur ce contact' : 'Activer l’auto-pilote') + '</button>' : '') +
       (x.lien ? '<a href="' + escA(x.lien) + '" target="_blank" rel="noopener noreferrer">lien ↗</a>' : '') + '</div>';
   } else if (x && x.sorte === 'agenda') {
     h = '<div class="t">📅 ' + esc(x.titre) + '</div><dl>' + dd('Quand', x.a > x.de ? esc(calPeriode(x.de, x.a)) : esc(calQuand(x.de)) + ' <span class="petit">(' + calZone() + ')</span>') +

@@ -45,13 +45,56 @@ object ApiStation {
     }
 
     /** A pass in the list, with its small sky arc (some twenty points). */
-    fun passage(p: SatPass, fav: Boolean = false, agenda: Boolean = false, amsat: String = "", skeds: Int = 0): JSONObject = JSONObject()
+    fun passage(p: SatPass, fav: Boolean = false, agenda: Boolean = false, amsat: String = "", skeds: Int = 0, epoqueMs: Long? = null,
+                reco: List<String> = emptyList()): JSONObject = JSONObject()
         .put("fav", fav).put("agenda", agenda).put("amsat", amsat).put("skeds", skeds)
+        // In the sun, in the Earth's shadow, or both in turn; why the pass is worth it (a square or a country the log lacks).
+        .put("lum", p.eclairage.name).also { o -> if (reco.isNotEmpty()) o.put("reco", JSONArray(reco)) }
         .put("nom", p.satName).put("catnum", p.catalogNumber).put("aos", p.aosEpochMs).put("los", p.losEpochMs)
         .put("elMax", p.maxElevationDeg).put("azAos", p.aosAzimuthDeg).put("azLos", p.losAzimuthDeg)
         .also { o -> if (p.masque) o.put("geoAos", p.geoAosEpochMs).put("geoLos", p.geoLosEpochMs) }
+        // Old elements: their age at the pass (days) and how far to trust its hours, only when it is worth a mark in the list.
+        .also { o -> epoqueMs?.let { e -> val j = (p.aosEpochMs - e) / 86_400_000.0
+            val n = fr.f4ioz.satcombo.domain.FichePlanning.niveauPour(j)
+            if (n != fr.f4ioz.satcombo.domain.FichePlanning.Niveau.BON) o.put("tleJ", Math.round(j)).put("tle", n.name) } }
         .put("trace", JSONArray(p.track.let { t -> val pas = maxOf(1, t.size / 20); t.filterIndexed { i, _ -> i % pas == 0 || i == t.size - 1 } }
             .map { (az, el) -> JSONArray(listOf(Math.round(az), Math.round(el * 10) / 10.0)) }))
+
+    /** `GET /api/passage/pret`: what is ready for the pass of [satellite] (empty: none followed), read only. */
+    fun pret(satellite: String, lignes: List<fr.f4ioz.satcombo.domain.FichePret.Ligne>): JSONObject = JSONObject()
+        .put("ok", true).put("satellite", satellite)
+        .put("resume", if (satellite.isBlank()) "" else fr.f4ioz.satcombo.domain.FichePret.resume(lignes))
+        .put("manque", fr.f4ioz.satcombo.domain.FichePret.manques(lignes).size)
+        .put("lignes", JSONArray(lignes.map { JSONObject().put("cle", it.cle).put("nom", it.nom).put("etat", it.etat.name).put("texte", it.texte) }))
+
+    /**
+     * `GET /api/passage/apercu`: one pass to come, to look at before it
+     * happens — its timed path `[t, az, el, lit 0/1]`, its culmination, the
+     * closest approach, the largest Doppler on [emetteur]'s downlink, the Sun
+     * from the station, the horizon mask, the skeds announced and one word
+     * on what it is worth. Read only.
+     */
+    fun apercuPassage(p: SatPass, a: fr.f4ioz.satcombo.domain.ApercuPassage.Apercu, emetteur: Transmitter? = null,
+                      skeds: List<fr.f4ioz.satcombo.data.SkedAlert> = emptyList(), agenda: Boolean = false,
+                      horizon: List<Double> = emptyList(), epoqueMs: Long? = null): JSONObject {
+        fun d1(x: Double) = Math.round(x * 10) / 10.0
+        // The culmination found to the second may stand a little above the list's (coarser steps): one height everywhere.
+        val elMax = maxOf(p.maxElevationDeg, a.culmination.elDeg)
+        val app = fr.f4ioz.satcombo.domain.ApercuPassage.appreciation(elMax, p.durationSec, p.eclairage, a.soleilElDeg, p.masque)
+        val o = passage(p, agenda = agenda, skeds = skeds.size, epoqueMs = epoqueMs).put("ok", true).put("elMax", d1(elMax))
+        o.put("trace", JSONArray(a.points.map { JSONArray().put(it.tMs).put(d1(it.azDeg)).put(d1(it.elDeg)).put(if (it.soleil) 1 else 0) }))
+        o.put("culmination", JSONObject().put("t", a.culmination.tMs).put("az", d1(a.culmination.azDeg)).put("el", d1(a.culmination.elDeg)))
+        o.put("proche", JSONObject().put("t", a.proche.tMs).put("km", Math.round(a.proche.distanceKm)))
+        o.put("soleil", JSONObject().put("az", d1(a.soleilAzDeg)).put("el", d1(a.soleilElDeg)).put("nuit", a.nuit))
+        o.put("appreciation", JSONObject().put("mot", app.mot).put("raison", app.raison))
+        val repos = emetteur?.downlinkLowHz?.let { bas -> (bas + (emetteur.downlinkHighHz ?: bas)) / 2 }
+        if (emetteur != null && repos != null) o.put("doppler", JSONObject().put("hz", fr.f4ioz.satcombo.domain.ApercuPassage.dopplerMaxHz(repos, a.vitesseMaxKmS))
+            .put("repos", repos).put("desc", emetteur.description))
+        if (horizon.any { it > 0.0 }) o.put("horizon", JSONArray(horizon))
+        o.put("skedsListe", JSONArray(skeds.map { s -> JSONObject().put("call", s.callsign).put("de", s.workableStartMs ?: s.aosMs).put("a", s.workableEndMs ?: s.losMs)
+            .put("mode", s.mode ?: "").put("carres", s.grids.joinToString(" ")).put("commun", s.isWorkable ?: JSONObject.NULL) }))
+        return o
+    }
 
     /**
      * The pass of the satellite followed for the log: the skeds announced for
@@ -105,10 +148,25 @@ object ApiStation {
             .put("dlBas", t.downlinkLowHz ?: JSONObject.NULL).put("dlHaut", t.downlinkHighHz ?: JSONObject.NULL)
             .put("ulBas", t.uplinkLowHz ?: JSONObject.NULL).put("ulHaut", t.uplinkHighHz ?: JSONObject.NULL)
             .put("inverse", t.invert).put("lineaire", t.isTransponder)
-            .put("baud", t.baud ?: JSONObject.NULL).put("perso", fr.f4ioz.satcombo.data.EmetteurPerso.estPerso(t))
+            .put("baud", t.baud ?: JSONObject.NULL).put("perso", fr.f4ioz.satcombo.data.EmetteurPerso.estPerso(t)).put("prereglage", fr.f4ioz.satcombo.data.PrereglageFt.estPrereglage(t))
             // The rig's mode for it (« USB-D » for SSDV / GENESIS FSK / slow FSK), as the Doppler loop sets it.
             .put("poste", if (t.isTransponder) "" else fr.f4ioz.satcombo.domain.ModeRadio.libelle(t.mode, t.baud))
     })
+
+    /**
+     * The transponder bar ([fr.f4ioz.satcombo.domain.IndicateurBande]) for the emitter chosen: where the downlink lies in the band, in the
+     * satellite's frame. Null when the band's edges are not known: the page then draws nothing.
+     */
+    fun bande(emetteur: Transmitter?, emetteurs: List<Transmitter>, repos: Long?): JSONObject? {
+        val t = fr.f4ioz.satcombo.domain.IndicateurBande.transpondeur(emetteur, emetteurs) ?: return null
+        val b = fr.f4ioz.satcombo.domain.IndicateurBande.calcule(emetteur, emetteurs, repos ?: ((t.downlinkLowHz!! + t.downlinkHighHz!!) / 2)) ?: return null
+        return JSONObject().put("bas", b.basHz).put("haut", b.hautHz).put("dl", b.descenteHz).put("ul", b.monteeHz ?: JSONObject.NULL)
+            .put("ulBas", b.monteeBasHz ?: JSONObject.NULL).put("ulHaut", b.monteeHautHz ?: JSONObject.NULL).put("inverse", b.inverse)
+            .put("pos", b.position).put("zone", b.zone.name).put("ecart", b.ecartCentreHz).put("hors", b.horsBandeHz)
+            .put("marge", fr.f4ioz.satcombo.domain.IndicateurBande.MARGE).put("pres", fr.f4ioz.satcombo.domain.IndicateurBande.PRES_BORD)
+            .put("points", JSONArray(b.points.map { JSONObject().put("nom", it.libelle).put("hz", it.hz).put("pos", it.position)
+                .put("largeur", it.largeur ?: JSONObject.NULL).put("balise", it.balise) }))
+    }
 
     /** The rig, as the Doppler loop sees it ([modele], [port]… what the server knows of the link). */
     fun cat(c: EtatBoucleCat, modele: String, port: Int, connecte: Boolean, simule: Boolean, statut: String, maintien: Boolean,
@@ -117,9 +175,11 @@ object ApiStation {
             .put("statut", statut).put("maintien", maintien).put("muet", muet).put("liaison", liaison)
             .put("dl", c.descenteHz ?: JSONObject.NULL).put("ul", c.monteeHz ?: JSONObject.NULL)
             .put("pilote", c.rxPilote).put("mode", c.mode ?: "").put("modeEcart", c.modeEcart)
+            .put("lectureIncertaine", c.lectureIncertaine).put("basculesSub", c.basculesSub).put("gestes", c.gestes).put("basculesEvitees", c.basculesEvitees).put("calme", c.calme).put("modeIncertain", c.modeIncertain)
+            .put("incertainTexte", if (c.lectureIncertaine || c.modeIncertain) fr.f4ioz.satcombo.i18n.t("cat_lecture_incertaine") else "")
 
     fun rotor(r: EtatRotor): JSONObject = JSONObject().put("connecte", r.rotorConnected).put("statut", r.rotorStatus)
-        .put("suit", r.rotorEnabled).put("simule", r.rotorSim).put("lien", r.rotorLink)
+        .put("suit", r.rotorEnabled).put("simule", r.rotorSim).put("lien", r.rotorLink).put("sat", r.rotorSat)
         .put("az", r.rotorActualAz ?: JSONObject.NULL).put("el", r.rotorActualEl ?: JSONObject.NULL)
         .put("azCible", r.rotorTargetAz ?: JSONObject.NULL).put("elCible", r.rotorTargetEl ?: JSONObject.NULL)
         .put("port", r.rotorUsbIndex).put("baud", r.rotorBaud).put("hote", r.rotorHost).put("tcp", r.rotorPort)
@@ -128,7 +188,7 @@ object ApiStation {
         .put("reglages", JSONObject().put("maxAz", r.rotorMaxAz).put("maxEl", r.rotorMaxEl).put("butee", r.rotorAzStop)
             .put("depuisButee", r.rotorAzFromStop).put("flip", r.rotorFlip).put("azSeul", r.rotorAzOnly)
             .put("parkAz", r.rotorParkAz).put("parkEl", r.rotorParkEl).put("minEl", r.rotorMinEl)
-            .put("ecart", r.rotorDeadband).put("avantAos", r.rotorPreAos).put("zones", r.rotorZones)
+            .put("ecart", r.rotorDeadband).put("pause", r.rotorPauseMs).put("avantAos", r.rotorPreAos).put("zones", r.rotorZones)
             .put("corrAz", r.rotorCorrAz).put("corrEl", r.rotorCorrEl))
         .put("brutAz", r.rotorBrutAz ?: JSONObject.NULL).put("brutEl", r.rotorBrutEl ?: JSONObject.NULL)
         .put("etalonnage", r.rotorEtalonnage)
@@ -264,7 +324,7 @@ object ApiStation {
             .put("etat", etat).put("nombre", nombre)
             .put("sources", JSONArray(fr.f4ioz.satcombo.data.Sources.ALL.map { s ->
                 JSONObject().put("id", s.id).put("nom", s.label).put("actif", s.id in actives)
-                    .put("celestrak", celestrakParServeur && s.url.contains("celestrak", true))
+                    .put("celestrak", celestrakParServeur && (s.url.contains("celestrak", true) || fr.f4ioz.satcombo.data.Sources.surServeurSeul(s)))
                     .put("detail", if (s.id == fr.f4ioz.satcombo.data.Sources.IMAGES) fr.f4ioz.satcombo.data.SatellitesImages.LISTE.joinToString(", ") { it.nom + " (" + it.images + ")" } else "")
             }))
 

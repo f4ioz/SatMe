@@ -94,6 +94,9 @@ class RecepteurPaquets(
         /** The sound's peak over the last 50 ms (0..1), its rate; « son » only. */
         val crete: Double = 0.0,
         val rate: Int = 0,
+        /** USP frames (Sputnix's protocol) read, and sync words found whose coded part did not close. */
+        val uspTrames: Int = 0,
+        val uspEchecs: Int = 0,
     )
 
     @Volatile var contexte: () -> Contexte = { Contexte() }
@@ -136,6 +139,8 @@ class RecepteurPaquets(
         val geo = Geoscan.Deframeur { o -> trameGeoscan(o).also { geoSigne = g.compte } }
         /** The bit count at the last Geoscan frame. */
         var geoSigne = Long.MIN_VALUE / 2
+        /** USP (the Unified SPUTNIX Protocol: sync word, Viterbi, scrambler, Reed-Solomon) in the same line bits. */
+        val usp = Usp.Deframeur { t -> trameUsp(t) }
         /** Which reading the views show: 0 descrambled + NRZI, 1 NRZI alone, 2 the line (Geoscan). */
         var vue = 0
         val bit: (Int) -> Unit = { b ->
@@ -149,6 +154,7 @@ class RecepteurPaquets(
             g.bit(yg)
             n.bit(yn)
             geo.bit(b)
+            usp.bit(b)
         }
         val demod: DemodFsk? = if (son) null else DemodFsk(fs, debit, surBit = bit).also { it.sonde = sonde }
         val demodSon: DemodBandeBase? = if (son) DemodBandeBase(fs, debit, bit).also { it.sonde = sonde } else null
@@ -276,7 +282,7 @@ class RecepteurPaquets(
         c.traite(re, im, n)
         run {
             val dm = c.demod ?: return@run
-            etat = etat.copy(debit = voulu, bits = dm.bits, crcFaux = c.g.crcFaux + c.n.crcFaux, afcHz = dm.afcHz,
+            etat = etat.copy(debit = voulu, bits = dm.bits, crcFaux = c.g.crcFaux + c.n.crcFaux, afcHz = dm.afcHz, uspTrames = c.usp.trames, uspEchecs = c.usp.echecs,
                 niveauDb = dm.niveauDb, plancherDb = dm.plancherDb, presence = dm.presence, signal = dm.verrouExterne, perdus = perdus,
                 source = SOURCE_IQ, crete = 0.0, rate = 0)
         }
@@ -305,6 +311,7 @@ class RecepteurPaquets(
         val dm = c.demodSon ?: return
         // « Signal »: flags or a frame lately; « présence »: the same (a discriminator's noise is as loud as a signal).
         etat = etat.copy(debit = voulu, bits = dm.bits, crcFaux = c.g.crcFaux + c.n.crcFaux, afcHz = 0.0,
+            uspTrames = c.usp.trames, uspEchecs = c.usp.echecs,
             niveauDb = dm.niveauDb, plancherDb = dm.plancherDb, presence = dm.verrouExterne, signal = dm.verrouExterne, perdus = perdus,
             source = SOURCE_SON, crete = dm.crete, rate = fs.toInt())
     }
@@ -340,6 +347,34 @@ class RecepteurPaquets(
             liste.addFirst(t)
             while (liste.size > MAX_TRAMES) liste.pollLast()
         }
+        etat = etat.copy(trames = etat.trames + 1, derniereMs = now)
+        if (!cx.essai) runCatching { ecrit(t) }
+        runCatching { surTrame?.invoke(t) }
+    }
+
+    /**
+     * A USP frame (Reed-Solomon closed): the AX.25 packet inside when the EtherType says so (kept, parsed, its SSDV picture chunks put in
+     * their pictures like an HDLC frame's), else the whole block, format « USP ».
+     */
+    private fun trameUsp(u: Usp.Trame) {
+        val now = horloge()
+        val o = u.ax25() ?: u.bloc
+        val h = o.contentHashCode()
+        synchronized(liste) {
+            while (recents.isNotEmpty() && now - recents.first.first > 3_000) recents.pollFirst()
+            if (recents.any { it.second == h }) return
+            recents.addLast(now to h)
+        }
+        sonde.trame("trame USP", o.size * 8 + 8)
+        val cx = runCatching { contexte() }.getOrDefault(Contexte())
+        val c = chaine
+        val afc = c?.afcHz ?: 0.0
+        val ecart = Math.round(decalageHz + afc)
+        val ax = if (u.ax25() != null) Ax25.entete(o) else null
+        val ssdv = Ssdv.cherche(ax?.info ?: o).map { p -> image(p, cx, now) }
+        val t = TramePaquet(now, o, ax, false, afc, if (cx.cielHz > 0) cx.cielHz + ecart else 0L,
+            if (cx.reposHz > 0) cx.reposHz + ecart else 0L, cx.satellite, cx.norad, cx.essai, ssdv, FORMAT_USP)
+        synchronized(liste) { liste.addFirst(t); while (liste.size > MAX_TRAMES) liste.pollLast() }
         etat = etat.copy(trames = etat.trames + 1, derniereMs = now)
         if (!cx.essai) runCatching { ecrit(t) }
         runCatching { surTrame?.invoke(t) }
@@ -406,6 +441,7 @@ class RecepteurPaquets(
         const val MAX_TRAMES = 300
         const val FORMAT_HDLC = "HDLC"
         const val FORMAT_GEOSCAN = "Geoscan"
+        const val FORMAT_USP = "USP"
         const val SOURCE_IQ = "iq"
         const val SOURCE_SON = "son"
         const val NOUVEAU_PASSAGE_MS = 20 * 60_000L
@@ -437,7 +473,7 @@ class RecepteurPaquets(
             return when {
                 m.contains("GEOSCAN") -> "trames Geoscan (mot de synchro, PN9, CRC-16) lues avec les HDLC ; leurs images (morceaux de JPEG) rejoignent la galerie"
                 m.contains("MODE 5") -> "trames ASM + Golay (« mode 5 ») : non décodées ici, seules les trames HDLC le sont"
-                m.contains("USP") -> "protocole propre au satellite : seules les trames HDLC sont lues"
+                m.contains("USP") -> "protocole Sputnix USP (synchro 5072F64B2D90B1F5, Viterbi, Reed-Solomon) : ses trames sont lues, avec les HDLC ; le AX.25 qu'elles portent est rangé avec les autres"
                 else -> null
             }
         }

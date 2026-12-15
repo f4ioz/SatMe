@@ -194,7 +194,7 @@ object RapportEvenement {
         montage: DessinMontage.Dessin? = null,
         logo: ByteArray? = null,
     ): Rapport {
-        val nb = evenement.nb
+        val nb = nombreDiapos(evenement, p.groupes)
         val m = p.modele
         val groupeDe = HashMap<String, ClassementSstv.Groupe>()
         for (g in p.groupes) for (s in g.images) groupeDe[s.fileName] = g
@@ -227,7 +227,13 @@ object RapportEvenement {
         }
         // The slides: the best of each ([Planche.ordreParDiapo], its places kept), what should have brought the missing ones.
         val ordre = Planche.ordreParDiapo(p.groupes, nb, vides = true)
-        val diapos = (1..nb).map { n ->
+        // Slides not counted (not the ISS, a series of unknown size): the distinct pictures, in the order they came.
+        val sansCompte = if (nb > 0) emptyList() else p.groupes.filter { it.images.isNotEmpty() }.sortedBy { g -> g.images.minOf { it.timeMs } }.mapIndexed { i, g ->
+            val noms = g.images.map { it.fileName }.toSet()
+            Diapo(i + 1, ClassementSstv.Origine.AUCUNE, g.meilleure.fileName, g.notes[g.meilleure.fileName] ?: -1, noms.size,
+                images.filter { it.nom in noms && it.passageMs > 0 }.map { it.passageMs }.distinct().size)
+        }
+        val diapos = if (nb == 0) sansCompte else (1..nb).map { n ->
             val pd = ordre.getOrNull(n - 1)?.takeIf { it.diapo == n }
             val grs = p.groupes.filter { it.diapo == n && it.origine != ClassementSstv.Origine.AUCUNE }
             val noms = grs.flatMap { g -> g.images.map { it.fileName } }.toSet()
@@ -245,9 +251,27 @@ object RapportEvenement {
             noteMoyenne = if (notes.isEmpty()) -1 else notes.average().roundToInt(), noteMax = notes.maxOrNull() ?: -1,
             premiereMs = images.minOfOrNull { it.tMs } ?: 0L, derniereMs = images.maxOfOrNull { it.tMs } ?: 0L)
         val vignettes = diapos.mapNotNull { d -> d.meilleure?.let { n -> runCatching { vignette(n) }.getOrNull()?.let { n to it } } }.toMap()
-        return Rapport(evenement, station, maintenant, elMin, diapos, passages, images, stats, m, geometrie, chaine, nomChaine, pilote,
+        return Rapport(evenement.copy(nb = nb), station, maintenant, elMin, diapos, passages, images, stats, m, geometrie, chaine, nomChaine, pilote,
             planche, nomPlanche, vignettes, montage = montage, logo = logo)
     }
+
+    /**
+     * How many slides the report counts: what the series announces, widened to what was read (the ISS now sends
+     * 24: « 13/24 »…); for pictures of a satellite that announces nothing (an « images » run), what was read, and
+     * 0 when nothing was counted — no grid of slides then, the distinct pictures are shown.
+     */
+    fun nombreDiapos(evenement: EvenementSstv.Evenement, groupes: List<ClassementSstv.Groupe>): Int {
+        val lus = groupes.filter { it.diapo > 0 && it.origine != ClassementSstv.Origine.AUCUNE }
+        val maxLu = lus.maxOfOrNull { maxOf(it.diapo, it.total) } ?: 0
+        return when {
+            lus.isNotEmpty() -> if (evenement.genre == EvenementSstv.Genre.IMAGES) maxLu else maxOf(evenement.nb, maxLu)
+            evenement.genre == EvenementSstv.Genre.IMAGES -> 0
+            else -> evenement.nb
+        }.coerceIn(0, 99)
+    }
+
+    /** « 3/24 », or « 3 » when the slides are not counted. */
+    fun surNb(n: String, nb: Int) = if (nb > 0) "$n/$nb" else n
 
     /** The autopilot's word on a pass. */
     fun statutPilote(tr: CampagneSstv.Trace): String = t("rev_pilote_" + tr.statut.name.lowercase()) +
@@ -339,7 +363,7 @@ object RapportEvenement {
             if (d.isNotBlank()) append("<i>").append(h(d)).append("</i>")
             append("</div>")
         }
-        tuile("${s.diapos}/${e.nb}", t("rev_t_diapos"), if (s.diaposEstimees > 0) tf("rev_t_dont_estimees", s.diaposEstimees) else "")
+        tuile(surNb("${s.diapos}", e.nb), t(if (e.nb > 0) "rev_t_diapos" else "rev_t_distinctes"), if (s.diaposEstimees > 0) tf("rev_t_dont_estimees", s.diaposEstimees) else "")
         tuile(s.images.toString(), t("rev_t_images"), tf("rev_t_completes", s.completes))
         tuile("${s.passagesRecus}/${s.passagesHauts}", tf("rev_t_passages", el(r.elMin)), if (s.passagesRates > 0) tf("rev_t_rates", s.passagesRates) else "")
         tuile(if (s.noteMax >= 0) "${s.noteMax}" else "—", t("rev_t_meilleure"), if (s.noteMoyenne >= 0) tf("rev_t_moyenne", s.noteMoyenne) else "")
@@ -359,7 +383,7 @@ object RapportEvenement {
             if (v != null) append("<img alt=\"\" src=\"data:").append(type(v)).append(";base64,").append(b64(v)).append("\">")
             else append("<div class=\"vide\">").append(if (d.recue) "" else h(t("rev_non_recue"))).append("</div>")
             append("<span class=\"num o-").append(d.origine.name.lowercase()).append("\" title=\"").append(h(origineLib(d.origine))).append("\">")
-                .append(h(if (d.origine == ClassementSstv.Origine.ESTIME) "≈${d.n}" else "${d.n}")).append("/").append(e.nb).append("</span>")
+                .append(h(surNb(if (d.origine == ClassementSstv.Origine.ESTIME) "≈${d.n}" else "${d.n}", e.nb))).append("</span>")
             append("<figcaption>")
             if (d.recue) {
                 append("<b>").append(if (d.note >= 0) "${d.note}/100" else "—").append("</b> · ").append(h(tf("rev_copies", d.copies)))

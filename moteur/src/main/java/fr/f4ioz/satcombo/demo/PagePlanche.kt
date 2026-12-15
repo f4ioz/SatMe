@@ -30,9 +30,9 @@ object PagePlanche {
         "titre", "sous", "code", "entrer", "code_faux", "modele", "grille", "tour", "importer", "import_en_cours",
         "import_ok", "import_echec", "images", "disposition", "textes", "tous", "remplir", "vider_case", "tout_vider",
         "aide_images", "direct", "redecodee", "partielle", "serie", "serie_complete", "legende", "numeros",
-        "ajouter_case", "retirer_case", "aide_dispo", "position", "nom_modele", "indicatif", "nom", "locator", "dates",
+        "ajouter_case", "retirer_case", "nb_cases", "n24", "grille24", "ruban24", "affiche24", "bandeau", "bandeau2", "encart", "encart_aide", "monter", "descendre", "calque_aide", "plein_textes", "aide_dispo", "position", "nom_modele", "indicatif", "nom", "locator", "dates",
         "titre_planche", "ajouter_texte", "retirer_texte", "texte_choisi", "couleur", "fond", "sans", "voile_blanc",
-        "voile_noir", "libre", "champ_indicatif", "champ_nom_locator", "champ_dates", "champ_titre", "champ_libre",
+        "voile_noir", "libre", "champ_indicatif", "champ_nom_locator", "champ_dates", "champ_titre", "champ_libre", "champ_nom", "champ_locator",
         "telecharger", "fabrication", "enregistre", "hors_ligne", "aucun_modele", "aucune_image", "choisir_case",
         "par_defaut", "pupitre", "journal", "nb_images", "nb_modele", "ajustee", "aide_ajustee", "avant", "apres",
         "pleine", "decor", "fond_planche", "fond_choisir", "fond_aide", "fond_modele", "fond_perso", "ecussons", "ecusson",
@@ -47,9 +47,10 @@ object PagePlanche {
         "rapport_format", "rapport_web", "rapport_pdf", "version_titre", "version_auto", "version_recue", "version_corrigee",
         "version_fusion", "version_creer_fusion", "version_fusion_en_cours", "version_fusion_echec", "version_repli", "version_auto_aide",
         "version_copies", "version_main", "version_vide", "version_sans", "version_note", "tout_reinitialiser", "tout_reinitialiser_aide",
-        "gardes", "version_indic", "refus_depot", "supprimer", "supprimer_q", "supprimee", "cases_max",
+        "gardes", "mention_ia", "mention_ia_aide", "version_indic", "refus_depot", "supprimer", "supprimer_q", "supprimee", "cases_max",
         "rapport_vue", "rapport_dessin", "rapport_simple", "affiche", "titres", "titres_aide", "titre_aucun", "style", "police",
         "police_defaut", "italique", "filets", "espacement", "couleur2", "cadre", "cadre_couleur",
+        "illu", "illu_aide", "illu_absent", "illu_prompt", "illu_graine", "illu_generer", "illu_regenerer", "illu_annuler", "illu_en_cours", "illu_fond", "illu_ecusson", "illu_refus", "illu_echec", "illu_deja", "illu_mention",
         "note_min", "note_min_aide", "note_min_off", "ecartees", "sous_seuil", "sous_seuil_titre", "ecartees_diapos")
 
     /** The keys whose words depend on who serves the page: SatMe-PC has its own (`pw_…_pc`), the phone the plain ones. */
@@ -139,7 +140,7 @@ object PagePlanche {
   .galerie { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
   .img { background:#0E1720; border:2px solid transparent; border-radius:8px; overflow:hidden; cursor:grab; position:relative; }
   .img.placee { border-color:var(--cyan); }
-  .img img { width:100%; aspect-ratio:4/3; object-fit:cover; display:block; pointer-events:none; }
+  .img img { width:100%; aspect-ratio:4/3; object-fit:contain; object-position:top; background:#05080d; display:block; pointer-events:none; }
   .img .l1 { font-weight:700; font-size:12px; padding:3px 6px 0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .img .l2 { color:var(--gris); font-size:11px; padding:0 6px 4px; }
   .img .num { position:absolute; left:4px; top:4px; background:var(--cyan); color:#06131A; font-weight:800;
@@ -179,7 +180,7 @@ object PagePlanche {
   .versions { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:6px; margin-top:6px; }
   .version { position:relative; border:2px solid var(--bord); border-radius:8px; cursor:pointer; background:#0E1720; overflow:hidden; font-size:11px; }
   .version.choisie { border-color:var(--cyan); background:rgba(63,224,200,.10); }
-  .version img { width:100%; aspect-ratio:4/3; object-fit:cover; display:block; pointer-events:none; }
+  .version img { width:100%; aspect-ratio:4/3; object-fit:contain; object-position:top; background:#05080d; display:block; pointer-events:none; }
   .version .lib { padding:2px 5px 0; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .version .n { color:#FFD54F; padding:0 5px 3px; }
   .version .vide { aspect-ratio:4/3; display:flex; align-items:center; justify-content:center; color:var(--gris); font-size:18px; }
@@ -208,6 +209,7 @@ object PagePlanche {
   .st-relief { color:#E8F0F7; text-shadow:1px 1px 0 #555, 2px 2px 0 #444, 3px 3px 0 #333; }
   .st-degrade { color:#FFC21A; text-shadow:0 2px 0 #E5484D; }
   .cache { display:none !important; }
+${MoteursIaJs.CSS}${MessagesJs.STYLE}
 </style>
 <body>
 <div id="porte" class="cache">
@@ -227,12 +229,14 @@ object PagePlanche {
   <button class="discret" id="grille"></button>
   <button class="discret" id="tour"></button>
   <button class="discret" id="affiche"></button>
+  <select id="n24" class="discret"></select>
   <button class="discret" id="importer"></button>
   <input type="file" id="fichier" accept="image/*,.satme-planche,.zip,application/zip" class="cache">
   <button class="discret" id="exporter"></button>
   <button class="discret" id="rapport"></button>
   <button class="discret cache" id="sitePlanche" title="Envoyer cette planche vers votre site web (SatMe-PC › Réglages › Envoyer vers un site web)">🌐 Planche vers le site</button>
   <button class="discret cache" id="siteRapport" title="Envoyer le rapport de son événement (PDF) vers votre site web">🌐 Rapport vers le site</button>
+  <label id="lMention" class="petit" style="display:inline-flex;gap:4px;align-items:center"><input type="checkbox" id="mention" checked><span id="tMention"></span></label>
   <button class="primaire" id="telecharger"></button>
   <span id="message"></span>
 </header>
@@ -275,9 +279,10 @@ object PagePlanche {
   <div class="actions"><button class="primaire" id="rapportOuvrir"></button><button class="discret" id="rapportDl"></button><button class="discret" id="rapportNon"></button></div>
 </div></div>
 <div id="depot" class="cache"></div>
-<script>
+<script>${MessagesJs.SCRIPT}
 const T = {/*T*/};
 const CASES_MAX = ${fr.f4ioz.satcombo.sstv.Planche.CASES_MAX};
+${MoteursIaJs.JS}
 function tf(k) { let s = T[k] || k; for (let i = 1; i < arguments.length; i++) s = s.split('{' + (i - 1) + '}').join(arguments[i]); return s; }
 function g(id) { return document.getElementById(id); }
 function el(tag, attrs, kids) {
@@ -373,7 +378,8 @@ function ecrit(m) {
 // ------------------------------------------------------------ state
 const COULEURS = [0xFFFFFFFF | 0, 0xFF000000 | 0, 0xFF0B2D5B | 0, 0xFFFFC21A | 0, 0xFF00E5FF | 0, 0xFFE5484D | 0];
 const FONDS = [0, 0xE6F2F4F8 | 0, 0x99000000 | 0];
-const CHAMPS = ['INDICATIF', 'NOM_LOCATOR', 'DATES', 'TITRE', 'LIBRE'];
+const CHAMPS = ['INDICATIF', 'NOM_LOCATOR', 'DATES', 'TITRE', 'LIBRE', 'NOM', 'LOCATOR'];
+const ECUSSONS_MAX = 6, TEXTES_MAX = 20;
 let id = '', M = null, ratio = 1.414, galerie = [], choix = null, onglet = 'images', filtre = '@ev', aFond = false, decors = [];
 // The sheet's event, the events to choose from; copies grouped (one per slide), the groups opened.
 let EV = { evenement: null, main: false, liste: [] }, grouper = true, analyse = '';
@@ -428,7 +434,15 @@ async function sauve() {
 // A field typed in: saved (then the preview drawn again) a moment after, the panel left as it is (the cursor stays in the field).
 function sauveBientot() { clearTimeout(minuteur); minuteur = setTimeout(sauve, 600); }
 function apercuBientot() { clearTimeout(apercuMinuteur); apercuMinuteur = setTimeout(apercu, 400); }
-function valeurs() { const p = {}; for (const k in saisie) if (saisie[k]) p[k] = saisie[k]; return p; }
+function valeurs() { const p = {}; for (const k in saisie) if (saisie[k]) p[k] = saisie[k]; p.ia = g('mention').checked ? '1' : '0'; return p; }
+// « Mentionner « IA » sur les photos »: preset by the SSTV setting (on by default), then the last choice made here.
+g('tMention').textContent = T.mention_ia; g('lMention').title = T.mention_ia_aide;
+(async () => {
+  let v = null; try { v = localStorage.getItem('planche-mention-ia'); } catch (e) {}
+  if (v === null) { try { v = (await lire('/mention-ia', {})).ia === false ? '0' : '1'; } catch (e) { v = '1'; } }
+  g('mention').checked = v !== '0'; apercuBientot();
+})();
+g('mention').onchange = () => { try { localStorage.setItem('planche-mention-ia', g('mention').checked ? '1' : '0'); } catch (e) {} apercu(); };
 function apercu() {
   const w = Math.min(1800, Math.round(g('scene').clientWidth * (window.devicePixelRatio || 1)));
   const p = Object.assign({ id: id, w: w, v: Date.now() }, valeurs());
@@ -625,7 +639,7 @@ function panneauImages() {
   quelles.addEventListener('change', () => { relanceQuelles = quelles.value; });
   p.appendChild(el('div', { class: 'rangee', style: 'margin-top:6px' }, [
     el('button', { class: 'discret', text: T.relancer, title: T.relancer_aide, onclick: async () => {
-      if (oublie.checked && !confirm(T.relancer_confirme)) return;
+      if (oublie.checked && !(await msgDemande(T.relancer_confirme))) return;
       relanceEv = quelles.value === 'ev';
       await lire('/relance', { id: id, oublie: oublie.checked ? 1 : 0, ev: relanceEv ? 1 : 0 }); suitAnalyse();
     } }), quelles,
@@ -798,6 +812,18 @@ function positionChoisie(p) {
     r.appendChild(i);
   });
   p.appendChild(r);
+  // Layers: later in the list = in front. Patches always lie over the texts.
+  if (choix.k === 't' || choix.k === 'e') {
+    const l = choix.k === 't' ? M.textes : M.ecussons;
+    const va = d => { const j = choix.i + d; if (j < 0 || j >= l.length) return; const x = l.splice(choix.i, 1)[0]; l.splice(j, 0, x);
+      if (choix.k === 't' && M.textesOrigine.length === l.length) { const y = M.textesOrigine.splice(choix.i, 1)[0]; M.textesOrigine.splice(j, 0, y); }
+      choix.i = j; change(); };
+    const q = el('div', { class: 'rangee' });
+    q.appendChild(el('span', { text: T.calque_aide }));
+    q.appendChild(el('button', { class: 'discret', text: T.monter, disabled: choix.i >= l.length - 1, onclick: () => va(1) }));
+    q.appendChild(el('button', { class: 'discret', text: T.descendre, disabled: choix.i <= 0, onclick: () => va(-1) }));
+    p.appendChild(q);
+  }
 }
 function panneauDispo() {
   const p = g('pDispo'); p.innerHTML = '';
@@ -826,6 +852,13 @@ function panneauDispo() {
     const vs = {}; for (const k in M.versions) { const n = +k; if (n < i) vs[n] = M.versions[k]; else if (n > i) vs[n - 1] = M.versions[k]; }
     M.images = im; M.versions = vs; choix = null; change(); } }));
   p.appendChild(r);
+  // The number of boxes: the template laid out again over the same area (12 → 24 for a long series).
+  const rc = el('div', { class: 'rangee', style: 'margin-top:6px' }, [el('span', { class: 'aide', text: T.nb_cases })]);
+  [...new Set([4, 6, 8, 9, 12, 16, 20, 24, 30, 36, M.origine.length || M.cases.length])].sort((a, b) => a - b).forEach(k => {
+    rc.appendChild(el('button', { class: k === (M.origine.length || M.cases.length) ? 'primaire' : 'discret', text: String(k), onclick: async () => {
+      await sauveMaintenant(); await lire('/regrille', { id: id, n: k }); await charge(id); } }));
+  });
+  p.appendChild(rc);
   p.appendChild(el('p', { class: 'aide', text: T.aide_dispo }));
   if (choix) positionChoisie(p);
 }
@@ -865,6 +898,17 @@ function panneauTextes() {
     M.textes.push({ champ: 'LIBRE', x: 0.35, y: 0.45, w: 0.3, h: 0.07, couleur: COULEURS[0], fond: FONDS[2], libre: T.libre });
     choix = { k: 't', i: M.textes.length - 1 }; change(); } }));
   p.appendChild(r);
+  // A labelled field: a small label over a framed value, two texts to place and resize apart.
+  p.appendChild(el('div', { class: 'aide', text: T.encart }));
+  const re = el('div', { class: 'rangee' });
+  ['INDICATIF', 'NOM', 'LOCATOR', 'DATES'].forEach(c => re.appendChild(el('button', { class: 'discret', text: '+ ' + T['champ_' + c.toLowerCase()], onclick: () => {
+    if (M.textes.length + 2 > TEXTES_MAX) { msgAvertit(T.plein_textes); return; }
+    const x = 0.35, y = 0.4, w = 0.3, h = 0.14, hl = h * 0.34;
+    M.textes.push({ champ: 'LIBRE', x: x, y: y, w: w, h: hl, couleur: COULEURS[0], fond: 0, libre: T['champ_' + c.toLowerCase()] });
+    M.textes.push({ champ: c, x: x, y: y + hl + h * 0.04, w: w, h: h - hl - h * 0.04, couleur: COULEURS[0], fond: FONDS[2], libre: '' });
+    choix = { k: 't', i: M.textes.length - 1 }; change(); } })));
+  p.appendChild(re);
+  p.appendChild(el('p', { class: 'aide', text: T.encart_aide }));
   if (!choix || choix.k !== 't') return;
   const t = M.textes[choix.i];
   p.appendChild(el('div', { class: 'aide', text: T.texte_choisi + ' — ' + (T['champ_' + t.champ.toLowerCase()] || t.champ) }));
@@ -910,6 +954,84 @@ function panneauTextes() {
   p.appendChild(el('button', { class: 'rouge', style: 'margin-top:8px', text: T.retirer_texte, onclick: () => { M.textes.splice(choix.i, 1); choix = null; change(); } }));
 }
 
+// ------------------------------------------------------------ AI illustration (SatMe-PC with the optional local engine only)
+let illu = { id: '', dispo: null, prompt: '', graine: '', etat: null, attente: null, msg: '' };
+async function illuEtat(rafraichir) {
+  try {
+    const j = await lire('/illustration/etat', { id: id });
+    illu.dispo = !!j.dispo; illu.etat = j.travail || null;
+    if (illu.id !== id) { illu.id = id; illu.prompt = j.prompt || ''; illu.msg = ''; }
+    else if (!illu.prompt) illu.prompt = j.prompt || '';
+  } catch (e) { illu.dispo = null; illu.id = id; }
+  if (rafraichir && onglet === 'decor') panneau();
+}
+function illuAttend() {
+  if (illu.attente) return;
+  illu.attente = setInterval(async () => {
+    await illuEtat(false);
+    if (!illu.etat || illu.etat.etat !== 'cours') { clearInterval(illu.attente); illu.attente = null; if (onglet === 'decor') panneau(); }
+  }, 2500);
+}
+function panneauIllustration(p) {
+  if (illu.id !== id || illu.dispo === null) {
+    // The first time for this sheet: ask the station; a phone or a station without the engine has no such route (nothing shown).
+    if (illu.id !== id) { illu.id = id; illu.dispo = null; illu.prompt = ''; illu.etat = null; illu.msg = ''; illuEtat(true); }
+    return;
+  }
+  const en = illu.etat && illu.etat.etat === 'cours';
+  p.appendChild(el('h3', { text: T.illu }));
+  p.appendChild(el('p', { class: 'aide', text: T.illu_aide }));
+  if (!illu.dispo) {
+    p.appendChild(el('button', { class: 'discret', disabled: 'disabled', text: T.illu_generer })); p.appendChild(el('p', { class: 'aide', text: T.illu_absent }));
+    // The engine installed from here in one click, its state found by itself.
+    const b = el('div'); p.appendChild(b); miaBloc(b, 'image', base + '/', () => illuEtat(true));
+    return;
+  }
+  const ta = el('textarea', { rows: '5', style: 'width:100%' }); ta.value = illu.prompt;
+  ta.addEventListener('input', () => { illu.prompt = ta.value; });
+  p.appendChild(el('div', { class: 'champ' }, [el('label', { text: T.illu_prompt }), ta]));
+  const gr = el('input', { type: 'number', min: '0', style: 'width:9em', placeholder: '' }); gr.value = illu.graine;
+  gr.addEventListener('input', () => { illu.graine = gr.value; });
+  p.appendChild(el('div', { class: 'champ' }, [el('label', { text: T.illu_graine }), gr]));
+  const lance = async (cible, graineNeuve) => {
+    if (graineNeuve) { illu.graine = ''; }
+    illu.msg = '';
+    try {
+      const r = await fetch(url('/illustration/genere', { id: id, cible: cible, graine: illu.graine, prompt: illu.prompt }), { method: 'POST' });
+      if (r.status === 403) { porte(); return; }
+      const j = await r.json();
+      if (!j.ok) illu.msg = j.raison === 'deja' ? T.illu_deja : T.illu_refus + ' ' + (j.raison || '');
+      else { illu.cible = cible; illuAttend(); }
+    } catch (e) { illu.msg = T.hors_ligne; }
+    await illuEtat(true);
+  };
+  const rangee = el('div', { class: 'rangee', style: 'margin-top:6px' });
+  if (en) {
+    rangee.appendChild(el('button', { class: 'discret', text: T.illu_annuler, onclick: async () => { await fetch(url('/illustration/annule', { id: id }), { method: 'POST' }); await illuEtat(true); } }));
+    p.appendChild(rangee); p.appendChild(el('p', { class: 'aide', text: T.illu_en_cours })); illuAttend();
+  } else {
+    rangee.appendChild(el('button', { class: 'primaire', text: T.illu_generer, onclick: () => lance('fond', false) }));
+    if (illu.etat && illu.etat.etat === 'fini') rangee.appendChild(el('button', { class: 'discret', text: T.illu_regenerer, onclick: () => lance(illu.etat.cible || 'fond', true) }));
+    p.appendChild(rangee);
+  }
+  if (illu.msg) p.appendChild(el('p', { class: 'aide', text: illu.msg }));
+  if (illu.etat && (illu.etat.etat === 'echec' || illu.etat.etat === 'refus')) p.appendChild(el('p', { class: 'aide', text: T.illu_echec + ' ' + (illu.etat.message || '') }));
+  if (illu.etat && illu.etat.etat === 'fini') {
+    p.appendChild(el('img', { src: url('/illustration/image', { job: illu.etat.id, w: 480 }), style: 'width:100%;border-radius:6px;margin-top:6px' }));
+    p.appendChild(el('p', { class: 'aide', text: 'seed ' + illu.etat.graine }));
+    const ap = async cible => {
+      await sauveMaintenant();
+      const r = await fetch(url('/illustration/applique', { id: id, job: illu.etat.id, cible: cible }), { method: 'POST' });
+      const j = await r.json();
+      if (j.ok) { const o = onglet; await charge(id); onglet = o; }
+    };
+    const r2 = el('div', { class: 'rangee' });
+    if (!aFond) r2.appendChild(el('button', { class: 'primaire', text: T.illu_fond, onclick: () => ap('fond') }));
+    if (M.ecussons.length < ECUSSONS_MAX) r2.appendChild(el('button', { class: 'discret', text: T.illu_ecusson, onclick: () => ap('ecusson') }));
+    p.appendChild(r2); p.appendChild(el('p', { class: 'aide', text: T.illu_mention }));
+  }
+}
+
 function panneauDecor() {
   const p = g('pDecor'); p.innerHTML = '';
   p.appendChild(el('h3', { text: T.fond_planche }));
@@ -940,13 +1062,14 @@ function panneauDecor() {
       p.appendChild(el('div', { class: 'champ' }, [el('label', { text: T.cadre_couleur }), n]));
     }
   }
-  p.appendChild(el('h3', { text: tf('ecussons', M.ecussons.length, 3) }));
+  panneauIllustration(p);
+  p.appendChild(el('h3', { text: tf('ecussons', M.ecussons.length, ECUSSONS_MAX) }));
   const r = el('div', { class: 'rangee' });
   M.ecussons.forEach((e, i) => r.appendChild(el('button', { class: choix && choix.k === 'e' && choix.i === i ? 'primaire' : 'discret',
     text: T.ecusson + ' ' + (i + 1), onclick: () => { choix = { k: 'e', i: i }; dessineCalque(); panneau(); } })));
-  if (M.ecussons.length < 3) r.appendChild(el('button', { class: 'discret', text: T.ecusson_ajouter, onclick: () => g('fichierEcusson').click() }));
+  if (M.ecussons.length < ECUSSONS_MAX) r.appendChild(el('button', { class: 'discret', text: T.ecusson_ajouter, onclick: () => g('fichierEcusson').click() }));
   p.appendChild(r);
-  p.appendChild(el('p', { class: 'aide', text: M.ecussons.length < 3 ? T.ecusson_aide : T.ecusson_plein + ' ' + T.ecusson_aide }));
+  p.appendChild(el('p', { class: 'aide', text: M.ecussons.length < ECUSSONS_MAX ? T.ecusson_aide : T.ecusson_plein + ' ' + T.ecusson_aide }));
   if (!choix || choix.k !== 'e' || !M.ecussons[choix.i]) return;
   const e = M.ecussons[choix.i];
   p.appendChild(caseACocher(T.ecusson_contour, e.sans, v => { e.sans = v; change(); }));
@@ -1004,6 +1127,9 @@ g('tPorte').textContent = T.titre; g('tCode').textContent = T.code; g('entrer').
 g('tTitre').textContent = 'SatMe · ' + T.titre; g('tModele').textContent = T.modele; g('tSous').textContent = T.sous;
 g('grille').textContent = T.grille; g('tour').textContent = T.tour; g('affiche').textContent = T.affiche;
 g('affiche').onclick = () => nouveau('affiche'); g('importer').textContent = T.importer;
+// The templates of 24 pictures (a long series): grid with the text at the left, poster, ribbon with the text across the top.
+{ const s = g('n24'); [['', T.n24], ['grille24', T.grille24], ['affiche24', T.affiche24], ['ruban24', T.ruban24], ['bandeau', T.bandeau], ['bandeau2', T.bandeau2]].forEach(o => s.appendChild(el('option', { value: o[0], text: o[1] })));
+  s.onchange = async () => { const v = s.value; s.value = ''; if (v) await nouveau(v); }; }
 g('telecharger').textContent = T.telecharger; g('pupitre').textContent = T.pupitre; g('pupitre').href = base + '/'; g('journal').textContent = T.journal; g('journal').href = base + '/journal';
 g('oImages').textContent = T.images; g('oDispo').textContent = T.disposition; g('oTextes').textContent = T.textes; g('oDecor').textContent = T.decor;
 g('oDecor').onclick = () => { onglet = 'decor'; panneau(); };
@@ -1022,13 +1148,13 @@ g('grille').onclick = () => nouveau('grille');
 g('renommer').textContent = T.renommer;
 g('renommer').onclick = async () => {
   if (!M) return;
-  const n = prompt(T.renommer_q, M.nom); if (n === null || !n.trim()) return;
+  const n = (await msgSaisie(T.renommer_q, M.nom)); if (n === null || !n.trim()) return;
   M.nom = n.trim().slice(0, 60); clearTimeout(minuteur); minuteur = null; await sauve(); await listeModeles(); panneau();
 };
 // A sheet deleted, asked first: its pictures stay in the gallery (the station never deletes one for it).
 g('supprimer').textContent = T.supprimer;
 g('supprimer').onclick = async () => {
-  if (!M || !confirm(tf('supprimer_q', M.nom))) return;
+  if (!M || !(await msgDemande(tf('supprimer_q', M.nom)))) return;
   clearTimeout(minuteur); minuteur = null;
   const nom = M.nom;
   try {

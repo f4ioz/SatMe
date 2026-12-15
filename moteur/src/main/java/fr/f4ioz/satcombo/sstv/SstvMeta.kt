@@ -78,6 +78,8 @@ object SstvMeta {
          * "" as received. Never written to the sidecar.
          */
         val traitement: String = "",
+        /** The callsign sent in FSK after the picture ([FskId]), "" when none was heard. */
+        val idFin: String = "",
         /** The picture shown in its place went through a learnt denoiser ([RetouchesGalerie]): « IA » always said. Never written to the sidecar. */
         val retoucheIa: Boolean = false,
     )
@@ -244,6 +246,7 @@ object SstvMeta {
         if (shot.sonPerduMs > 0L) put("sonPerdu", shot.sonPerduMs.toString())
         if (shot.reunion.isNotEmpty()) put("merged", shot.reunion.joinToString(";"))
         put("mergedinto", shot.reunieDans)
+        put("fskid", shot.idFin)
         return sb.toString()
     }
 
@@ -293,6 +296,7 @@ object SstvMeta {
                 "sonPerdu" -> v.toLongOrNull()?.takeIf { it > 0 }?.let { shot.copy(sonPerduMs = it) } ?: shot
                 "merged" -> shot.copy(reunion = v.split(';').map { it.trim() }.filter { it.isNotEmpty() })
                 "mergedinto" -> shot.copy(reunieDans = v.trim())
+                "fskid" -> shot.copy(idFin = v.trim().uppercase().filter { it in 'A'..'Z' || it in '0'..'9' || it == '/' || it == '-' }.take(FskId.MAX))
                 else -> shot
             }
         }

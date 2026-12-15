@@ -189,6 +189,17 @@ private fun BandeauAprs(ui: UiState, vm: MainViewModel, mode: String, travail: S
                     }
                 }
             }
+            // Armed or not, and the STOP that is always there: it disarms and cuts what is being sent.
+            val v by vm.aprs.garde.version.collectAsState()
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
+                Text(if (v >= 0 && vm.aprs.garde.armee) t("aprs_garde_etat_arme") else t("aprs_garde_etat_desarme"),
+                    color = if (vm.aprs.garde.armee) Color(0xFFE5484D) else TextLo, fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Button(onClick = { vm.aprsStop() }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE5484D)),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp)) {
+                    Text(t("aprs_garde_stop"), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                }
+            }
             if (retour.isNotBlank()) Text(retour, color = TextLo, fontSize = 11.sp)
         }
     }
@@ -235,6 +246,8 @@ private fun Interrupteur(titre: String, desc: String, valeur: Boolean, rouge: Bo
 private fun OngletEmettre(ui: UiState, vm: MainViewModel, mode: String, frequenceOk: Boolean, onFrequenceOk: (Boolean) -> Unit) {
     val resultat by vm.aprs.envoi.collectAsState()
     val kiss by fr.f4ioz.satcombo.aprs.TncKiss.etat.collectAsState()
+    val garde = vm.aprs.garde
+    val vGarde by garde.version.collectAsState()
     var type by rememberSaveable { mutableStateOf("POS") }
     var texte by rememberSaveable { mutableStateOf("") }
     var destinataire by rememberSaveable { mutableStateOf("") }
@@ -253,13 +266,21 @@ private fun OngletEmettre(ui: UiState, vm: MainViewModel, mode: String, frequenc
     val avecNumero = type == "APRSPH" || type == "MSG"
     val apercu = info(if (avecNumero) "n" else null)?.let { E.trame(source.ifBlank { "N0CALL" }, cheminListe, it).tnc2() }
     val connue = kiss.frequenceHz?.let { hz -> E.FENETRES.any { hz in it } } == true
-    val pret = apercu != null && source.isNotBlank() && when (mode) {
+    val pret = vGarde >= 0 && garde.armee && apercu != null && source.isNotBlank() && when (mode) {
         "KISS" -> kiss.connecte && (frequenceOk || connue)
         "FT3D" -> false
         else -> true
     }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        item {
+            Carte(t("aprs_garde_titre")) {
+                Text(t("aprs_garde_aide"), color = TextLo, fontSize = 11.sp)
+                // No word to type any more: ready as soon as the settings hold a valid callsign.
+                garde.armement.refus()?.let { Text(it, color = Amber, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp)) }
+                Text(t("aprs_garde_balise"), color = TextLo, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
+            }
+        }
         item {
             Carte(t("aprs_emettre_quoi")) {
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -306,6 +327,16 @@ private fun OngletEmettre(ui: UiState, vm: MainViewModel, mode: String, frequenc
                 }
                 Text(t("aprs_tx_banniere"), color = TextLo, fontSize = 11.sp)
                 if (resultat.isNotBlank()) Text(resultat, color = TextHi, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+            }
+        }
+        item {
+            Carte(t("aprs_garde_journal")) {
+                val lignes = if (vGarde >= 0) garde.armement.journal().takeLast(15).reversed() else emptyList()
+                if (lignes.isEmpty()) Text(t("aprs_garde_journal_vide"), color = TextLo, fontSize = 11.sp)
+                val h = remember { SimpleDateFormat("HH:mm:ss", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") } }
+                lignes.forEach { l ->
+                    Text(h.format(Date(l.quandMs)) + "  " + l.quoi + "  →  " + l.resultat, color = TextHi, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+                }
             }
         }
     }

@@ -65,6 +65,54 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
     /** QO-100 operated from one screen: the reception in one gesture, the session kept. */
     private val trafic: TraficQo100Pc? = null) {
 
+    /**
+     * The transponder's signals with their kind of transmission and what the
+     * decoders made of them (the channels of « Décodeurs multiples », the main
+     * FT8 decoder and voice to text when they hear the receiver on QO-100);
+     * « Décoder tout le transpondeur » placed from the same list.
+     */
+    private fun signauxQo100(sig: SignauxQo100Pc): JSONObject {
+        val decodes = ArrayList<fr.f4ioz.satcombo.domain.TypeEmissionQo100.Decode>()
+        val k = canaux
+        k?.let { runCatching { decodes += it.decodes() } }
+        val recoit = trafic?.recoit == true
+        val cadran = station.qo100.etat.value.descenteHz
+        if (recoit) {
+            val maintenant = System.currentTimeMillis()
+            // The main FT8 decoder, when it hears the receiver: its lines at the dial plus their tone.
+            val sn = son
+            sn?.ft8?.takeIf { it.enMarche && sn.son.etat.value.appareil == SdrPc.NOM_SOURCE && sn.son.etat.value.actif }?.let { f ->
+                val g = if (f.mode == "FT4") fr.f4ioz.satcombo.domain.TypeEmissionQo100.Genre.FT4 else fr.f4ioz.satcombo.domain.TypeEmissionQo100.Genre.FT8
+                f.entendus.asSequence().takeWhile { maintenant - it.tranche < 60_000L }.forEach { e ->
+                    decodes += fr.f4ioz.satcombo.domain.TypeEmissionQo100.Decode(cadran + e.frequenceHz + (if (f.mode == "FT4") 41 else 22), g, e.texte, e.tranche, e.appelant)
+                }
+            }
+            // Voice to text on the main receiver: the last over, around 1.5 kHz above its dial.
+            if (k?.tientPhonie() != true) phonie?.takeIf { it.actif }?.derniere()?.takeIf { it.source == "sdr" && it.freqHz != null }?.let { b ->
+                decodes += fr.f4ioz.satcombo.domain.TypeEmissionQo100.Decode(b.freqHz!! + 1_500, fr.f4ioz.satcombo.domain.TypeEmissionQo100.Genre.PHONIE,
+                    b.texte, b.t, null, b.langue, b.probaLangue)
+            }
+        }
+        // The CW segment skimmed: every station there at once, its call validated, its speed, its last line.
+        val sk = qo100?.skimmerCw
+        sk?.actif = k?.tout == true && recoit
+        val spotsCw = sk?.let { runCatching { it.lu() }.getOrNull() }?.let { (d, s) -> decodes += d; s } ?: JSONArray()
+        val o = sig.json(decodes)
+        o.put("spotsCw", spotsCw)
+        sk?.let { o.put("skimmerCw", it.json()) }
+        if (k != null && recoit) {
+            val corr = o.optLong("correction")
+            val l = o.optJSONArray("signaux") ?: JSONArray()
+            val vus = (0 until l.length()).mapNotNull { l.optJSONObject(it) }.filter { it.optDouble("typeConfiance") >= 0.3 }
+                .map { fr.f4ioz.satcombo.domain.DecodeursMultiples.Vu(it.optLong("hz") + corr, it.optString("type"), it.optDouble("snrBandeDb", it.optDouble("snrDb"))) }
+                // The CW segment is the skimmer's: no single-note channel spent there.
+                .filter { v -> !(sk?.actif == true && v.type == "cw" && v.hz in SkimmerQo100Pc.BAS_HZ..SkimmerQo100Pc.HAUT_HZ) }
+            runCatching { k.ajusteAuto(vus, phonie?.actif == true) }
+        }
+        if (k != null) o.put("tout", k.tout).put("plafond", k.plafond).put("chargeCanaux", k.charge?.let { Math.round(it * 1000) / 10.0 } ?: JSONObject.NULL)
+        return o
+    }
+
     /** « Pourquoi rien ? »: why each receiver decodes nothing, from what SatMe-PC holds (GET /api/pourquoi). */
     private val pourquoi by lazy { PourquoiRienPc(station, son, sdr, datv, { telemesure }, qo100, { large }, { balises }, soleilFin = { t -> eblouissement.finEnCours(t) }) }
 
@@ -89,8 +137,19 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
             { az, el -> kotlinx.coroutines.runBlocking { r.vers(az, el) } })
     }
 
+    /**
+     * The S.A.T. (CSN Technologies) read on its `/track` while the rotor link is one; asked before each move so that SatMe does not
+     * fight the box when it tracks a satellite by itself (GET /api/rotor/sat). Read only.
+     */
+    val satCsn by lazy {
+        val r = station.stationRotor
+        SatCsnPc({ val e = r.etat.value; if (e.rotorSat && e.rotorLink == "ROTCTLD" && !e.rotorSim) e.rotorHost else null }).also { s -> r.rotorGarde = { s.conflit() } }
+    }
+
     /** The DATV picture's subtitles and callsigns read in it (set before [demarre]). */
     @Volatile var textesDatv: TextesDatvPc? = null
+    /** The FT4/FT8 messages' and transmissions' journals: « Bilan du passage » (read only). */
+    @Volatile var journalFt: JournalFtPc? = null
 
     /** « Lecture fluide » of the DATV tab: the picture and its sound as fragmented MP4 (set before [demarre]). */
     @Volatile var fluideDatv: LecteurFluideDatvPc? = null
@@ -99,6 +158,16 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
 
     /** The IC-9700 by the network: settings, status, scope (set before [demarre]). */
     @Volatile var icomReseau: IcomReseauPc? = null
+    /** The contacts logged told on UDP, as WSJT-X does (Réglages). */
+    @Volatile var wsjtx: DiffusionWsjtxPc? = null
+    /** « Seconde chance »: the recordings read again for APRS. */
+    @Volatile var relectureAprs: RelectureAprsPc? = null
+    /** « Preuve d'écoute »: which iGate passed my frames on (APRS-IS, read only). */
+    @Volatile var preuveAprs: PreuveEcoutePc? = null
+    /** The satellites' APRS paths (`api/aprs/chemins`). */
+    @Volatile var cheminsAprs: CheminsAprsPc? = null
+    /** The station's places (`api/lieux`). */
+    @Volatile var lieuxStation: LieuxPc? = null
 
     /** The rig's USB driver on Windows: found missing, installed on a click (set before [demarre]). */
     @Volatile var piloteUsb: PiloteUsbPc? = null
@@ -132,6 +201,12 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
 
     /** The USB volume knob as a VFO, Linux (set before [demarre]). */
     @Volatile var molette: MoletteUsbPc? = null
+    /** The box of keys on the desk (set before [demarre]). */
+    @Volatile var boitier: GestionnaireBoitierPc? = null
+    /** The box's programming routes (`/api/boitier/profil…`, previews, icons): this PC only. */
+    @Volatile var boitierProg: ProgrammationBoitier? = null
+    /** The VARA SAT modem and its card in the QO-100 tab (module « VARA SAT », off unless ticked). */
+    @Volatile var varaSat: fr.f4ioz.satcombo.pc.vara.VaraSatPc? = null
     /** The antenna polarisation switch (module « Polarisation »). */
     @Volatile var polarisation: PolarisationPc? = null
     /** This PC relaying its knob to another station. */
@@ -139,8 +214,26 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
 
     /** The IC-9700 transmitting: PTT, microphone, power (set before [demarre]). */
     @Volatile var emissionPoste: EmissionPostePc? = null
+    /** What goes with each rig: its sound cards and Icom link, kept and brought back at the connection. */
+    @Volatile var memoirePoste: MemoirePostePc? = null
     /** FT8/FT4 on the air from the FT8 tab (through [emissionPoste]'s PTT). */
     @Volatile var ft8Tx: Ft8EmissionPc? = null
+    @Volatile var aprsAuto: AprsAutoPc? = null
+    /** How many STOPs the operator gave (FT8/FT4, APRS, CW, EME): the clock's notification watches it. */
+    val stopsVus = java.util.concurrent.atomic.AtomicInteger()
+    @Volatile var aprsOta: AprsOtaPc? = null
+    @Volatile var horloge: HorlogeAwtrixPc? = null
+    @Volatile var bandeLed: BandeYeelightPc? = null
+    /** CW from the CW tab: the session's arming, one message per gesture, STOP (set before [demarre]). */
+    @Volatile var cwTx: CwEmissionPc? = null
+    /** « Écho de soi » of the CW tab (listening only). */
+    @Volatile var echoCw: EchoCwPc? = null
+    @Volatile var alignement: AlignementMonteePc? = null
+    @Volatile var manipCw: ManipCwPc? = null
+    @Volatile var jt65: Jt65Pc? = null
+    @Volatile var jt65Tx: Jt65EmissionPc? = null
+    @Volatile var dopplerEme: DopplerEmePc? = null
+    @Volatile var echoEme: EchoPc? = null
     /** « Trafic satellite »: presets, memories, APRS by satellite (set before [demarre]). */
     @Volatile var traficLeo: TraficLeoPc? = null
     /** QO-100's narrow band by the Pluto: SSB, CW, digital; the uplink profiles (set before [demarre]). */
@@ -201,6 +294,8 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
     @Volatile var classement: ClassementSstvPc? = null
     /** The SSTV options (missing slide's notice, retention, QSL, ARISS pack). */
     @Volatile var optionsSstv: OptionsSstvPc? = null
+    /** The optional AI engines' installers (`/api/moteurs-ia`). */
+    @Volatile var moteursIa: MoteursIaPc? = null
     /** « Agenda › Diplômes »: the awards, matched with the gallery and the log. */
     @Volatile var diplomes: DiplomesPc? = null
     /** « Réglages › Envoyer vers un site web »: what is sent to the owner's web site (or a folder) (set before [demarre]). */
@@ -209,7 +304,20 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
     @Volatile var commandesWeb: CommandesWebPc? = null
 
     /** What the « Montage » page lights: the same state the other tabs read. */
-    fun lecturesMontage(): fr.f4ioz.satcombo.station.ActiviteMontage.Lectures = fr.f4ioz.satcombo.station.ActiviteMontage.Lectures(
+    fun lecturesMontage(): fr.f4ioz.satcombo.station.ActiviteMontage.Lectures = lecturesSimulees() ?: lecturesVives()
+
+    /**
+     * To try the page without the hardware: SATME_MONTAGE_LECTURES=a JSON file whose keys (etat, sdr, datv, qo100,
+     * conversion…) stand for the routes of the same names. Read only, never set in the real station.
+     */
+    private fun lecturesSimulees(): fr.f4ioz.satcombo.station.ActiviteMontage.Lectures? {
+        val f = System.getenv("SATME_MONTAGE_LECTURES")?.takeIf { it.isNotBlank() }?.let { java.io.File(it) }?.takeIf { it.isFile } ?: return null
+        val o = runCatching { JSONObject(f.readText()) }.getOrNull() ?: return null
+        return fr.f4ioz.satcombo.station.ActiviteMontage.Lectures(etat = o.optJSONObject("etat"), sdr = o.optJSONObject("sdr"), datv = o.optJSONObject("datv"),
+            qo100 = o.optJSONObject("qo100"), conversion = o.optJSONObject("conversion"), icom = o.optJSONObject("icom"))
+    }
+
+    private fun lecturesVives(): fr.f4ioz.satcombo.station.ActiviteMontage.Lectures = fr.f4ioz.satcombo.station.ActiviteMontage.Lectures(
         etat = runCatching { JsonPc.etat(station, carnet) }.getOrNull(),
         sdr = sdr?.let { s -> runCatching { JsonPc.sdr(s) }.getOrNull() },
         datv = datv?.let { d -> runCatching { JsonPc.datv(d) }.getOrNull() },
@@ -220,7 +328,8 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
         lien = lien?.let { l -> JSONObject().put("on", l.actif).put("ecoute", l.ecoute).put("clients", l.nbClients) },
         boites = runCatching { boitesMontage() }.getOrNull(),
         icom = icomReseau?.let { i -> runCatching { i.json() }.getOrNull() },
-        molette = molette?.let { m -> runCatching { m.json() }.getOrNull() })
+        molette = molette?.let { m -> runCatching { m.json() }.getOrNull() },
+        conversion = runCatching { JsonPc.tableConversion(station, sdr) }.getOrNull())
 
     /** What the montage's functions add to the parts' state: the tabs not about satellites, ADS-B, AIS, QO-100's channels, the scan, the listeners. */
     private fun extrasMontage(): JSONObject = JSONObject()
@@ -267,8 +376,11 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
 
     /** QRZ.com records of the callsigns seen in DATV, and their photos (set before [demarre]). */
     @Volatile var qrzDatv: QrzDatvPc? = null
+    @Volatile var qrzFiche: QrzFichePc? = null
 
     private val sonDistant: SonDistantPc? by lazy { diffusion?.let { SonDistantPc(it) } }
+    /** The audio waterfall's rows (`/api/son/chute`), from the same sound broadcast. */
+    private val chuteAudio: ChuteAudioPc? by lazy { diffusion?.let { ChuteAudioPc(it) } }
 
     private var socket: ServerSocket? = null
     val portReel: Int get() = socket?.localPort ?: port
@@ -277,6 +389,49 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
     val controle = fr.f4ioz.satcombo.datv.ControleEmission().also { it.chienLocal = station.txChienLocal }
 
     /** Another program sharing the rig and the mast through SatMe-PC ([partage]). */
+    init { station.lecturePermise = { occupation().poste == null } }
+
+    /**
+     * `GET /api/poste/lecture` and `/api/poste/spectre`: what the IC-9700's CI-V line says, read only, for TellusMe & co. Asking is
+     * what makes SatMe-PC read (for 6 s after each request); nothing is read while a pass, the Doppler loop, QO-100, a
+     * transmission, an agenda entry or the autopilot has the rig. The spectrum has the shape of `/api/icomreseau/spectre`
+     * (`bas`, `haut`, `points` 0…255, `ms`, `n`) plus `modeScope`; `?cadence=` sweeps a second (1…5).
+     */
+    private fun lecturePoste(spectre: Boolean, q: Map<String, String>): JSONObject {
+        q["cadence"]?.toIntOrNull()?.let { station.scopeParSeconde = it.coerceIn(1, 5) }
+        val l = station.demandeLecture(spectre)
+        val oc = occupation()
+        val ic = station.posteIc9700()
+        val o = JSONObject().put("ok", ic).put("ic9700", ic).put("occupe", oc.poste != null).put("raison", oc.poste ?: "")
+        if (!ic) return o.put("erreur", "SatMe-PC n'a pas d'IC-9700 en CAT")
+        if (!spectre) {
+            val ageMs = l?.let { System.currentTimeMillis() - it.ms }
+            return o.put("hz", l?.hz ?: JSONObject.NULL).put("mode", l?.mode ?: JSONObject.NULL).put("smetre", l?.smetre ?: JSONObject.NULL)
+                .put("emet", l?.emet ?: JSONObject.NULL).put("ageMs", ageMs ?: JSONObject.NULL).put("bande", "MAIN")
+                .put("filtre", l?.filtre ?: JSONObject.NULL).put("infos", JSONObject(station.infosRecentes().mapValues { it.value }))
+        }
+        val b = station.balayageRecent()
+        o.put("actif", true).put("n", station.balayagesLus()).put("erreur", station.refusScope())
+        if (b == null) return o.put("points", org.json.JSONArray()).also { if (oc.poste == null) it.put("raison", station.raisonSansBalayage()) }
+        return o.put("bas", b.basHz).put("haut", b.hautHz).put("hors", b.horsBande).put("sub", b.sub).put("ms", b.ms)
+            .put("modeScope", b.modeScope).put("points", org.json.JSONArray(b.points.map { Math.round(it * 255) }))
+    }
+
+    /** The rig's CAT functions ([FonctionsPostePc]): one cache for every page, local or remote. */
+    val fonctionsPoste = FonctionsPostePc(station)
+
+    /** The manual dial of the « Poste » tab ([CadranPostePc]). */
+    val cadranPoste = CadranPostePc(station, ::occupation) { emetQuelqueChose() }
+
+    /** « Direct (sans satellite) » ([ModeDirectPc]): the state for every tab, the pass that comes, the modules' usual frequencies. */
+    val modeDirect = ModeDirectPc(station, cadranPoste, ::occupation,
+        sourceSon = { son?.son?.etat?.value?.let { e -> if (!e.actif) "" else if (e.appareil == SdrPc.NOM_SOURCE) "sdr" else "carte" }.orEmpty() },
+        filtre = { son?.skimmer?.filtre?.invoke() }, tonCw = { cwTx?.tonHz ?: 700 },
+        cheminAprs = { traficLeo?.cheminDirect ?: fr.f4ioz.satcombo.station.ModeDirect.CHEMIN_DEFAUT },
+        regleChemin = { traficLeo?.regleCheminDirect(it) ?: if (traficLeo == null) "pas d'émission APRS sur cette station" else null },
+        refusAprs = { traficLeo.let { f -> if (f == null) "pas d'émission APRS sur cette station" else f.refus() ?: f.refusAprsDirect() } },
+        avisAprs = { station.avisModeAprsPage(son?.aprsActif == true) }, aprsEcoute = { son?.aprsActif == true })
+
     private val ROUTES_PARTAGE = setOf("/api/cat/accord", "/api/rotor/pointer", "/api/rotor/pointer/stop")
 
     private val ROUTES_TX = setOf("/api/datv/emission/demarre", "/api/datv/emission/vie", "/api/datv/emission/arrete",
@@ -288,8 +443,8 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
     private val lancement = java.lang.Long.toString(System.currentTimeMillis(), 36)
 
     private fun emetQuelqueChose() = emission?.etat?.emet == true || emissionSstv?.etat?.emet == true || emissionPoste?.poste?.etat?.emet == true ||
-        emissionBe?.emet == true || ft8Tx?.arme == true ||
-        traficLeo?.emet == true
+        emissionBe?.emet == true || ft8Tx?.arme == true || cwTx?.etat() == CwEmissionPc.Etat.EN_EMISSION ||
+        traficLeo?.emet == true || varaSat?.sessionOuverte == true
 
     /**
      * The countdown to the next SSTV picture ([fr.f4ioz.satcombo.sstv.ProchaineImageSstv]) of the
@@ -331,6 +486,349 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
             chemin.endsWith("/vie") -> if (p.vie(cl.id)) p.json(cl.id) else JSONObject().put("ok", false).put("erreur", "PTT non tenu par ce client")
             else -> { p.relache("relâché"); p.json(cl.id) }
         }
+    }
+
+    /**
+     * The KISS radio's transmitting: arming, disarming and one frame. Arming
+     * and sending are a **gesture**: a POST from this PC itself (its own
+     * address) and from this page's own origin, never from another machine,
+     * another site's page or a program without the page's origin header
+     * ([estUnGesteLocal]). Disarming is always allowed (the safe direction).
+     */
+    private fun kissTx(chemin: String, r: RequeteHttp.Requete, q: Map<String, String>, local: Boolean): JSONObject {
+        fun non(m: String) = JSONObject().put("ok", false).put("erreur", m)
+        val k = kiss ?: return non("pas de poste KISS")
+        val a = k.armement ?: return non("garde d'émission absente")
+        val geste = estUnGesteLocal(r, local)
+        if (r.methode != "POST") return non("POST seulement")
+        if (!geste) {
+            a.journalise("APRS (TH-D72)", "refusé : pas un clic de la page de ce PC")
+            return non("seulement par un clic sur la page de ce PC (pas depuis un autre appareil, ni un autre site, ni un programme)")
+        }
+        val err = kotlinx.coroutines.runBlocking {
+            k.emet(q["type"].orEmpty(), q["dest"].orEmpty(), q["texte"].orEmpty(), q["numero"] == "1",
+                q["chemin"].orEmpty(), q["confirme"] == "1", q["pos"], geste = true)
+        }
+        return (if (err != null) non(err) else JSONObject().put("ok", true).put("message", k.envoi)).put("tx", a.json())
+    }
+
+    /**
+     * The CW tab's transmitting: arming and sending are a **gesture** (see [estUnGesteLocal]); STOP and disarming are the safe
+     * direction and accepted from anyone, any time. Settings (speed, maximum duration, simulation, memories) from this PC only.
+     * GET reads the state.
+     */
+    /** An EME contact noted into the log: a click of this PC's page, the frequency read from the rig. */
+    /** « Fréquences FT4/FT8 »: action = applique (id), enregistre (id, norad, nom, mode, descente, montee, modePoste, note, inverse), duplique, supprime, retablis. */
+    /** Why the rig's module (and so its mode) may not be switched now: it transmits (anyone's PTT, FT4, a CW text). Null: it may. */
+    private fun refusBascule(): String? =
+        (if (runCatching { station.posteEmet() }.getOrDefault(true) || station.texteCwTenu())
+            "le poste émet : pas de changement de mode pendant une émission ; réessaie à la fin" else null)
+            ?.also { station.annonce("Changement de mode refusé", it, alerte = true) }
+
+    /**
+     * The decoders on the rig's sound that cannot work in the mode [active] asks for, stopped ([fr.f4ioz.satcombo.station.ModuleTrafic]).
+     * This lot: CW and FT4/FT8 (FT8 and FT4 together stay one decoder). The stopped ones, for the page's line.
+     */
+    private fun arreteIncompatibles(s: SonStation, active: fr.f4ioz.satcombo.station.ModuleTrafic.Decodeur): List<fr.f4ioz.satcombo.station.ModuleTrafic.Decodeur> {
+        val cw = fr.f4ioz.satcombo.station.ModuleTrafic.Decodeur.CW
+        val ft = fr.f4ioz.satcombo.station.ModuleTrafic.Decodeur.FT
+        // « Direct (sans satellite) »: the APRS of the ground is a module of the rig too (FM), stopped for CW or FT4/FT8 and the other way round.
+        val aprs = fr.f4ioz.satcombo.station.ModuleTrafic.Decodeur.APRS
+        val actifs = buildList { if (s.cw.actif) add(cw); if (s.ft8.enMarche) add(ft); if (station.etat.value.direct && s.aprsActif) add(aprs) }
+        val stop = fr.f4ioz.satcombo.station.ModuleTrafic.aArreter(active, actifs)
+        if (cw in stop) { s.cw.actif = false; s.skimmer.actif = false }
+        if (ft in stop) s.ft8.arrete()
+        if (aprs in stop) s.aprsActif = false
+        return stop
+    }
+
+    private fun prereglagesFtRoute(q: Map<String, String>): JSONObject {
+        val m = station.catalogueFt()
+        val id = q["id"].orEmpty()
+        when (q["action"]) {
+            "applique" -> {
+                refusBascule()?.let { return JSONObject().put("ok", false).put("erreur", it) }
+                // « Direct (sans satellite) »: a preset is a satellite's pair of frequencies; nothing of it is followed or written on the ground.
+                if (station.etat.value.direct) return JSONObject().put("ok", false)
+                    .put("erreur", "mode direct : un préréglage FT4/FT8 est celui d'un satellite ; quitte le mode direct, ou règle la fréquence au cadran")
+                // The transmitter followed now, kept to come back to when FT4/FT8 stops (module-frequence-popup).
+                station.noteRetourAvantFt()
+                val (ok, dit) = station.appliquePrereglage(id)
+                // An FT4/FT8 preset chosen (RS-44's FT4): the FT4/FT8 module activated, as its decoder would be.
+                if (ok) son?.let { s -> station.ft8ChoisiParLOperateur(m.trouve(id)?.mode ?: s.ft8.mode, arreteIncompatibles(s, fr.f4ioz.satcombo.station.ModuleTrafic.Decodeur.FT)) }
+                return JSONObject().put("ok", ok).put(if (ok) "dit" else "erreur", dit)
+            }
+            "enregistre" -> {
+                val dl = fr.f4ioz.satcombo.data.EmetteurPerso.hz(q["descente"]) ?: return JSONObject().put("ok", false).put("erreur", "descente invalide (en MHz, ex. 435,612)")
+                val ulTexte = q["montee"].orEmpty()
+                val ul = if (ulTexte.isBlank()) null else (fr.f4ioz.satcombo.data.EmetteurPerso.hz(ulTexte) ?: return JSONObject().put("ok", false).put("erreur", "montée invalide (en MHz, ou vide : calculée par le transpondeur)"))
+                val p = fr.f4ioz.satcombo.data.PrereglageFt.Prereglage(id, q["norad"]?.trim()?.toIntOrNull() ?: 0, q["nom"].orEmpty().trim(),
+                    q["mode"].orEmpty().uppercase(), dl, ul, fr.f4ioz.satcombo.data.EmetteurPerso.mode(q["modePoste"]) ?: "", q["note"].orEmpty().trim(), q["inverse"] == "1")
+                m.enregistre(p)?.let { return JSONObject().put("ok", false).put("erreur", it) }
+            }
+            "duplique" -> if (m.duplique(id) == null) return JSONObject().put("ok", false).put("erreur", "préréglage inconnu")
+            "supprime" -> if (!m.supprime(id)) return JSONObject().put("ok", false).put("erreur", "préréglage inconnu")
+            "retablis" -> if (!m.retablis(id)) return JSONObject().put("ok", false).put("erreur", "seul un préréglage livré se rétablit")
+            else -> return JSONObject().put("ok", false).put("erreur", "action inconnue")
+        }
+        station.persoChange()
+        // The satellite followed has its transmitter list read again: the presets are in it.
+        station.etat.value.suivi?.catalogNumber?.let { station.relisEmetteurs(setOf(it)) }
+        return JSONObject().put("ok", true)
+    }
+
+    /**
+     * APRS OTA: GET reads the card's state. POST: action = commande (cmd, hote, texte, quand, voie « kiss » or « satellite », chemin, confirme) sends ONE
+     * frame (a click of this PC's page, the frame senders' own guards), position (voie, pos « floue » or « exacte », texte) the beacon the bot awaits,
+     * noter (i, voie) logs a finished QSO, reglage (auto), repos.
+     */
+    /** `api/aprs/chemins`: the satellites' paths, read by anyone, set from this PC's own page only (a path is part of what is sent). */
+    private fun cheminsRoute(r: RequeteHttp.Requete, q: Map<String, String>, local: Boolean): JSONObject {
+        val c = cheminsAprs ?: return JSONObject().put("absent", true)
+        if (r.methode != "POST") return c.json()
+        val refus = if (!local) "le chemin se règle depuis la page de ce PC" else c.regle(q["cle"].orEmpty(), q["chemin"].orEmpty())
+        return c.json().put("ok", refus == null).put("erreur", refus ?: JSONObject.NULL)
+    }
+
+    /**
+     * `api/lieux`: the station's places. Read by anyone; changed (`action` =
+     * releve, marque, choisir, ajouter, supprimer, importer) from this PC's
+     * own page only — a place moves the station and brings contacts in.
+     */
+    private fun lieuxRoute(r: RequeteHttp.Requete, q: Map<String, String>, local: Boolean): JSONObject {
+        val l = lieuxStation ?: return JSONObject().put("absent", true)
+        if (r.methode != "POST") return l.json()
+        if (!local) return l.json().put("ok", false).put("erreur", "les lieux se règlent depuis la page de ce PC")
+        if (q["action"] == "importer") {
+            val b = kotlinx.coroutines.runBlocking { l.importeMarques() }
+            return l.json().put("ok", b.optBoolean("ok")).put("erreur", b.optString("erreur")).put("bilan", b.optString("bilan"))
+        }
+        val refus = when (q["action"]) {
+            "releve" -> kotlinx.coroutines.runBlocking { l.releve() }
+            "marque" -> l.marque(q["cle"].orEmpty(), q["actif"] == "1")
+            "choisir" -> l.choisit(q["cle"].orEmpty())
+            "ajouter" -> l.ajoute(q["nom"].orEmpty(), q["carres"].orEmpty(), q["indicatif"].orEmpty())
+            "supprimer" -> l.supprime(q["cle"].orEmpty())
+            else -> "action inconnue"
+        }
+        return l.json().put("ok", refus == null).put("erreur", refus ?: "")
+    }
+
+    /** `api/aprs/album`: the passes heard over a year as an album ([fr.f4ioz.satcombo.aprs.AlbumPassages]); read only. */
+    private fun albumRoute(): JSONObject {
+        val e = station.etat.value
+        return fr.f4ioz.satcombo.demo.ApiDefisAprs.album(son?.aprs?.archives(365).orEmpty(), station.settings.callsign, e.observateur?.latDeg, e.observateur?.lonDeg)
+    }
+
+    /** `api/aprs/defis`: the goals of the ISS's next pass, the last pass heard, the tally ([fr.f4ioz.satcombo.aprs.DefisPassage]); read only. */
+    private fun defisRoute(): JSONObject {
+        val maintenant = System.currentTimeMillis()
+        val e = station.etat.value
+        val iss = e.passages.firstOrNull { it.catalogNumber == 25544 && it.losEpochMs > maintenant - 120_000L }
+        return fr.f4ioz.satcombo.demo.ApiDefisAprs.json(son?.aprs?.archives(30).orEmpty(), station.settings.callsign, e.observateur?.latDeg, e.observateur?.lonDeg,
+            maintenant, iss?.aosEpochMs, iss?.losEpochMs, iss?.maxElevationDeg) { t -> station.positionSatellite(25544, t)?.azimuthDeg }
+    }
+
+    /** `api/aprs/telemesure`: the stations that send telemetry, or (`id`) one station's channels and points; read only. */
+    private fun telemesureRoute(q: Map<String, String>): JSONObject {
+        val p = son?.aprs?.archives(30).orEmpty()
+        val id = q["id"].orEmpty().trim()
+        return if (id.isEmpty()) fr.f4ioz.satcombo.demo.ApiTelemesureAprs.stations(p) else fr.f4ioz.satcombo.demo.ApiTelemesureAprs.serie(id, p)
+    }
+
+    private fun otaRoute(r: RequeteHttp.Requete, q: Map<String, String>, local: Boolean): JSONObject {
+        fun non(m: String) = JSONObject().put("ok", false).put("erreur", m)
+        val o = aprsOta ?: return JSONObject().put("ok", false).put("absent", true)
+        o.maj()
+        if (r.methode != "POST") return o.json()
+        val geste = estUnGesteLocal(r, local)
+        val voie = if (q["voie"] == "satellite") "satellite" else "kiss"
+        val erreur: String? = when (q["action"]) {
+            "commande" -> o.envoie(q["cmd"].orEmpty(), q, voie, geste)
+            "position" -> o.position(voie, q["pos"].orEmpty(), q["texte"].orEmpty(), q["chemin"].orEmpty(), q["confirme"] == "1", geste)
+            "noter" -> if (!local) "seulement depuis la page de ce PC" else o.noter(q["i"]?.toIntOrNull() ?: -1, voie)
+            "reglage" -> if (!local) "seulement depuis la page de ce PC" else { o.auto = q["auto"] == "1"; null }
+            "repos" -> { o.repos(); null }
+            else -> "action inconnue"
+        }
+        return (if (erreur != null) non(erreur) else JSONObject().put("ok", true)).put("ota", o.json())
+    }
+
+    /** « Mes satellites » (Réglages › Satellites): action = ajoute (nom, norad, source, texte, url, emetteurs), supprime (norad) or actualise. */
+    private fun mesSatellitesRoute(q: Map<String, String>): JSONObject {
+        val m = station.mesSatellites()
+        when (q["action"]) {
+            "ajoute" -> {
+                val r = m.ajoute(q["nom"].orEmpty(), q["norad"]?.trim()?.toIntOrNull(), q["source"].orEmpty().ifBlank { "elements" },
+                    q["texte"].orEmpty(), q["url"].orEmpty().trim(), q["emetteurs"].orEmpty())
+                if (r.erreur != null) return JSONObject().put("ok", false).put("erreur", r.erreur)
+                station.persoChange()
+                return JSONObject().put("ok", true).put("dit", r.dit)
+            }
+            "supprime" -> {
+                if (!m.supprime(q["norad"]?.trim()?.toIntOrNull() ?: -1)) return JSONObject().put("ok", false).put("erreur", "satellite inconnu")
+                station.persoChange()
+            }
+            "actualise" -> { val n = m.actualise(); if (n > 0) station.persoChange(); return JSONObject().put("ok", true).put("dit", "$n mis à jour") }
+            else -> return JSONObject().put("ok", false).put("erreur", "action inconnue")
+        }
+        return JSONObject().put("ok", true)
+    }
+
+    private fun emeQsoRoute(r: RequeteHttp.Requete, q: Map<String, String>, local: Boolean): JSONObject {
+        fun non(m: String) = JSONObject().put("ok", false).put("erreur", m)
+        if (r.methode != "POST") return non("POST seulement")
+        if (!estUnGesteLocal(r, local)) return non("seulement par un clic sur la page de ce PC")
+        val c = carnet ?: return non("carnet indisponible")
+        val e = station.stationCat.etat.value
+        val err = c.ajouteEme(q["c"].orEmpty(), q["l"].orEmpty(), q["rs"].orEmpty(), q["rr"].orEmpty(), q["n"].orEmpty(), e.monteeHz?.let { station.posteTxCat(it) } ?: e.descenteHz)
+        return if (err == null) JSONObject().put("ok", true) else non(err)
+    }
+
+    /** The Moon's Doppler on the rig: settings from this PC only, started by a click of this PC's page, stopped from this PC. */
+    private fun emeDopplerRoute(r: RequeteHttp.Requete, q: Map<String, String>, local: Boolean): JSONObject {
+        val dp = dopplerEme ?: return JSONObject().put("ok", false).put("absent", true)
+        if (r.methode != "POST") return dp.json()
+        if (!local) return JSONObject().put("ok", false).put("interdit", true).put("erreur", "ce réglage se change seulement sur le PC de la station")
+        q["mode"]?.let { dp.mode = it }
+        q["nominal"]?.toLongOrNull()?.let { dp.nominalHz = it }
+        q["dx"]?.let { dp.dx = it }
+        val err = when (q["actif"]) {
+            "1" -> if (!estUnGesteLocal(r, local)) "le suivi du poste se démarre par un clic sur la page de ce PC" else dp.demarre()
+            "0" -> { dp.arrete("arrêté par l'opérateur"); null }
+            else -> null
+        }
+        val o = dp.json()
+        return if (err != null) o.put("ok", false).put("erreur", err) else o
+    }
+
+    /** The echo test's reading: the tone and the average cleared from this PC only. */
+    private fun emeEchoRoute(r: RequeteHttp.Requete, q: Map<String, String>, local: Boolean): JSONObject {
+        val ec = echoEme ?: return JSONObject().put("ok", false).put("absent", true)
+        if (r.methode == "POST") {
+            if (!local) return JSONObject().put("ok", false).put("interdit", true).put("erreur", "ce réglage se change seulement sur le PC de la station")
+            q["ton"]?.toIntOrNull()?.let { ec.tonHz = it }
+            if (q["efface"] == "1") ec.efface()
+        }
+        return ec.json()
+    }
+
+    /** EME JT65 on the air: arming and sending are a gesture of this PC's page; STOP and disarming are the safe direction, from anyone. */
+    private fun emeTxRoute(r: RequeteHttp.Requete, q: Map<String, String>, local: Boolean): JSONObject {
+        fun non(m: String) = JSONObject().put("ok", false).put("erreur", m)
+        val tx = jt65Tx ?: return non("pas d'émission EME").put("absent", true)
+        if (r.methode != "POST") return tx.json()
+        val geste = estUnGesteLocal(r, local)
+        when (q["action"]) {
+            "stop" -> { stopsVus.incrementAndGet(); tx.arrete("STOP"); return tx.json() }
+            "envoie" -> {
+                val err = tx.envoie(q["type"].orEmpty(), q["dx"].orEmpty(), q["texte"].orEmpty(), q["paire"] != "0", q["fois"]?.toIntOrNull() ?: 1, geste)
+                return (if (err != null) non(err) else JSONObject().put("ok", true)).put("tx", tx.json())
+            }
+            "reglage" -> {
+                if (!local) return non("ce réglage se change seulement sur le PC de la station")
+                q["niveau"]?.toIntOrNull()?.let { tx.niveauDb = it }
+                q["df"]?.toIntOrNull()?.let { tx.dfHz = it }
+                q["sousMode"]?.toIntOrNull()?.let { tx.sousMode = it }
+                q["donnees"]?.let { tx.donnees = it == "1" }
+                // The real way is chosen only by a gesture of the page, never by a script.
+                q["simulation"]?.let { v -> if (v == "0" && !geste) return non("la voie réelle se choisit par un clic sur la page de ce PC") else tx.simulation = v != "0" }
+                return tx.json()
+            }
+        }
+        return non("action inconnue")
+    }
+
+    /**
+     * `/api/alignement`: GET reads. POST with one action: `cw` (measure the echo of the CW message just sent), `tune` (one short carrier,
+     * through the FT8/FT4 Tune and its guards, then measure), `applique`, `annule`, `plafond=` (the setting, this PC only). Every action
+     * needs a click of this PC's own page ([estUnGesteLocal]); `stop` (from anyone) stops a Tune under way and releases the PTT.
+     */
+    private fun alignementRoute(r: RequeteHttp.Requete, q: Map<String, String>, local: Boolean, hote: String): JSONObject {
+        fun non(m: String) = JSONObject().put("ok", false).put("erreur", m)
+        val a = alignement ?: return non("pas d'alignement").put("absent", true)
+        if (r.methode != "POST") return a.json()
+        if (q["stop"] == "1") { stopsVus.incrementAndGet(); ft8Tx?.arrete("arrêt demandé"); return a.json() }
+        val geste = estUnGesteLocal(r, local)
+        q["plafond"]?.toIntOrNull()?.let { if (!local) return non("ce réglage se change seulement sur le PC de la station"); a.plafondHz = it }
+        val err: String? = when {
+            q["cw"] == "1" -> a.mesureCw(geste)
+            q["tune"] == "1" -> {
+                // The same rules as the FT8/FT4 Tune: nothing over another transmission, and the controller's say for another device.
+                val cl = fr.f4ioz.satcombo.datv.ControleEmission.Client(q["client"].orEmpty().take(40).ifBlank { "ip:$hote" }, !local, hote)
+                controle.refus(cl, emetQuelqueChose()) ?: a.tuneEtMesure(geste).also { if (it == null) controle.prend(cl, "Alignement") }
+            }
+            q["applique"] == "1" -> a.applique(geste)
+            // « Se caler sur le correspondant »: a frequency set by a click, nothing keyed.
+            q["cale"] != null -> q["cale"]?.toDoubleOrNull()?.let { a.caleSur(it, geste) } ?: "note inconnue"
+            q["annule"] == "1" -> a.annule(geste)
+            else -> null
+        }
+        return a.json().also { if (err != null) it.put("ok", false).put("erreur", err) }
+    }
+
+    private fun cwTxRoute(chemin: String, r: RequeteHttp.Requete, q: Map<String, String>, local: Boolean): JSONObject {
+        fun non(m: String) = JSONObject().put("ok", false).put("erreur", m)
+        val cw = cwTx ?: return non("pas d'émission CW").put("absent", true)
+        // The preview sends nothing: GET or POST, from anyone who may read the page.
+        if (chemin == "/api/cw/tx/apercu") return cw.apercu(q["texte"].orEmpty(), q["wpm"]?.toIntOrNull())
+        // The CW panel's own poll says it is shown: the rig's break-in is read again while it is (never for the header's pill).
+        if (r.methode != "POST") { if (q["panneau"] == "1") cw.vuPanneau(); return cw.json() }
+        val geste = estUnGesteLocal(r, local)
+        when (chemin) {
+            "/api/cw/tx/stop" -> { stopsVus.incrementAndGet(); cw.stop(); return cw.json() }
+            "/api/cw/tx/envoie" -> {
+                val err = cw.envoie(q["m"]?.toIntOrNull()?.minus(1), q["texte"], geste, q["confirme"] == "1", q["wpm"]?.toIntOrNull())
+                return (if (err != null) non(err) else JSONObject().put("ok", true)).put("tx", cw.json())
+            }
+            "/api/cw/tx/reglage" -> {
+                if (!local) return non("ce réglage se change seulement sur le PC de la station")
+                q["wpm"]?.toIntOrNull()?.let { cw.wpm = it }
+                // « Même vitesse »: the speed measured on the station chosen, taken for mine (a setting, nothing sent).
+                q["wpmComme"]?.let { m -> fr.f4ioz.satcombo.cw.emission.VitesseCw.memeVitesse(m.toDoubleOrNull())?.let { cw.wpm = it } ?: return non("pas de vitesse mesurée sur cette station") }
+                q["duree"]?.toIntOrNull()?.let { cw.dureeMaxS = it }
+                // The CW keyed as a tone (the rig's sound, the Pluto): edges and weight, this PC's.
+                q["rampe"]?.toDoubleOrNull()?.let { cw.rampeSonMs = it }
+                q["poids"]?.toIntOrNull()?.let { cw.poidsSon = it }
+                q["ton"]?.toIntOrNull()?.let { cw.tonHz = it }
+                q["sidetone"]?.let { cw.sidetone = it == "1" }
+                q["lui"]?.let { cw.lui = fr.f4ioz.satcombo.domain.MacrosCw.indicatif(it) }
+                // A decoded word clicked: {CALL}/{LUI} when it is shaped like a callsign, and the report from its signal ([ChampsCw]).
+                q["appel"]?.let { m ->
+                    val c = fr.f4ioz.satcombo.cw.emission.ChampsCw.indicatif(m) ?: return non("« " + m.take(16) + " » n'est pas un indicatif").put("tx", cw.json())
+                    cw.lui = c
+                    q["snr"]?.toDoubleOrNull()?.let { cw.rst = fr.f4ioz.satcombo.cw.emission.ChampsCw.rst(it) }
+                }
+                q["nom"]?.let { cw.nom = it }
+                q["qth"]?.let { cw.qth = it }
+                q["nr"]?.toIntOrNull()?.let { cw.nr = it }
+                q["rst"]?.let { cw.rst = it.uppercase().filter { c -> c.isLetterOrDigit() }.take(3).ifBlank { "599" } }
+                // The real keyer is chosen only by a gesture of the page, never by a script.
+                q["simulation"]?.let { v -> if (v == "0" && !geste) return non("la voie réelle se choisit par un clic sur la page de ce PC") else cw.simulation = v != "0" }
+                q["memoire"]?.toIntOrNull()?.let { n -> cw.changeMemoire(n - 1, q["nom"].orEmpty(), q["texteMemoire"].orEmpty()) }
+                // « Break-in pour la CW » (semi, full, ne pas toucher) and « le laisser activé »: this PC's preferences.
+                q["bkcw"]?.toIntOrNull()?.let { cw.breakInCw = it }
+                q["bklaisse"]?.let { cw.breakInLaisse = it == "1" }
+                // The rig's own settings, by a click of this page only: its break-in, the mode of the leg that transmits.
+                q["breakin"]?.toIntOrNull()?.let { n -> cw.regleBreakIn(n, geste)?.let { return non(it).put("tx", cw.json()) } }
+                q["monteecw"]?.let { v -> cw.monteeCw(v == "1", geste)?.let { return non(it).put("tx", cw.json()) } }
+                return cw.json()
+            }
+        }
+        return non("route inconnue")
+    }
+
+    /**
+     * True for a click on this PC's own page: the request comes from this
+     * machine (loopback), carries the page's own `Origin` (a browser always
+     * sends it on a POST; a script without it is refused) and the page's
+     * marker header.
+     */
+    internal fun estUnGesteLocal(r: RequeteHttp.Requete, local: Boolean): Boolean {
+        if (!local || r.methode != "POST") return false
+        val origine = r.entetes["origin"]
+        if (origine.isNullOrBlank() || !SonDistantPc.origineAdmise(origine, r.entetes["host"])) return false
+        return r.entetes["x-satme-geste"] == "clic"
     }
 
     /** A transmission route through the controller's rules, then as before. */
@@ -401,12 +899,13 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
     }
 
     fun demarre() {
+        satCsn   // the S.A.T. watch begins (it asks nothing unless the rotor link is one)
         // A remote controller gone silent: the transmissions stopped within its watchdog; nobody holds once all stopped.
         thread(isDaemon = true, name = "satme-controle-tx") {
             while (socket?.isClosed != true) {
                 runCatching {
                     if (!emetQuelqueChose()) controle.libere()
-                    else controle.perdu()?.let { r -> ft8Tx?.arrete(r); emission?.arrete(r); emissionSstv?.arrete(r); emissionPoste?.relache(r); emissionBe?.relache(r); controle.libere() }
+                    else controle.perdu()?.let { r -> ft8Tx?.arrete(r); emission?.arrete(r); emissionSstv?.arrete(r); emissionPoste?.relache(r); emissionBe?.relache(r); varaSat?.stop(r); controle.libere() }
                 }
                 Thread.sleep(200)
             }
@@ -645,6 +1144,18 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
             else envoie(sortie, "200 OK", "image/jpeg", img)
             return
         }
+        // The key box's programming (editor, previews, own icons): this PC only, checked inside.
+        // Programming is for this PC (its loopback or its own addresses) and the trusted networks (the local VPN) only: Réglages › Boîtier de touches.
+        boitierProg?.let { p ->
+            val peut = boitier?.peutProgrammer(local, c.inetAddress, r.entetes) == true
+            if (chemin.startsWith("/api/boitier/")) {
+                p.sert(r.methode, chemin.removePrefix("/api/boitier/"), q, { RequeteHttp.corps(c.getInputStream(), r, IconesUtilisateur.MAX_OCTETS + 4096L) }, peut)
+                    ?.let { rep -> envoie(sortie, rep.statut, rep.type, rep.corps, rep.entetes); return }
+            }
+            if (chemin == "/api/boitier" && r.methode == "POST" && !peut) {
+                envoie(sortie, "403 Forbidden", "application/json; charset=utf-8", JSONObject().put("ok", false).put("local", false).put("erreur", "réservé à l'opérateur sur place").toString().toByteArray()); return
+            }
+        }
         // The SSTV sheet: its page, and its routes (some POST a template or a picture).
         if (planche != null && (chemin == "/planche" || chemin == "/planche/")) {
             envoie(sortie, "200 OK", "text/html; charset=utf-8", planche.page().toByteArray()); return
@@ -882,6 +1393,23 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
             }
             envoie(sortie, "200 OK", "application/json; charset=utf-8", o.toString().toByteArray()); return
         }
+        // HamDRM images (receive only): the state, the gallery (GET), the switch, the source, a deletion (POST), a file of the gallery.
+        if (chemin == "/api/hamdrm" || chemin == "/api/hamdrm/fichier") {
+            val h = son?.hamdrm
+            if (chemin == "/api/hamdrm/fichier") {
+                val f = h?.fichier(q["nom"].orEmpty())
+                if (f == null) { envoie(sortie, "404 Not Found", "text/plain; charset=utf-8", "introuvable".toByteArray()); return }
+                val type = when (f.extension.lowercase()) { "png" -> "image/png"; "jpg", "jpeg" -> "image/jpeg"; "json" -> "application/json"
+                    "jp2" -> "image/jp2"; else -> "application/octet-stream" }
+                envoieFichier(sortie, r, f, type, if (q["dl"] == "1") "Content-Disposition: attachment; filename=\"${f.name}\"\r\n" else ""); return
+            }
+            val o = when {
+                h == null -> JSONObject().put("present", false)
+                r.methode == "POST" -> h.action(q)
+                else -> h.json().put("galerie", h.galerie()).put("descenteQo100Hz", HamDrmPc.DESCENTE_QO100_HZ)
+            }
+            envoie(sortie, "200 OK", "application/json; charset=utf-8", o.toString().toByteArray()); return
+        }
         // The receive-only iGate: its state (GET) and its settings (POST). The passcode is never given back.
         if (chemin == "/api/igate") {
             val k = igate
@@ -964,6 +1492,8 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
                 chemin == "/api/telemesure/images" -> k.galerie()
                 // The signal views (eye, constellation, tones, bits): their taps subscribed while read.
                 chemin == "/api/telemesure/visu" -> k.visu(q)
+                // The live view: counters of the pass, log, pictures' progress (light, read every second).
+                chemin == "/api/telemesure/direct" -> k.jsonDirect()
                 else -> k.json()
             }
             envoie(sortie, "200 OK", "application/json; charset=utf-8", o.toString().toByteArray()); return
@@ -1009,6 +1539,43 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
         if (r.methode == "POST") moduleRefuse(chemin)?.let { id ->
             val o = JSONObject().put("ok", false).put("module", id).put("erreur", "Module « ${ModulesStation.module(id)?.nom ?: id} » désactivé — l'activer dans Réglages › Modules")
             if (id in FonctionsNonSat.ONGLETS) o.put("nonSat", id)
+            envoie(sortie, "200 OK", "application/json; charset=utf-8", o.toString().toByteArray()); return
+        }
+        // VARA SAT's own page (/vara-sat) and its script: read only; its gestures go to the routes below.
+        if (chemin == fr.f4ioz.satcombo.pc.vara.PageVaraSat.CHEMIN || chemin.startsWith(fr.f4ioz.satcombo.pc.vara.PageVaraSat.CHEMIN + "/")) {
+            val p = fr.f4ioz.satcombo.pc.vara.PageVaraSat.sert(r.methode, chemin)
+            if (p == null) envoie(sortie, "404 Not Found", "text/plain; charset=utf-8", ByteArray(0)) else envoie(sortie, "200 OK", p.type, p.corps)
+            return
+        }
+        // VARA SAT: a GET reads; a POST acts. Opening or lengthening an emission session is a click, through the controller's rules
+        // (one transmission holder, a remote client confirming); STOP is open to anyone.
+        // An attachment of a Winlink message kept here: read only, always saved as a file.
+        if (chemin == "/api/vara/winlink/piece" && r.methode == "GET") {
+            val f = varaSat?.pieceWinlink(q["d"].orEmpty(), q["mid"].orEmpty(), q["n"]?.toIntOrNull() ?: -1)
+            if (f == null) envoie(sortie, "404 Not Found", "text/plain; charset=utf-8", ByteArray(0))
+            else envoie(sortie, "200 OK", "application/octet-stream", f.second, "Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nContent-Disposition: attachment; filename=\"${fr.f4ioz.satcombo.pc.vara.Tm1.propre(f.first)}\"\r\n")
+            return
+        }
+        // A file of a VARA link (a picture shows while it comes; « telecharge » saves it): read only.
+        if (chemin == "/api/vara/fichier" && r.methode == "GET") {
+            val f = varaSat?.fichier(q["id"].orEmpty())
+            if (f == null) envoie(sortie, "404 Not Found", "text/plain; charset=utf-8", ByteArray(0))
+            else envoie(sortie, "200 OK", if (q["telecharge"] == "1") "application/octet-stream" else f.first, f.second,
+                "Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\n" + (if (q["telecharge"] == "1" || f.first != "image/jpeg") "Content-Disposition: attachment; filename=\"${f.third.filter { it.code in 32..126 && it != '"' }}\"\r\n" else ""))
+            return
+        }
+        if (chemin == "/api/vara" || chemin.startsWith("/api/vara/")) {
+            val v = varaSat
+            val cl = fr.f4ioz.satcombo.datv.ControleEmission.Client(q["client"].orEmpty().take(40).ifBlank { "ip:" + c.inetAddress?.hostAddress }, !local, c.inetAddress?.hostAddress.orEmpty())
+            val o = if (v == null) JSONObject().put("ok", false).put("absent", true) else runCatching {
+                val emi = r.methode == "POST" && chemin in fr.f4ioz.satcombo.pc.vara.VaraSatPc.ROUTES_EMISSION
+                val refus = if (emi) controle.refus(cl, emetQuelqueChose() && !v.sessionOuverte) else null
+                if (refus != null) JSONObject().put("ok", false).put("erreur", refus)
+                else v.sert(chemin, r.methode, q, cl.distant, cl.adresse) { RequeteHttp.corps(c.getInputStream(), r, fr.f4ioz.satcombo.pc.vara.VaraSatPc.CORPS_MAX) }.also { j ->
+                    if (j.optBoolean("ok") && (chemin.endsWith("/session/ouvre") || chemin.endsWith("/winlink/connecte"))) controle.prend(cl, "VARA SAT")
+                    if (chemin.endsWith("/session/stop") && !emetQuelqueChose()) controle.libere()
+                }
+            }.getOrElse { JSONObject().put("ok", false).put("erreur", it.message ?: "erreur") }
             envoie(sortie, "200 OK", "application/json; charset=utf-8", o.toString().toByteArray()); return
         }
         // The antenna polarisation switch: a GET reads, a POST acts (relays only, never a transmission).
@@ -1086,6 +1653,17 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
                     cw.sert(chemin, r.methode) { k -> f[k] ?: q[k].orEmpty() }
                 }
             } ?: fr.f4ioz.satcombo.demo.ReponseWeb("200 OK", "application/json; charset=utf-8", "{\"ok\":false,\"absent\":true}".toByteArray())
+            envoie(sortie, rep.statut, rep.type, rep.corps, rep.entetes); return
+        }
+        // The optional AI engines: their state, installing, cancelling, uninstalling (a POST from this page's origin or a local
+        // tool without one, e.g. installe-satme.sh's curl).
+        if (chemin == "/api/moteurs-ia" || chemin.startsWith("/api/moteurs-ia/")) {
+            val rep = when {
+                moteursIa == null -> fr.f4ioz.satcombo.demo.ReponseWeb("200 OK", "application/json; charset=utf-8", "{\"ok\":false,\"absent\":true}".toByteArray())
+                r.methode == "POST" && !SonDistantPc.origineAdmise(r.entetes["origin"], r.entetes["host"]) ->
+                    fr.f4ioz.satcombo.demo.ReponseWeb("200 OK", "application/json; charset=utf-8", "{\"ok\":false,\"erreur\":\"origine refusée\"}".toByteArray())
+                else -> moteursIa!!.sert(chemin, r.methode) { q[it].orEmpty() }
+            }
             envoie(sortie, rep.statut, rep.type, rep.corps, rep.entetes); return
         }
         // The SSTV options: the settings, the live quality, a picture's QSL, the ARISS award pack (downloads only).
@@ -1187,6 +1765,57 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
             }
             envoie(sortie, "200 OK", "application/json; charset=utf-8", o.toString().toByteArray()); return
         }
+        // The rig's CAT functions (lot « postes-pc »): the table of the rig in use read economically, a setting written and read back. The session gate above
+        // decides who may ask (this PC, or a logged-in remote). Transmit-side ones (power, microphone…) have their own route, a ceiling and a journal; none keys.
+        if (chemin == "/api/poste/profils" && r.methode == "GET") {
+            envoie(sortie, "200 OK", "application/json; charset=utf-8", JSONObject().put("ok", true).put("modele", station.etat.value.catModele)
+                .put("profils", station.profilsCatJson()).put("son", memoirePoste?.versJson() ?: JSONObject()).toString().toByteArray()); return
+        }
+        // « Oublier » a rig's memory (its port, speed and sound): from this PC's page or a logged-in session, nothing else changes.
+        if (chemin == "/api/poste/oublie" && r.methode == "POST") {
+            val m = q["modele"].orEmpty()
+            val o = if (m !in StationPc.MODELES) JSONObject().put("ok", false).put("erreur", "poste inconnu")
+                else { memoirePoste?.oublie(m) ?: station.oublieProfilCat(m); JSONObject().put("ok", true) }
+            envoie(sortie, "200 OK", "application/json; charset=utf-8", o.toString().toByteArray()); return
+        }
+        // « Associer » a rig and its sound cards on purpose, connected or not: written in its memory; applied now only when it is the rig connected.
+        if (chemin == "/api/poste/son" && r.methode == "POST") {
+            val o = memoirePoste?.associe(q["modele"].orEmpty(), q["entree"].orEmpty(), q["sortie"].orEmpty())
+                ?: JSONObject().put("ok", false).put("erreur", "mémoire des postes indisponible")
+            envoie(sortie, "200 OK", "application/json; charset=utf-8", o.toString().toByteArray()); return
+        }
+        if (chemin == "/api/poste/fonctions" || chemin == "/api/poste/fonction" || chemin == "/api/poste/fonction/emission" || chemin == "/api/poste/fonctions/journal") {
+            val o = when {
+                chemin == "/api/poste/fonctions/journal" -> fonctionsPoste.journalJson()
+                r.methode == "GET" && chemin == "/api/poste/fonctions" ->
+                    fonctionsPoste.json(q["g"]?.split(',')?.mapNotNull { fr.f4ioz.satcombo.cat.fonctions.Groupe.de(it.trim()) }?.toSet()?.takeIf { it.isNotEmpty() },
+                        q["compact"] == "1", q["frais"] == "1")
+                r.methode != "POST" || chemin == "/api/poste/fonctions" -> JSONObject().put("ok", false).put("erreur", "méthode refusée")
+                !SonDistantPc.origineAdmise(r.entetes["origin"], r.entetes["host"]) -> JSONObject().put("ok", false).put("erreur", "origine refusée")
+                else -> fonctionsPoste.ecris(q["id"], q["v"], chemin.endsWith("/emission"), local, if (local) "ici" else "réseau")
+            }
+            envoie(sortie, "200 OK", "application/json; charset=utf-8", o.toString().toByteArray()); return
+        }
+        // The manual dial: its state (GET); a receive tuning, the hand taken or given back, the memories (POST, this page's own origin).
+        if (chemin == "/api/poste/cadran") {
+            val o = when {
+                r.methode == "GET" -> cadranPoste.json()
+                r.methode != "POST" -> JSONObject().put("ok", false).put("erreur", "méthode refusée")
+                !SonDistantPc.origineAdmise(r.entetes["origin"], r.entetes["host"]) -> JSONObject().put("ok", false).put("erreur", "origine refusée")
+                else -> runCatching { cadranPoste.action(q) }.getOrElse { JSONObject().put("ok", false).put("erreur", it.message ?: "erreur") }
+            }
+            envoie(sortie, "200 OK", "application/json; charset=utf-8", o.toString().toByteArray()); return
+        }
+        // « Direct (sans satellite) »: its state (GET); taken or left (POST, this page's own origin). Nothing here transmits.
+        if (chemin == "/api/direct") {
+            val o = when {
+                r.methode == "GET" -> modeDirect.json()
+                r.methode != "POST" -> JSONObject().put("ok", false).put("erreur", "méthode refusée")
+                !SonDistantPc.origineAdmise(r.entetes["origin"], r.entetes["host"]) -> JSONObject().put("ok", false).put("erreur", "origine refusée")
+                else -> runCatching { modeDirect.action(q) }.getOrElse { JSONObject().put("ok", false).put("erreur", it.message ?: "erreur") }
+            }
+            envoie(sortie, "200 OK", "application/json; charset=utf-8", o.toString().toByteArray()); return
+        }
         // The IC-9700's TX panel: its state, its settings and power (POST), a TX capture to learn from (this PC only).
         if (chemin == "/api/poste/emission" || chemin == "/api/poste/emission/reglage" || chemin == "/api/poste/emission/trace") {
             val p = emissionPoste
@@ -1197,6 +1826,8 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
                     else RequeteHttp.corps(c.getInputStream(), r, IcomReseauPc.TRACE_MAX)?.let { p.apprendsTrace(it) }
                         ?: JSONObject().put("ok", false).put("erreur", "fichier trop gros (50 Mo au plus) ou coupé")
                 r.methode == "POST" -> p.reglage(q, local).let { res -> if (res.optBoolean("ok")) p.json(q["client"]).put("local", local) else res }
+                // « Sorties vues » (read only): the playback mixers and their formats, to copy when the sound to the rig does not open.
+                "sorties" in q -> JSONObject().put("ok", true).put("texte", p.diagnosticSorties())
                 else -> p.json(q["client"]).put("local", local)
             }
             envoie(sortie, "200 OK", "application/json; charset=utf-8", o.toString().toByteArray()); return
@@ -1213,21 +1844,130 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
         }
         // FT8/FT4 on the air: its state (GET; the page's « still there » with vie=1), its settings and actions (POST).
         // A contact started (CQ, an answer, enable) goes through the controller's rules; STOP (arret) from anyone.
+        // Automatic APRS (the lock, its options, STOP): ticked from this PC's own page only, locked again by anyone.
+        // The clock's screen for the page's emulation (32×8 colours).
+        if (chemin == "/api/horloge/ecran") {
+            envoie(sortie, "200 OK", "application/json; charset=utf-8", (horloge?.ecran() ?: "[]").toByteArray()); return
+        }
+        // The Yeelight light strip: its settings and orders, this PC's own page only (reading is open).
+        if (chemin == "/api/led") {
+            val b = bandeLed
+            val o = when {
+                b == null -> JSONObject().put("present", false)
+                r.methode == "POST" -> runCatching { b.action(q, local) }.getOrElse { JSONObject().put("ok", false).put("erreur", it.message ?: "erreur") }
+                else -> b.json()
+            }
+            envoie(sortie, "200 OK", "application/json; charset=utf-8", o.toString().toByteArray()); return
+        }
+        // The Ulanzi TC001 clock (AWTRIX 3): its settings and orders, this PC's own page only (reading is open).
+        if (chemin == "/api/horloge") {
+            val h = horloge
+            val o = when {
+                h == null -> JSONObject().put("present", false)
+                r.methode == "POST" -> runCatching { h.action(q, local) }.getOrElse { JSONObject().put("ok", false).put("erreur", it.message ?: "erreur") }
+                else -> h.json()
+            }
+            envoie(sortie, "200 OK", "application/json; charset=utf-8", o.toString().toByteArray()); return
+        }
+        // APRS OTA (aprsota.org): its session read from the bot's messages; every frame it sends is one click of this PC's page.
+        if (chemin == "/api/aprs/ota") {
+            envoie(sortie, "200 OK", "application/json; charset=utf-8", otaRoute(r, q, local).toString().toByteArray()); return
+        }
+        if (chemin == "/api/aprs/chemins") {
+            envoie(sortie, "200 OK", "application/json; charset=utf-8", cheminsRoute(r, q, local).toString().toByteArray()); return
+        }
+        if (chemin == "/api/lieux") {
+            envoie(sortie, "200 OK", "application/json; charset=utf-8", lieuxRoute(r, q, local).toString().toByteArray()); return
+        }
+        if (chemin == "/api/aprs/album") {
+            envoie(sortie, "200 OK", "application/json; charset=utf-8", albumRoute().toString().toByteArray()); return
+        }
+        if (chemin == "/api/aprs/defis") {
+            envoie(sortie, "200 OK", "application/json; charset=utf-8", defisRoute().toString().toByteArray()); return
+        }
+        if (chemin == "/api/aprs/telemesure") {
+            envoie(sortie, "200 OK", "application/json; charset=utf-8", telemesureRoute(q).toString().toByteArray()); return
+        }
+        if (chemin == "/api/aprs/preuve") {
+            val p = preuveAprs
+            if (p != null && r.methode == "POST") q["actif"]?.let { p.actif = it == "1" }
+            envoie(sortie, "200 OK", "application/json; charset=utf-8", (p?.json() ?: JSONObject().put("absent", true)).toString().toByteArray()); return
+        }
+        if (chemin == "/api/aprs/assistant") {
+            val o = if (r.methode == "POST" && q["noter"] != null) aprsAssistantNote(q["noter"].orEmpty(), q["force"] == "1") else aprsAssistant()
+            envoie(sortie, "200 OK", "application/json; charset=utf-8", o.toString().toByteArray()); return
+        }
+        if (chemin == "/api/aprs/relecture") {
+            val a = relectureAprs
+            val o = when {
+                a == null -> JSONObject().put("ok", false).put("absent", true)
+                r.methode != "POST" -> a.json()
+                q["arret"] == "1" -> { a.arrete(); a.json() }
+                else -> {
+                    val h = q["h"]?.toIntOrNull()?.coerceIn(0, 24 * 366) ?: 0
+                    val sat = q["sat"].orEmpty().ifBlank { "*" }
+                    val refus = if (h == 0) a.lanceDernier(sat) else a.lance(sat, System.currentTimeMillis() - h * 3_600_000L, q["tout"] == "1")
+                    a.json().also { if (refus != null) it.put("ok", false).put("erreur", refus) }
+                }
+            }
+            envoie(sortie, "200 OK", "application/json; charset=utf-8", o.toString().toByteArray()); return
+        }
+        if (chemin == "/api/aprs/auto") {
+            val a = aprsAuto
+            val o = when {
+                a == null -> JSONObject().put("ok", false).put("absent", true)
+                r.methode != "POST" -> a.json()
+                else -> { if (q["arret"] == "1") stopsVus.incrementAndGet(); a.applique(q, local) }
+            }
+            envoie(sortie, "200 OK", "application/json; charset=utf-8", o.toString().toByteArray()); return
+        }
         if (chemin == "/api/ft8/tx") {
             val f = ft8Tx
             val cl = fr.f4ioz.satcombo.datv.ControleEmission.Client(q["client"].orEmpty().take(40).ifBlank { "ip:" + c.inetAddress?.hostAddress },
                 !local, c.inetAddress?.hostAddress.orEmpty())
             val o = when {
                 f == null -> JSONObject().put("ok", false).put("absent", true)
-                r.methode != "POST" -> { if (q["vie"] == "1" && f.arme && controle.vie(cl)) f.vie(); f.json().put("controle", controle.json(cl)) }
-                q["arret"] == "1" -> { f.arrete(if (cl.distant) "arrêt demandé depuis un autre appareil" else "arrêt demandé"); f.json() }
+                r.methode != "POST" && q["conv"] == "1" -> f.conversationsJson(q["miens"] == "1")
+                // The bargraph's level (ten times a second while sending): never counts as the page being there.
+                r.methode != "POST" && q["niv"] == "1" -> f.niveauJson()
+                // « Vérifier la chaîne son »: read only, from anyone (the same page over the network).
+                r.methode == "POST" && q["verifieSon"] == "1" -> { f.lanceDiagnostic("vérification demandée"); f.json() }
+                // A fix of the PC's card or mixer, « Remettre comme avant »: this PC's page only (they change this PC's sound settings).
+                r.methode == "POST" && q["corrigeSon"] != null -> if (cl.distant) JSONObject().put("ok", false).put("erreur", "cette correction se fait sur le PC de la station")
+                    else { val err = f.corrigeSon(q["corrigeSon"].orEmpty()); f.json().also { if (err != null) it.put("ok", false).put("erreur", err) } }
+                r.methode != "POST" -> { if (q["vie"] == "1" && (f.arme || f.attend || f.autoActif || f.reglageEnCours || f.testSon.actif) && controle.vie(cl)) f.vie(); f.json().put("controle", controle.json(cl)) }
+                q["arret"] == "1" -> { stopsVus.incrementAndGet(); f.arrete(if (cl.distant) "arrêt demandé depuis un autre appareil" else "arrêt demandé"); f.json() }
                 q["actif"] == "0" -> { f.active(false); f.json() }
-                q["cq"] == "1" || q["repond"] != null || q["actif"] == "1" -> controle.refus(cl, emetQuelqueChose())
+                // « Abandonner »: the contact dropped, nothing armed (the safe direction, from anyone).
+                q["abandon"] == "1" -> { f.abandonne(); f.json() }
+                // Where our transmission starts (read from our own signal heard again): a value in ms, « mesure » (the whole measure), « 0 »; and « auto ». This PC's page only.
+                q["calage"] != null || q["calageAuto"] != null || q["calageFreqAuto"] != null || q["calageFreq"] != null -> {
+                    if (cl.distant) JSONObject().put("ok", false).put("erreur", "ce réglage se fait depuis la page de ce PC, pas à distance")
+                    else {
+                        q["calageAuto"]?.let { f.calageAuto = it == "1" }
+                        q["calageFreqAuto"]?.let { f.calageFreqAuto = it == "1" }
+                        if (q["calageFreq"] == "0") f.remetCalageFreq()
+                        val err = q["calage"]?.let { v -> if (v == "mesure") f.appliqueMesure(true) else f.poseCalageTx(v.toLongOrNull() ?: 0L, true) }
+                        f.json().also { if (err != null) it.put("ok", false).put("erreur", err) }
+                    }
+                }
+                // « Appeler tout seul un CQ d'un nouveau pays / locator »: ticked from this PC's own page only, as the automation's box; unticked by anyone.
+                (q["acp"] == "1" || q["acc"] == "1") && cl.distant -> f.json().put("ok", false).put("erreur", "l'appel automatique d'un CQ se coche depuis la page de ce PC, pas à distance")
+                // The « Émission automatique » box: ticked from this PC's own page only, unticked by anyone.
+                q["auto"] != null -> { val err = f.metAuto(q["auto"] == "1", !cl.distant); f.json().also { if (err != null) it.put("ok", false).put("erreur", err) } }
+                // « Tester en émission »: keys the rig (through « Régler le niveau ») and may change this PC's card and volume: this PC's page only.
+                q["testeSon"] == "1" && cl.distant -> JSONObject().put("ok", false).put("erreur", "le test en émission se lance depuis la page du PC de la station")
+                q["cq"] == "1" || q["repond"] != null || q["appelle"] != null || q["suivant"] == "1" || q["actif"] == "1" || q["tune"] == "1" || q["regleNiveau"] == "1" || q["testeSon"] == "1" -> controle.refus(cl, emetQuelqueChose())
                     ?.let { JSONObject().put("ok", false).put("erreur", it).put("controle", controle.json(cl)) } ?: run {
                     val err = runCatching {
                         when {
                             q["cq"] == "1" -> f.appelleCq()
                             q["actif"] == "1" -> f.active(true)
+                            q["tune"] == "1" -> f.tune()
+                            q["regleNiveau"] == "1" -> f.regleNiveau(usbMod50 = q["usbMod50"] == "1")
+                            q["testeSon"] == "1" -> f.demarreTestSon()
+                            q["appelle"] != null -> f.appelleStation(q["appelle"].orEmpty(), q["loc"].orEmpty())
+                            q["suivant"] == "1" -> f.suivant()
                             else -> f.repond(recuFt8(q, son?.ft8?.mode ?: "FT8"))
                         }
                     }.getOrElse { it.message ?: "erreur" }
@@ -1239,7 +1979,7 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
             envoie(sortie, "200 OK", "application/json; charset=utf-8", o.toString().toByteArray()); return
         }
         // « Trafic satellite »: its state (GET; the page's « still there » with vie=1), a voice memory recorded (POST body),
-        // its settings (POST, nothing keyed), an over or the beacon armed (POST joue=1, through the controller's rules), STOP from anyone.
+        // its settings (POST, nothing keyed), an over (POST joue=1, through the controller's rules), STOP from anyone.
         if (chemin == "/api/trafic-sat" || chemin == "/api/trafic-sat/voix") {
             val f = traficLeo
             val cl = fr.f4ioz.satcombo.datv.ControleEmission.Client(q["client"].orEmpty().take(40).ifBlank { "ip:" + c.inetAddress?.hostAddress },
@@ -1253,11 +1993,14 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
                     f.json().also { if (err != null) it.put("ok", false).put("erreur", err) }
                 }
                 r.methode != "POST" -> {
-                    if (q["vie"] == "1" && (!(f.emet || f.balise.armee) || controle.vie(cl))) f.vie()
+                    if (q["vie"] == "1" && (!f.emet || controle.vie(cl))) f.vie()
                     f.json().put("controle", controle.json(cl))
                 }
-                q["arret"] == "1" -> { f.arrete(if (cl.distant) "arrêt demandé depuis un autre appareil" else "arrêt demandé"); f.balise.desarme()
+                q["arret"] == "1" -> { f.arrete(if (cl.distant) "arrêt demandé depuis un autre appareil" else "arrêt demandé")
                     if (!emetQuelqueChose()) controle.libere(); f.json() }
+                // « Direct (sans satellite) »: a frame on the ground leaves from a click on this PC's own page only.
+                q["joue"] == "1" && q["aprsDirect"] != null && !estUnGesteLocal(r, local) ->
+                    JSONObject().put("ok", false).put("erreur", "APRS terrestre : seulement par un clic sur la page du PC de la station")
                 q["joue"] == "1" -> controle.refus(cl, emetQuelqueChose())
                     ?.let { JSONObject().put("ok", false).put("erreur", it).put("controle", controle.json(cl)) } ?: run {
                     f.vie()
@@ -1278,6 +2021,57 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
         // The modules switched from another site's page open in the same browser: refused, as Démarrage's settings are.
         if (r.methode == "POST" && (chemin == "/api/modules" || chemin == "/api/nonsat") && !SonDistantPc.origineAdmise(r.entetes["origin"], r.entetes["host"])) {
             envoie(sortie, "403 Forbidden", "application/json; charset=utf-8", JSONObject().put("ok", false).put("erreur", "origine refusée").toString().toByteArray()); return
+        }
+        // EME: JT65 heard (settings from this PC only) and sent (disarmed, simulated, a click for a message, STOP from anyone).
+        if (chemin == "/api/eme/jt65") {
+            val rx = jt65
+            val o = if (rx == null) JSONObject().put("ok", false).put("absent", true) else {
+                if (r.methode == "POST") {
+                    if (!local) { envoie(sortie, "403 Forbidden", "application/json; charset=utf-8", JSONObject().put("ok", false).put("erreur", "ce réglage se change seulement sur le PC de la station").toString().toByteArray()); return }
+                    q["actif"]?.let { rx.actif = it == "1"; if (it == "1") son?.assureSource() }
+                    q["sousMode"]?.toIntOrNull()?.let { rx.sousMode = it }
+                    q["dx"]?.let { rx.dxDemande = it.trim().uppercase().take(12) }
+                }
+                rx.json()
+            }
+            envoie(sortie, "200 OK", "application/json; charset=utf-8", o.toString().toByteArray()); return
+        }
+        if (chemin == "/api/eme/doppler" || chemin == "/api/eme/echo" || chemin == "/api/eme/qso" || chemin == "/api/eme/liaison") {
+            val o = when (chemin) { "/api/eme/doppler" -> emeDopplerRoute(r, q, local); "/api/eme/echo" -> emeEchoRoute(r, q, local)
+                "/api/eme/liaison" -> fr.f4ioz.satcombo.demo.ApiEme.liaison(q); else -> emeQsoRoute(r, q, local) }
+            envoie(sortie, if (o.optBoolean("interdit")) "403 Forbidden" else "200 OK", "application/json; charset=utf-8", o.toString().toByteArray()); return
+        }
+        if (chemin == "/api/eme/tx") {
+            envoie(sortie, "200 OK", "application/json; charset=utf-8", emeTxRoute(r, q, local).toString().toByteArray()); return
+        }
+        // The CW keyed on the rig (read only: its side tone, or the key on a serial line): settings from this PC only.
+        if (chemin == "/api/cw/cle") {
+            val m = manipCw
+            val o = if (m == null) JSONObject().put("ok", false).put("absent", true) else {
+                if (r.methode == "POST") {
+                    if (!local) { envoie(sortie, "403 Forbidden", "application/json; charset=utf-8", JSONObject().put("ok", false).put("erreur", "ce réglage se change seulement sur le PC de la station").toString().toByteArray()); return }
+                    q["source"]?.let { m.source = it }
+                    q["port"]?.let { m.port = it }
+                    q["ligne"]?.let { m.ligne = it }
+                    q["inverse"]?.let { m.inverse = it == "1" }
+                    q["ton"]?.toIntOrNull()?.let { m.tonHz = it }
+                    if (q["efface"] == "1") m.efface()
+                }
+                m.json(q["ports"] != "0")
+            }
+            envoie(sortie, "200 OK", "application/json; charset=utf-8", o.toString().toByteArray()); return
+        }
+        // CW on the air (the CW tab): the same arming, one message per gesture, STOP from anyone.
+        if (chemin.startsWith("/api/cw/tx")) {
+            envoie(sortie, "200 OK", "application/json; charset=utf-8", cwTxRoute(chemin, r, q, local).toString().toByteArray()); return
+        }
+        // « Aligner la montée »: the echo measured, a shift proposed. Every action is a click of this PC's own page; reading it is free.
+        if (chemin == "/api/alignement") {
+            envoie(sortie, "200 OK", "application/json; charset=utf-8", alignementRoute(r, q, local, c.inetAddress?.hostAddress.orEmpty()).toString().toByteArray()); return
+        }
+        // The TH-D72's APRS (its KISS TNC keys itself): one frame per click on this PC's own page.
+        if (chemin == "/api/kiss/emet") {
+            envoie(sortie, "200 OK", "application/json; charset=utf-8", kissTx(chemin, r, q, local).toString().toByteArray()); return
         }
         // Another program on this PC sharing the rig and the mast through SatMe-PC: its own routes, refused near a pass.
         if (r.methode == "POST" && chemin in ROUTES_PARTAGE) {
@@ -1307,6 +2101,20 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
             // Every tab here but the functions not about satellites left unticked; the phone offers some of them.
             "/api/capacites" -> envoie(sortie, "200 OK", "application/json; charset=utf-8", capacites().toString().toByteArray())
             "/api/etat" -> envoie(sortie, "200 OK", "application/json; charset=utf-8", etat().toString().toByteArray())
+            // The last commands sent to the TS-2000 and what it answered (read only): to see what the real rig says.
+            "/api/ts2000/trace" -> envoie(sortie, "200 OK", "application/json; charset=utf-8", JSONObject().apply {
+                val l = station.lienTs2000Cat()
+                put("ouvert", l?.isOpen == true)
+                put("dernierRefus", l?.dernierRefus ?: "")
+                put("commandes", org.json.JSONArray(l?.trace() ?: emptyList<String>()))
+            }.toString().toByteArray())
+            // The IC-9700 read for another program on this PC, receive only: dial, mode, S-meter; the rig's scope (USB).
+            "/api/poste/lecture", "/api/poste/spectre" -> {
+                if (!SonDistantPc.origineAdmise(r.entetes["origin"], r.entetes["host"])) {
+                    envoie(sortie, "403 Forbidden", "application/json; charset=utf-8", JSONObject().put("ok", false).put("erreur", "origine refusée").toString().toByteArray()); return
+                }
+                envoie(sortie, "200 OK", "application/json; charset=utf-8", lecturePoste(chemin == "/api/poste/spectre", q).toString().toByteArray())
+            }
             // This SatMe-PC's start: a page left open sees a new one (updated, restarted) and reloads, never while transmitting.
             "/api/lancement" -> envoie(sortie, "200 OK", "application/json; charset=utf-8",
                 JSONObject().put("id", lancement).put("emet", emetQuelqueChose()).toString().toByteArray())
@@ -1320,6 +2128,8 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
             // The USB knob: its state; the page's tab told at each reading (the « Auto » target follows it).
             "/api/annonces" -> envoie(sortie, "200 OK", "application/json; charset=utf-8",
                 (annonces?.json() ?: JSONObject().put("absent", true)).toString().toByteArray())
+            "/api/boitier" -> envoie(sortie, "200 OK", "application/json; charset=utf-8",
+                (boitier?.let { b -> runCatching { b.json() }.getOrNull() } ?: JSONObject().put("absent", true)).toString().toByteArray())
             "/api/molette" -> envoie(sortie, "200 OK", "application/json; charset=utf-8",
                 (molette?.let { m -> m.contextePage(q["ctx"]); m.json() } ?: JSONObject().put("absent", true)).toString().toByteArray())
             // The Doppler/CAT log: on or not, the last files (downloaded from the journal's route).
@@ -1327,7 +2137,21 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
                 .put("detaille", spectreJournal?.actif ?: false)
                 .put("fichiers", JSONArray(station.journauxDoppler().take(8).map { JSONObject().put("nom", it.name).put("taille", it.length()) }))
                 .toString().toByteArray())
-            "/api/passages" -> envoie(sortie, "200 OK", "application/json; charset=utf-8", JsonPc.passages(station).toString().toByteArray())
+            // The Facile interface's badges (FM, SSB, CW, SSTV) of every satellite, from the transmitters already known; read only.
+            "/api/modes" -> envoie(sortie, "200 OK", "application/json; charset=utf-8", fr.f4ioz.satcombo.demo.FacilePagePc.modesJson(station.emetteursConnus()).toString().toByteArray())
+            // The log is only read when a sked is announced: without one, no pass can be marked as worth it.
+            "/api/passages" -> envoie(sortie, "200 OK", "application/json; charset=utf-8", JsonPc.passages(station,
+                carnet?.takeIf { station.etat.value.skeds.isNotEmpty() }
+                    ?.let { c -> runCatching { fr.f4ioz.satcombo.domain.PassagesRecommandes.acquis(c.contacts()) }.getOrNull() }).toString().toByteArray())
+            // The followed satellite's passes of the next 3 days, by day (read only; `decalage` = the browser's offset in minutes).
+            "/api/suivi/passages" -> envoie(sortie, "200 OK", "application/json; charset=utf-8",
+                JsonPc.suiviPassages3j(station, q["decalage"]?.toIntOrNull() ?: 0).toString().toByteArray())
+            // « Prêt pour le passage »: read only, nothing is started from here.
+            "/api/passage/pret" -> envoie(sortie, "200 OK", "application/json; charset=utf-8", pretPassage().toString().toByteArray())
+            // One pass of the lists looked at before it happens (its sky path, its figures): read only, nothing is followed nor tuned.
+            "/api/passage/apercu" -> envoie(sortie, "200 OK", "application/json; charset=utf-8",
+                (station.apercuPassage(q["catnum"]?.toIntOrNull() ?: 0, q["aos"]?.toLongOrNull() ?: 0L)
+                    ?: JSONObject().put("ok", false).put("erreur", "passage inconnu")).toString().toByteArray())
             // The mast's plan for the pass followed or next (a preview without a mast), and a contact's pass as the mast went.
             "/api/rotor/plan" -> envoie(sortie, "200 OK", "application/json; charset=utf-8",
                 fr.f4ioz.satcombo.demo.ApiRotorPlan.plan(station.stationRotor.apercuPlan(), station.stationRotor.etat.value).toString().toByteArray())
@@ -1354,7 +2178,7 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
             }
             // The signals on the transponder, each judged (BLU, CW, FT8…): asking is what keeps the analysis on.
             "/api/qo100/signaux" -> envoie(sortie, "200 OK", "application/json; charset=utf-8",
-                (qo100?.signaux?.let { it.demande(); it.json() } ?: JSONObject().put("actif", false).put("absent", true)).toString().toByteArray())
+                (qo100?.signaux?.let { it.demande(); signauxQo100(it) } ?: JSONObject().put("actif", false).put("absent", true)).toString().toByteArray())
             "/api/qo100/trafic" -> envoie(sortie, "200 OK", "application/json; charset=utf-8",
                 (trafic?.json() ?: JSONObject().put("absent", true)).toString().toByteArray())
             // The Sun behind QO-100: the outages to come, the one under way (read only; for the page and a web site).
@@ -1363,6 +2187,8 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
                 val moi = station.settings.callsign
                 fr.f4ioz.satcombo.aprs.MessagesAprs.json(fr.f4ioz.satcombo.aprs.MessagesAprs.boite(a.paquets, moi), moi)
             } ?: JSONObject().put("present", false).put("messages", JSONArray())).toString().toByteArray())
+            // What the APRS transmit card needs: Thursday's net, its messages, the messages sent and their acknowledgements, the ISS pass.
+            "/api/aprs/emission" -> envoie(sortie, "200 OK", "application/json; charset=utf-8", JsonPc.aprsEmission(station, son?.aprs?.paquets.orEmpty()).toString().toByteArray())
             "/api/frequences" -> envoie(sortie, "200 OK", "application/json; charset=utf-8", frequences.json().toString().toByteArray())
             "/api/frequences/doppler.sqf" -> envoie(sortie, "200 OK", "text/plain; charset=windows-1252", frequences.sqf(q["quoi"]).toByteArray(charset("windows-1252")),
                 "Content-Disposition: attachment; filename=\"Doppler.SQF\"\r\n")
@@ -1373,6 +2199,47 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
             "/api/frequences/trsp.zip" -> envoie(sortie, "200 OK", "application/zip", frequences.trspZip(q["quoi"]),
                 "Content-Disposition: attachment; filename=\"satme-trsp.zip\"\r\n")
             "/api/iss/visible" -> envoie(sortie, "200 OK", "application/json; charset=utf-8", issVisible.json(q["jours"]?.toIntOrNull() ?: 3).toString().toByteArray())
+            // The EME tab: the Moon followed (a calculation only).
+            "/api/eme" -> {
+                val o = station.etat.value.observateur
+                val j = if (o == null) fr.f4ioz.satcombo.demo.ApiEme.sansPosition()
+                    else fr.f4ioz.satcombo.demo.ApiEme.json(o.latDeg, o.lonDeg, o.altMeters, System.currentTimeMillis(), q["bande"]?.toDoubleOrNull() ?: 144.0,
+                        q["elmin"]?.toDoubleOrNull() ?: 10.0, station.etat.value.locator, q["dx"].orEmpty())
+                envoie(sortie, "200 OK", "application/json; charset=utf-8", j.toString().toByteArray())
+            }
+            // The EME planner (14, 30 or 90 days, a tenth of a second to compute): a calculation only.
+            "/api/eme/plan" -> {
+                val o = station.etat.value.observateur
+                val j = if (o == null) fr.f4ioz.satcombo.demo.ApiEme.sansPosition()
+                    else fr.f4ioz.satcombo.demo.ApiEme.plan(o.latDeg, o.lonDeg, o.altMeters, System.currentTimeMillis(), q["jours"]?.toIntOrNull() ?: 30,
+                        q["bande"]?.toDoubleOrNull() ?: 144.0, q["elmin"]?.toDoubleOrNull() ?: 10.0, q["dx"].orEmpty(), java.time.ZoneId.systemDefault(),
+                        fr.f4ioz.satcombo.demo.ApiEme.stationLiaison(q))
+                envoie(sortie, "200 OK", "application/json; charset=utf-8", j.toString().toByteArray())
+            }
+            // One EME schedule into a calendar (the passes' own writer).
+            "/api/eme/sked.ics" -> {
+                val o = station.etat.value.observateur
+                val d = q["debut"]?.toLongOrNull(); val f = q["fin"]?.toLongOrNull()
+                if (o == null || d == null || f == null) envoie(sortie, "400 Bad Request", "text/plain; charset=utf-8", "position ou fenêtre manquante".toByteArray())
+                else envoie(sortie, "200 OK", fr.f4ioz.satcombo.domain.CalendrierPassages.TYPE,
+                    fr.f4ioz.satcombo.demo.ApiEme.skedIcs(o.latDeg, o.lonDeg, o.altMeters, d, f, q["bande"]?.toDoubleOrNull() ?: 144.0, q["dx"].orEmpty(),
+                        System.currentTimeMillis()).toByteArray(),
+                    "Content-Disposition: attachment; filename=\"satme-sked-eme-" + java.text.SimpleDateFormat("yyyyMMdd-HHmm", java.util.Locale.US)
+                        .apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.format(java.util.Date(d)) + ".ics\"\r\n")
+            }
+            // The Moon's rises and sets beside the passes (information rows only: never a pass, a reminder or the agenda).
+            "/api/eme/levers" -> {
+                val o = station.etat.value.observateur
+                val j = if (o == null) fr.f4ioz.satcombo.demo.ApiEme.sansPosition()
+                    else fr.f4ioz.satcombo.demo.ApiEme.levers(o.latDeg, o.lonDeg, o.altMeters, System.currentTimeMillis(), q["elmin"]?.toDoubleOrNull() ?: 0.0)
+                envoie(sortie, "200 OK", "application/json; charset=utf-8", j.toString().toByteArray())
+            }
+            // The Moon on the shared map (only fetched while its box is ticked).
+            "/api/eme/carte" -> {
+                val o = station.etat.value.observateur
+                envoie(sortie, "200 OK", "application/json; charset=utf-8", fr.f4ioz.satcombo.demo.ApiEme.carte(o?.latDeg, o?.lonDeg, o?.altMeters ?: 0.0,
+                    System.currentTimeMillis(), q["dx"].orEmpty()).toString().toByteArray())
+            }
             "/api/rotor/astre" -> envoie(sortie, "200 OK", "application/json; charset=utf-8", astre.json().toString().toByteArray())
             "/api/qo100/soleil" -> envoie(sortie, "200 OK", "application/json; charset=utf-8", eblouissement.json().toString().toByteArray())
             "/api/qo100/qualite" -> envoie(sortie, "200 OK", "application/json; charset=utf-8", (qo100?.json() ?: JSONObject().put("absent", true)).toString().toByteArray())
@@ -1491,6 +2358,92 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
                 val f = kotlinx.coroutines.runBlocking { station.sked(q["catnum"]?.toIntOrNull() ?: 0, q["loc"].orEmpty(), q["minEl"]?.toDoubleOrNull() ?: 0.0) }
                 envoie(sortie, "200 OK", "application/json; charset=utf-8", fr.f4ioz.satcombo.demo.ApiCalculs.skedJson(f).toString().toByteArray())
             }
+            // Several satellites at once (the Sked tab, like the Planning): every window, each with its satellite.
+            "/api/skeds" -> {
+                val nums = q["catnums"].orEmpty().split(',').mapNotNull { it.trim().toIntOrNull() }
+                val f = if (nums.isEmpty()) null else kotlinx.coroutines.runBlocking { station.skeds(nums, q["loc"].orEmpty(), q["minEl"]?.toDoubleOrNull() ?: 0.0,
+                    q["de"]?.toLongOrNull() ?: 0L, q["a"]?.toLongOrNull() ?: 0L) }
+                envoie(sortie, "200 OK", "application/json; charset=utf-8", (if (nums.isEmpty()) JSONObject().put("ok", false).put("erreur", "choisis au moins un satellite")
+                    else fr.f4ioz.satcombo.demo.ApiCalculs.skedJson(f)).toString().toByteArray())
+            }
+            // One window told in full: the panel over the Sked tab.
+            "/api/sked/detail" -> {
+                val d = kotlinx.coroutines.runBlocking { station.detailSked(q["catnum"]?.toIntOrNull() ?: 0, q["loc"].orEmpty(), q["ind"].orEmpty(),
+                    q["de"]?.toLongOrNull() ?: 0L, q["a"]?.toLongOrNull() ?: 0L) }
+                envoie(sortie, "200 OK", "application/json; charset=utf-8", fr.f4ioz.satcombo.demo.ApiCalculs.detailSkedJson(d).toString().toByteArray())
+            }
+            // The skeds chosen (?sel=catnum:de:a,…) as the Planning's outputs: its sheet (PDF, PNG), the texts to share, a calendar file.
+            "/api/skeds/export", "/api/skeds/fiche.pdf", "/api/skeds/fiche.png", "/api/skeds.ics" -> {
+                val choix = fr.f4ioz.satcombo.domain.PlanningSked.lisChoix(q["sel"].orEmpty())
+                val zone = runCatching { java.time.ZoneId.of(q["tz"].orEmpty()) }.getOrDefault(java.time.ZoneId.systemDefault())
+                val note = q["note"].orEmpty().trim().take(300)
+                // The period searched (the tab's start and end), said on the sheet and in the texts.
+                val periode = q["de"]?.toLongOrNull()?.let { de -> q["a"]?.toLongOrNull()?.takeIf { it > de }?.let { de to it } }
+                val x = if (choix.isEmpty()) null else kotlinx.coroutines.runBlocking { station.exportSked(choix, q["loc"].orEmpty(), q["ind"].orEmpty()) }
+                if (x == null || x.fenetres.isEmpty()) {
+                    envoie(sortie, "200 OK", "application/json; charset=utf-8", JSONObject().put("ok", false).put("erreur",
+                        if (choix.isEmpty()) "aucune fenêtre choisie" else if (x == null) "locator non reconnu (ou le mien inconnu)" else "ces fenêtres sont passées : relance la recherche").toString().toByteArray())
+                } else {
+                    val nom = "skeds-" + x.lui.locator + "-" + java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd").withZone(zone).format(java.time.Instant.ofEpochMilli(x.fenetres.first().deMs))
+                    val disp = { ext: String -> "Content-Disposition: ${if (q["dl"] == "1") "attachment" else "inline"}; filename=\"$nom.$ext\"\r\n" }
+                    val ps = fr.f4ioz.satcombo.domain.PlanningSked
+                    when (chemin) {
+                        "/api/skeds/fiche.pdf" -> envoie(sortie, "200 OK", "application/pdf", FichePlanningPc.pdf(station.ficheSkeds(x, zone, note, q["minEl"]?.toDoubleOrNull() ?: 0.0, periode)), disp("pdf"))
+                        "/api/skeds/fiche.png" -> envoie(sortie, "200 OK", "image/png", FichePlanningPc.pngUnique(FichePlanningPc.png(station.ficheSkeds(x, zone, note, q["minEl"]?.toDoubleOrNull() ?: 0.0, periode), 2f)), disp("png"))
+                        "/api/skeds.ics" -> envoie(sortie, "200 OK", fr.f4ioz.satcombo.domain.CalendrierPassages.TYPE,
+                            ps.ics(x.fenetres, x.lui, System.currentTimeMillis(), note).toByteArray(),
+                            "Content-Disposition: attachment; filename=\"" + ps.nomFichier(x.lui, System.currentTimeMillis()) + ".ics\"\r\n")
+                        else -> {
+                            val wa = ps.texteWhatsApp(x.fenetres, x.lui, zone, x.indicatif, x.locator, x.distanceKm, x.emetteurs, note, periode = periode)
+                            val tx = ps.texteX(x.fenetres, x.lui, zone, x.indicatif)
+                            envoie(sortie, "200 OK", "application/json; charset=utf-8", JSONObject().put("ok", true).put("n", x.fenetres.size)
+                                .put("texte", ps.texte(x.fenetres, x.lui, zone, x.indicatif, x.locator, x.distanceKm, x.emetteurs, note, periode))
+                                .put("partage", JSONObject().put("wa", wa).put("x", tx).put("lienWa", fr.f4ioz.satcombo.domain.FichePlanning.lienWhatsApp(wa))
+                                    .put("lienX", fr.f4ioz.satcombo.domain.FichePlanning.lienX(tx))).toString().toByteArray())
+                        }
+                    }
+                }
+            }
+            "/api/planning/satellites" -> envoie(sortie, "200 OK", "application/json; charset=utf-8", JSONArray(station.satellitesPlanning().map { (n, c, f) ->
+                JSONObject().put("nom", n).put("catnum", c).put("fav", f) }).toString().toByteArray())
+            "/api/planning/fuseaux" -> envoie(sortie, "200 OK", "application/json; charset=utf-8", JSONObject().put("ids", JSONArray(fr.f4ioz.satcombo.domain.FuseauPlanning.ids()))
+                .put("choix", station.fuseauPlanning()).put("systeme", java.time.ZoneId.systemDefault().id).toString().toByteArray())
+            "/api/planning/lieux" -> envoie(sortie, "200 OK", "application/json; charset=utf-8", lieuxPlanningJson().toString().toByteArray())
+            "/api/planning", "/api/planning/fiche.pdf", "/api/planning/fiche.png" -> {
+                val de = q["de"]?.toLongOrNull() ?: 0L; val a = q["a"]?.toLongOrNull() ?: 0L
+                val nums = q["sats"].orEmpty().split(',').mapNotNull { it.trim().toIntOrNull() }.toSet()
+                val minEl = (q["minEl"]?.toDoubleOrNull() ?: 10.0).coerceIn(0.0, 89.0)
+                val zone = runCatching { java.time.ZoneId.of(q["tz"].orEmpty()) }.getOrDefault(java.time.ZoneId.systemDefault())
+                val e = station.etat.value
+                // Another place than the usual station (a trip): never written to the settings.
+                val lieuVide = fr.f4ioz.satcombo.domain.LieuxPlanning.vide(q["loc"], q["lat"], q["lon"])
+                val lieu = if (lieuVide) null else fr.f4ioz.satcombo.domain.LieuxPlanning.depuisChamps(q["loc"], q["lat"], q["lon"], q["alt"], q["nom"], e.observateur?.altMeters ?: 0.0)
+                if (a <= de || nums.isEmpty() || (e.observateur == null && lieuVide) || (!lieuVide && lieu == null)) {
+                    envoie(sortie, "200 OK", "application/json; charset=utf-8", JSONObject().put("ok", false).put("erreur",
+                        if (!lieuVide && lieu == null) "lieu invalide : locator de 4 ou 6 caractères, ou latitude et longitude en degrés"
+                        else if (e.observateur == null && lieuVide) "renseigne ton locator ou choisis un autre lieu" else if (nums.isEmpty()) "choisis au moins un satellite" else "la fin doit suivre le début").toString().toByteArray())
+                } else {
+                    val fiche = kotlinx.coroutines.runBlocking { station.fichePlanning(nums, de, a, minEl, zone, lieu) }!!
+                    val nom = "planning-" + java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd").withZone(zone).format(java.time.Instant.ofEpochMilli(de))
+                    when (chemin) {
+                        "/api/planning/fiche.pdf" -> envoie(sortie, "200 OK", "application/pdf", FichePlanningPc.pdf(fiche),
+                            "Content-Disposition: ${if (q["dl"] == "1") "attachment" else "inline"}; filename=\"$nom.pdf\"\r\n")
+                        "/api/planning/fiche.png" -> {
+                            val pages = FichePlanningPc.png(fiche, 2f)
+                            if (q["page"] == null || q["page"] == "tout") {
+                                // Every page of the sheet one under the other in one picture (the summary, then the passes with their polar plots and Doppler).
+                                envoie(sortie, "200 OK", "image/png", FichePlanningPc.pngUnique(pages),
+                                    "Content-Disposition: ${if (q["dl"] == "1") "attachment" else "inline"}; filename=\"$nom.png\"\r\n")
+                            } else envoie(sortie, "200 OK", "image/png", pages[((q["page"]?.toIntOrNull() ?: 1) - 1).coerceIn(0, pages.size - 1)],
+                                "Content-Disposition: ${if (q["dl"] == "1") "attachment" else "inline"}; filename=\"$nom.png\"\r\n")
+                        }
+                        else -> {
+                            val texte = fr.f4ioz.satcombo.domain.PlanningDemo.texte(fiche.creneaux, fiche.deMs, fiche.aMs, minEl, fiche.noms, zone, e.indicatif, fiche.locator, fiche.lieuNom, fiche.lieuAutre)
+                            envoie(sortie, "200 OK", "application/json; charset=utf-8", fr.f4ioz.satcombo.demo.ApiCalculs.planningJson(fiche.creneaux, texte, fiche).toString().toByteArray())
+                        }
+                    }
+                }
+            }
             "/api/sked/trace" -> {
                 val tr = kotlinx.coroutines.runBlocking { station.traceSked(q["catnum"]?.toIntOrNull() ?: 0, q["loc"].orEmpty(),
                     q["de"]?.toLongOrNull() ?: 0L, q["a"]?.toLongOrNull() ?: 0L) }
@@ -1537,10 +2490,17 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
             // The QSL statuses (eQSL, LoTW, paper) read from the online log: the summary.
             "/api/carnet/qsl" -> envoie(sortie, "200 OK", "application/json; charset=utf-8",
                 (carnet?.qsl?.json() ?: JSONObject().put("absent", true)).toString().toByteArray())
-            "/api/reglages" -> envoie(sortie, "200 OK", "application/json; charset=utf-8", JsonPc.reglages(station, son).toString().toByteArray())
+            "/api/reglages" -> envoie(sortie, "200 OK", "application/json; charset=utf-8", JsonPc.reglages(station, son).put("wsjtxEtat", wsjtx?.etat().orEmpty()).toString().toByteArray())
+            // The S.A.T. (CSN Technologies) as its /track last said: tracking by itself or idle, where the mast is, a reason not to aim it.
+            "/api/rotor/sat" -> envoie(sortie, "200 OK", "application/json; charset=utf-8", satCsn.json().toString().toByteArray())
+            "/api/mes-satellites" -> envoie(sortie, "200 OK", "application/json; charset=utf-8", station.mesSatellites().json().toString().toByteArray())
+            "/api/prereglages-ft" -> envoie(sortie, "200 OK", "application/json; charset=utf-8",
+                station.catalogueFt().json { n -> station.emetteursConnus()[n].orEmpty() }.toString().toByteArray())
             "/api/sources" -> {
                 // The orbital elements' choice, as on the phone.
                 val c = station.choixSources()
+                // The server's own groups (« osc »…), asked again at most every six hours.
+                runCatching { station.actualiseGroupes(6 * 3_600_000L) }
                 val o = fr.f4ioz.satcombo.demo.ApiStation.sources(c.serveur, c.seul, c.sources, station.etat.value.catalogue,
                     station.etat.value.satellites.size, celestrakParServeur = true)
                 envoie(sortie, "200 OK", "application/json; charset=utf-8", o.toString().toByteArray())
@@ -1549,13 +2509,21 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
             "/api/guide" -> envoie(sortie, "200 OK", "application/json; charset=utf-8", guide().toString().toByteArray())
             "/api/interface" -> envoie(sortie, "200 OK", "application/json; charset=utf-8", interfaceJson().toString().toByteArray())
             "/api/apparence" -> envoie(sortie, "200 OK", "application/json; charset=utf-8", apparenceJson(true).toString().toByteArray())
+            // The FT8/FT4 contact card: the partner's QRZ record and photo (read only; the browser never contacts QRZ).
+            "/api/qrz/fiche" -> envoie(sortie, "200 OK", "application/json; charset=utf-8",
+                (qrzFiche?.json(q["indicatif"].orEmpty()) ?: JSONObject().put("ok", false).put("absente", true).put("raison", "indisponible")).toString().toByteArray())
+            "/api/qrz/photo" -> {
+                val p = qrzFiche?.photo(q["indicatif"].orEmpty())
+                if (p == null) envoie(sortie, "404 Not Found", "text/plain", "pas de photo".toByteArray())
+                else envoie(sortie, "200 OK", p.second, p.first)
+            }
             "/api/qrz" -> {
                 // Read only (a directory lookup), so a GET; nothing changes in the station.
                 val f = carnet?.let { kotlinx.coroutines.runBlocking { it.ficheQrz(q["c"].orEmpty()) } }
                 val o = fr.f4ioz.satcombo.demo.ApiStation.qrz(f, station.etat.value.observateur, station.ficheQrz)
                 envoie(sortie, "200 OK", "application/json; charset=utf-8", o.toString().toByteArray())
             }
-            "/api/ft8" -> envoie(sortie, "200 OK", "application/json; charset=utf-8", JsonPc.ft8(son, station, carnet).toString().toByteArray())
+            "/api/ft8" -> envoie(sortie, "200 OK", "application/json; charset=utf-8", JsonPc.ft8(son, station, carnet, ft8Tx).toString().toByteArray())
             "/api/thd72" -> envoie(sortie, "200 OK", "application/json; charset=utf-8", fr.f4ioz.satcombo.demo.ApiStation.thd72(station.thd72.etat.value,
                 station.etat.value.catModele == "THD72" && station.etat.value.catConnecte, station.thd72.bandeTx()).toString().toByteArray())
             "/api/kiss" -> {
@@ -1567,18 +2535,54 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
                         choisi?.index, station.settings.aprsTravail, station.settings.aprsKissDoppler,
                         k.lignesPour(choisi?.cle), lignesAuChoix = true, voulue = k.frequenceVoulue()).let { o ->
                         val st = station.settings
+                        // No beacon and no lasting position choice on the PC: the page asks for each frame (the fields stay for the phone's page).
                         fr.f4ioz.satcombo.demo.ApiRadio.kissEmission(o, fr.f4ioz.satcombo.aprs.EmissionKiss.source(st), k.chemin(""), k.envoi,
-                            st.aprsBaliseIss, st.aprsPositionFloue, st.aprsSsid)
+                            false, false, st.aprsSsid)
+                            .put("tx", k.armement?.json() ?: JSONObject().put("armee", false).put("absent", true))
                     }
                 }
                 envoie(sortie, "200 OK", "application/json; charset=utf-8", o.toString().toByteArray())
             }
-            "/api/cw" -> envoie(sortie, "200 OK", "application/json; charset=utf-8", JsonPc.cw(son).toString().toByteArray())
+            "/api/cw" -> envoie(sortie, "200 OK", "application/json; charset=utf-8", JsonPc.cw(son)
+                .put("posteCw", station.avisModeCwPage(son?.cw?.actif == true)?.let { (t, fait) -> JSONObject().put("texte", t).put("fait", fait) } ?: JSONObject.NULL).toString().toByteArray())
+            // « Écho de soi » (read only): my own CW heard again on the downlink, and the count of the pass.
+            // « Bilan CW du passage » (read only): messages, echoes, stations heard, contacts noted in CW, the likely cause.
+            "/api/cw/bilan" -> {
+                val ec = echoCw
+                val o = if (ec == null) JSONObject().put("ok", false).put("erreur", "bilan CW absent") else runCatching {
+                    ec.bilan(q["t"]?.toLongOrNull()) { de, a, cat ->
+                        carnet?.contacts().orEmpty().filter { c -> c.timeMs in de..a && (cat == 0 || c.catnum == cat) &&
+                            (c.mode.contains("CW", ignoreCase = true) || c.note.trimStart().startsWith("CW", ignoreCase = true)) }.map { it.callsign.uppercase() }
+                    }
+                }.getOrElse { JSONObject().put("ok", false).put("erreur", it.message ?: "erreur") }
+                envoie(sortie, "200 OK", "application/json; charset=utf-8", o.toString().toByteArray())
+            }
+            "/api/cw/echo" -> envoie(sortie, "200 OK", "application/json; charset=utf-8", (echoCw?.json() ?: JSONObject().put("ok", false).put("absent", true)).toString().toByteArray())
+            // The CW skimmer (the TellusMe engine's shapes: /api/skimmer, /api/skimmer/cascade), read only.
+            "/api/skimmer" -> envoie(sortie, "200 OK", "application/json; charset=utf-8", (son?.skimmer?.json(q["trace"]?.toIntOrNull()) ?: JSONObject().put("ok", false)).toString().toByteArray())
+            // The statistics (24 h, 30 days, total) and the squares' map: counted on this computer, sent nowhere.
+            "/api/skimmer/tours" -> envoie(sortie, "200 OK", "application/json; charset=utf-8", (son?.skimmer?.tours() ?: JSONObject().put("ok", false)).toString().toByteArray())
+            "/api/skimmer/stats" -> envoie(sortie, "200 OK", "application/json; charset=utf-8", (son?.skimmer?.stats(q["periode"].orEmpty()) ?: JSONObject().put("ok", false)).toString().toByteArray())
+            "/api/skimmer/cascade" -> envoie(sortie, "200 OK", "application/json; charset=utf-8", (son?.skimmer?.cascade(q["depuis"]?.toLongOrNull() ?: 0L, q["n"]?.toIntOrNull() ?: 1024) ?: JSONObject().put("ok", false)).toString().toByteArray())
             "/api/aprs/trophees" -> {
                 val a = son?.aprs
                 val o = if (a == null) JSONObject().put("present", false)
                     else fr.f4ioz.satcombo.demo.ApiRadio.trophees(a.trophees, a.paquets, station.settings.callsign, station.etat.value.observateur,
                         a.evenements, System.currentTimeMillis()).put("present", true)
+                envoie(sortie, "200 OK", "application/json; charset=utf-8", o.toString().toByteArray())
+            }
+            // « Bilan du passage » FT4/FT8 (read only): the stretch of transmissions holding t (default: the latest), its echoes, the stations heard.
+            "/api/ft8/bilan" -> {
+                val jf = journalFt
+                val o = if (jf == null) JSONObject().put("ok", false).put("erreur", "journal FT4/FT8 absent") else runCatching {
+                    val e = station.etat.value
+                    val cat = e.suivi?.catalogNumber ?: 0
+                    val memoire = son?.ft8?.entendus.orEmpty().map { d -> fr.f4ioz.satcombo.domain.JournalFt.Decode(d.tranche, d.mode, d.rapportDb, d.decalageS, d.frequenceHz,
+                        d.texte, d.appelant, d.appele, d.locator, d.ap, cat) }
+                    jf.bilanPassage(e.indicatif, q["t"]?.toLongOrNull(), memoire) { s ->
+                        e.satellites.firstOrNull { it.name == s.sat }?.let { sat -> station.passageEnCours(sat.catalogNumber, s.debutMs) }
+                    }
+                }.getOrElse { JSONObject().put("ok", false).put("erreur", it.message ?: "erreur") }
                 envoie(sortie, "200 OK", "application/json; charset=utf-8", o.toString().toByteArray())
             }
             "/api/ft8/cascade" -> envoie(sortie, "200 OK", "application/json; charset=utf-8",
@@ -1591,6 +2595,10 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
                     System.currentTimeMillis(), q["heures"]?.toIntOrNull() ?: 48)
             } ?: JSONObject().put("present", false)).toString().toByteArray())
             "/api/son" -> envoie(sortie, "200 OK", "application/json; charset=utf-8", JsonPc.son(son, sdr, phonie?.actif == true).toString().toByteArray())
+            // The audio waterfall's rows (read only): one FFT of the sound the decoders hear, shared by every page.
+            "/api/son/chute" -> envoie(sortie, "200 OK", "application/json; charset=utf-8", (chuteAudio?.let { c ->
+                c.source(q["source"])?.let { src -> c.repond(src, q["depuis"]?.toLongOrNull() ?: 0L) } ?: JSONObject().put("ok", false).put("erreur", "source inconnue")
+            } ?: JSONObject().put("ok", false).put("absent", true)).toString().toByteArray())
             // Sound lost: the capture's figures, and each recording's audio against the time it lasted (one by ?nom=). Read only.
             "/api/son/bilan" -> envoie(sortie, "200 OK", "application/json; charset=utf-8", JsonPc.bilanSon(son, q["nom"]).toString().toByteArray())
             "/api/veille" -> envoie(sortie, "200 OK", "application/json; charset=utf-8", JsonPc.veille(station, son).toString().toByteArray())
@@ -1608,6 +2616,10 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
                 if (im == null) envoie(sortie, "404 Not Found", "text/plain", ByteArray(0))
                 else envoie(sortie, "200 OK", "image/png", java.io.ByteArrayOutputStream().also { javax.imageio.ImageIO.write(im, "png", it) }.toByteArray())
             }
+            "/api/sstv/zones" -> envoie(sortie, "200 OK", "application/json; charset=utf-8",
+                (classement?.jsonZones() ?: JSONObject().put("absent", true)).toString().toByteArray())
+            "/api/sstv/lecture-ia" -> envoie(sortie, "200 OK", "application/json; charset=utf-8",
+                (classement?.jsonIa() ?: JSONObject().put("absent", true)).toString().toByteArray())
             "/api/sstv/classement" -> envoie(sortie, "200 OK", "application/json; charset=utf-8",
                 (classement?.json() ?: JSONObject().put("absent", true)).toString().toByteArray())
             "/api/sstv/correction" -> envoie(sortie, "200 OK", "application/json; charset=utf-8",
@@ -1615,6 +2627,7 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
             "/api/sstv/retouche" -> envoie(sortie, "200 OK", "application/json; charset=utf-8",
                 (classement?.corrections?.api?.retouche(q["nom"].orEmpty(), q["version"].orEmpty()) { optionsSstv?.ia?.etat() ?: JSONObject() }
                     ?: JSONObject().put("ok", false).put("erreur", "absent")).toString().toByteArray())
+            "/api/sstv/qo100" -> envoie(sortie, "200 OK", "application/json; charset=utf-8", sstvQo100.json().toString().toByteArray(Charsets.UTF_8))
             "/api/sstv/prochaine" -> envoie(sortie, "200 OK", "application/json; charset=utf-8", prochaineSstv().toString().toByteArray(Charsets.UTF_8))
             "/api/sstv/encours.png" -> son?.imageEnCours()?.let { envoie(sortie, "200 OK", "image/png", it) }
                 ?: envoie(sortie, "404 Not Found", "text/plain", ByteArray(0))
@@ -1633,13 +2646,26 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
                 envoie(sortie, "200 OK", "text/plain; charset=utf-8", (carnet?.adif(choisis) ?: "").toByteArray(),
                     "Content-Disposition: attachment; filename=\"$nom\"\r\n")
             }
+            // The contacts ticked (?t=…), else the whole log, as a Cabrillo file for a contest robot (?concours=).
+            "/api/carnet/cabrillo" -> {
+                val choisis = q["t"].orEmpty().split(',').mapNotNull { it.trim().toLongOrNull() }.toSet()
+                val l = carnet?.contacts().orEmpty().filter { choisis.isEmpty() || it.timeMs in choisis }
+                val entete = fr.f4ioz.satcombo.data.Cabrillo.Entete(station.settings.callsign, q["concours"].orEmpty().take(40),
+                    creePar = "SatMe-PC")
+                if (q["bilan"] == "1") envoie(sortie, "200 OK", "application/json; charset=utf-8", JSONObject()
+                    .put("contacts", l.count { fr.f4ioz.satcombo.data.Cabrillo.exportable(it) })
+                    .put("sansEchange", fr.f4ioz.satcombo.data.Cabrillo.sansEchange(l)).toString().toByteArray())
+                else envoie(sortie, "200 OK", "text/plain; charset=utf-8", fr.f4ioz.satcombo.data.Cabrillo.export(l, entete).toByteArray(),
+                    "Content-Disposition: attachment; filename=\"SatMe_cabrillo_" +
+                        java.text.SimpleDateFormat("yyyyMMdd_HHmm", java.util.Locale.US).format(java.util.Date()) + ".log\"\r\n")
+            }
             // The passes listed, as a calendar: the list's filters (?f=, fav=1, actifs=1) or one satellite (?catnum=).
             "/api/passages.ics" -> {
                 val e = station.etat.value
                 val maintenant = System.currentTimeMillis()
                 val n = q["catnum"]?.toIntOrNull()
                 val l = fr.f4ioz.satcombo.domain.CalendrierPassages.choisis(if (n != null) e.passagesSuivi + e.passages else e.passages,
-                    maintenant, q["f"].orEmpty(), e.favoris.takeIf { q["fav"] == "1" }, n) {
+                    maintenant, q["f"].orEmpty(), e.favoris.takeIf { q["fav"] == "1" }, n, q["heures"]?.toIntOrNull()?.takeIf { it in 1..48 }) {
                     q["actifs"] != "1" || station.statutAmsat(it.satName)?.recent?.name == "ACTIVE"
                 }.distinctBy { fr.f4ioz.satcombo.domain.CalendrierPassages.uid(it) }
                 envoie(sortie, "200 OK", fr.f4ioz.satcombo.domain.CalendrierPassages.TYPE,
@@ -1792,6 +2818,47 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
         return o
     }
 
+    private fun dejaAuCarnet(indicatif: String, quandMs: Long): Boolean = carnet?.contacts().orEmpty().any {
+        fr.f4ioz.satcombo.aprs.AprsJeu.base(it.callsign) == fr.f4ioz.satcombo.aprs.AprsJeu.base(indicatif) && kotlin.math.abs(it.timeMs - quandMs) < 30 * 60_000L }
+
+    /** `GET /api/aprs/assistant`: the pass's stations and what to answer ([fr.f4ioz.satcombo.aprs.AssistantQso]); it sends nothing. */
+    private fun aprsAssistant(): JSONObject {
+        val a = son?.aprs ?: return JSONObject().put("present", false)
+        val maintenant = System.currentTimeMillis()
+        val moi = station.settings.callsign
+        val paquets = a.fenetre
+        val e = fr.f4ioz.satcombo.aprs.AssistantQso.monDernierEnvoi(paquets, moi, maintenant)
+        // Who passed my last frame on to the Internet, when « preuve d'écoute » is on.
+        val pr = preuveAprs
+        val igates = if (pr != null && e != null) paquets.firstOrNull { it.emis && it.quand == e.quandMs }?.let { pr.pour(it) }.orEmpty() else emptyList()
+        return JSONObject().put("present", true).put("maintenant", maintenant)
+            .put("preuve", pr?.let { JSONObject().put("actif", it.actif).put("connecte", it.connecte).put("etat", it.etat) } ?: JSONObject.NULL)
+            .put("igates", JSONArray(igates.map { JSONObject().put("igate", it.igate).put("sat", it.satellite ?: "").put("t", it.quandMs) }))
+            .put("canal", JSONObject().put("ecoute", son.aprsActif && son.son.etat.value.actif).put("occupe", a.canalOccupe(2_500L)))
+            .put("envoi", e?.let { JSONObject().put("texte", it.texte).put("t", it.quandMs).put("repete", it.repete).put("repeteT", it.repeteMs) } ?: JSONObject.NULL)
+            .put("lignes", JSONArray(fr.f4ioz.satcombo.aprs.AssistantQso.lignes(paquets, moi, station.etat.value.locator, maintenant).map { x ->
+                JSONObject().put("call", x.indicatif).put("etape", x.etape.name).put("t", x.quandMs).put("carre", x.carre ?: "").put("dernier", x.dernier)
+                    .put("monDernier", x.monDernier ?: "").put("repete", x.monDernierRepete).put("aAccuser", x.aAccuser ?: "").put("reponse", x.reponse)
+                    .put("note", dejaAuCarnet(x.indicatif, x.quandMs)) }))
+    }
+
+    /** The exchange with [indicatif] to the log, at the time of its last frame, on the satellite followed (the ISS when none is). */
+    private fun aprsAssistantNote(indicatif: String, force: Boolean): JSONObject {
+        fun refus(t: String) = JSONObject().put("ok", false).put("erreur", t)
+        val a = son?.aprs ?: return refus("APRS absent")
+        val c = carnet ?: return refus("carnet absent")
+        val maintenant = System.currentTimeMillis()
+        val l = fr.f4ioz.satcombo.aprs.AssistantQso.lignes(a.fenetre, station.settings.callsign, station.etat.value.locator, maintenant)
+            .firstOrNull { it.indicatif.equals(indicatif.trim(), true) } ?: return refus("station absente du passage")
+        if (l.etape != fr.f4ioz.satcombo.aprs.AssistantQso.Etape.ECHANGE && !force) return refus("l'échange avec ${l.indicatif} n'est pas confirmé dans les deux sens")
+        if (dejaAuCarnet(l.indicatif, l.quandMs)) return refus("${l.indicatif} est déjà au carnet pour ce passage")
+        val suivi = station.etat.value.suivi
+        val catnum = suivi?.catalogNumber ?: 25544
+        val e = c.ajouteApres(catnum, l.quandMs, l.indicatif, l.carre ?: "", "", "", "APRS par " + (suivi?.name ?: "l'ISS"), "APRS",
+            dlHz = 145_825_000L, ulHz = 145_825_000L) ?: return refus("contact impossible à noter (satellite inconnu)")
+        return JSONObject().put("ok", true).put("t", e.timeMs)
+    }
+
     /** What holds the rig and the mast now (see [OccupationPc]). */
     fun occupation(): OccupationPc.Resultat {
         val e = station.etat.value
@@ -1898,6 +2965,7 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
         "sondes" -> sdr?.let { it.pourSonde && it.etat.value.actif } == true
         "meteor" -> sdr?.let { it.pourMeteor && it.etat.value.actif } == true
         "datv" -> datv?.etat?.actif == true || emission?.etat?.emet == true
+        "vara" -> varaSat?.enMarche == true
         else -> false
     }
 
@@ -1907,6 +2975,7 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
             "ais" -> ais?.arrete()
             "sondes", "meteor" -> sdr?.arrete()
             "datv" -> { emission?.arrete(); datv?.arrete() }
+            "vara" -> varaSat?.arrete()
         }
     }
 
@@ -1920,7 +2989,7 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
         // Its settings stay open (to tick it again is elsewhere); every gesture on the box is refused.
         "/api/polar/pol", "/api/polar/test", "/api/polar/sim", "/api/polar/sonde" -> "polar"
         // « Publication web »: nothing set, tested, published or sent while it is off.
-        else -> if (chemin.startsWith("/api/site/")) ModulesStation.SITE else null
+        else -> if (chemin.startsWith("/api/site/")) ModulesStation.SITE else if (chemin.startsWith("/api/vara/")) ModulesStation.VARA else null
     }?.takeIf { !ModulesStation.actif(station.stockage, it) }
 
     /**
@@ -1965,6 +3034,42 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
      * that hears it, the decoders its transmitter calls for, the recording
      * (now if it is up, else at AOS, stopped 30 s after LOS). Never transmits.
      */
+    /**
+     * What « Préparer le passage » would find for the satellite followed: the rig, the mast, the source,
+     * the decoders of its transmitter, the recording. Reads the state, changes nothing.
+     */
+    private fun pretPassage(): JSONObject {
+        val e = station.etat.value
+        val sat = e.suivi ?: return fr.f4ioz.satcombo.demo.ApiStation.pret("", emptyList())
+        val s = son
+        val r = station.stationRotor.etat.value
+        val tx = station.emetteurChoisi()
+        val l = s?.son?.appareils().orEmpty()
+        val p = fr.f4ioz.satcombo.domain.SourceAudio.plan(tx?.mode.orEmpty(), tx?.description.orEmpty(), l.map { it.nom },
+            s?.sourcePourSatellite(sat.catalogNumber), s?.derniereCarte, s?.sourceDuPoste(l), e.catConnecte && !e.catSimule,
+            sdr?.etat?.value?.actif == true)
+        val noms = s?.nomsCartes(l).orEmpty()
+        fun nom(a: String?): String = when {
+            a.isNullOrBlank() -> ""
+            a == SdrPc.NOM_SOURCE || a == fr.f4ioz.satcombo.domain.SourceAudio.SDR -> "récepteur SDR"
+            else -> noms[a]?.libelle ?: a
+        }
+        val actifs = buildSet {
+            if (s?.sstvActif == true) add("SSTV")
+            if (s?.aprsActif == true) add("APRS")
+            if (s?.cw?.actif == true) add("CW")
+            if (s?.ft8?.enMarche == true) add("FT8")
+        }
+        val sonActif = s?.son?.etat?.value?.actif == true
+        return fr.f4ioz.satcombo.demo.ApiStation.pret(sat.name, fr.f4ioz.satcombo.domain.FichePret.lignes(fr.f4ioz.satcombo.domain.FichePret.Station(
+            posteConnecte = e.catConnecte, posteSimule = e.catSimule, posteNom = e.catModele.replace(Regex("^([A-Z]+)(\\d)"), "\$1-\$2"),
+            rotorConnecte = r.rotorConnected, rotorSuit = r.rotorEnabled,
+            sonActif = sonActif, source = if (sonActif) nom(s?.son?.etat?.value?.appareil) else "", sourceVoulue = p.source?.let { nom(it) },
+            decodeursVoulus = p.decodeurs, decodeursActifs = actifs,
+            enregistre = s?.etat?.value?.enregistrement?.isNotBlank() == true,
+            enregistrementArme = s != null && s.enregistrePassage == sat.catalogNumber, enregistrementAuto = s?.enregAuto == true)))
+    }
+
     private fun preparePassage(s: SonStation, enregistrer: Boolean): JSONObject {
         val e = station.etat.value
         val sat = e.suivi ?: return JSONObject().put("ok", false).put("erreur", "aucun satellite suivi : en choisir un (Suivi)")
@@ -1998,6 +3103,9 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
         return JSONObject().put("ok", true).put("satellite", sat.name).put("fait", JSONArray(fait))
             .put("decodeurs", JSONArray(p.decodeurs))
     }
+
+    /** SSTV off QO-100: the gesture and the receiving chain in words ([SstvQo100Pc]). */
+    private val sstvQo100 by lazy { SstvQo100Pc(station, sdr, son, trafic, qo100) }
 
     /** The SDR calibration assistant (receive only). */
     private val calibration by lazy { CalibrationSdrPc(station) { sdr } }
@@ -2051,6 +3159,14 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
             .put("groupes", v.getJSONArray("groupes")).put("visites", v.getJSONArray("visites"))
     }
 
+    /** The places saved for the planning, and the usual station's (read only). */
+    private fun lieuxPlanningJson(): JSONObject {
+        val h = station.lieuHabituel()
+        return JSONObject().put("lieux", JSONArray(station.lieuxPlanning().lieux.map {
+            JSONObject().put("nom", it.nom).put("loc", it.locator).put("lat", it.latDeg).put("lon", it.lonDeg).put("alt", it.altM) }))
+            .put("habituel", if (h == null) JSONObject.NULL else JSONObject().put("loc", h.locator).put("lat", h.latDeg).put("lon", h.lonDeg).put("alt", h.altM))
+    }
+
     private fun action(chemin: String, q: Map<String, String>): JSONObject {
         if (chemin == "/api/datv/emission/reglage" && listOf("prereglage", "prereglageGarde", "prereglageRetire").any { it in q }) return prereglageDatv(chemin, q)
         val ok = JSONObject().put("ok", true)
@@ -2095,7 +3211,16 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
                 return ok.put("ajoute", station.basculeAgenda(p))
             }
             "/api/agenda/sked" -> {
-                station.skedAgenda(entier("catnum") ?: 0, q["loc"].orEmpty(), q["de"]?.toLongOrNull() ?: 0L, q["a"]?.toLongOrNull() ?: 0L)
+                station.skedAgenda(entier("catnum") ?: 0, q["loc"].orEmpty(), q["de"]?.toLongOrNull() ?: 0L, q["a"]?.toLongOrNull() ?: 0L, q["ind"].orEmpty(), q["note"].orEmpty())
+            }
+            // Several skeds planned at once (?sel=catnum:de:a,…): appointments of kind SKED with their reminder, those already there left.
+            "/api/agenda/skeds" -> {
+                val choix = fr.f4ioz.satcombo.domain.PlanningSked.lisChoix(q["sel"].orEmpty())
+                if (choix.isEmpty()) return JSONObject().put("ok", false).put("erreur", "coche au moins un sked")
+                val x = kotlinx.coroutines.runBlocking { station.exportSked(choix, q["loc"].orEmpty(), q["ind"].orEmpty()) }
+                    ?: return JSONObject().put("ok", false).put("erreur", "locator non reconnu (ou le mien inconnu)")
+                val n = station.skedsAgenda(x, q["note"].orEmpty(), q["avance"]?.toIntOrNull() ?: 10)
+                return ok.put("ajoutes", n).put("deja", x.fenetres.size - n).put("perdus", choix.size - x.fenetres.size)
             }
             "/api/wavelog/importe" -> {
                 val i = importPc ?: return JSONObject().put("ok", false)
@@ -2107,6 +3232,29 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
                 q["a"]?.toLongOrNull() ?: 0L, q["sat"].orEmpty(), q["type"].orEmpty(), q["note"].orEmpty(), q["avance"]?.toIntOrNull() ?: 60,
                 ((q["freq"]?.replace(',', '.')?.trim()?.toDoubleOrNull() ?: 0.0) * 1e6).toLong()).fold(
                 { ok.put("id", it.id) }, { JSONObject().put("ok", false).put("erreur", it.message ?: "refusé") })
+            "/api/planning/fuseau" -> {
+                val id = q["id"].orEmpty().trim()
+                if (id.isNotEmpty() && !fr.f4ioz.satcombo.domain.FuseauPlanning.valide(id)) return JSONObject().put("ok", false).put("erreur", "fuseau inconnu")
+                station.enregistreFuseauPlanning(id)
+                return ok.put("choix", id)
+            }
+            "/api/planning/lieu/ajoute" -> {
+                val l = fr.f4ioz.satcombo.domain.LieuxPlanning.depuisChamps(q["loc"], q["lat"], q["lon"], q["alt"], q["nom"], station.etat.value.observateur?.altMeters ?: 0.0)
+                    ?: return JSONObject().put("ok", false).put("erreur", "lieu invalide : locator de 4 ou 6 caractères, ou latitude et longitude en degrés")
+                val c = station.lieuxPlanning().ajoute(l) ?: return JSONObject().put("ok", false).put("erreur", "donne un nom au lieu (50 lieux au plus)")
+                station.enregistreLieuxPlanning(c)
+                return lieuxPlanningJson().put("ok", true)
+            }
+            "/api/planning/lieu/renomme" -> {
+                val c = station.lieuxPlanning().renomme(q["ancien"].orEmpty(), q["nouveau"].orEmpty())
+                    ?: return JSONObject().put("ok", false).put("erreur", "renommage impossible (nom vide ou déjà pris)")
+                station.enregistreLieuxPlanning(c)
+                return lieuxPlanningJson().put("ok", true)
+            }
+            "/api/planning/lieu/supprime" -> {
+                station.enregistreLieuxPlanning(station.lieuxPlanning().supprime(q["nom"].orEmpty()))
+                return lieuxPlanningJson().put("ok", true)
+            }
             "/api/agenda/retire" -> q["id"]?.toLongOrNull()?.let { station.retireAgenda(it) }
             "/api/agenda/active" -> q["id"]?.toLongOrNull()?.let { station.activeAgenda(it) }
             "/api/agenda/suivi" -> station.agendaSuivi(q["on"] == "1")
@@ -2119,9 +3267,25 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
                     q["sortie"].orEmpty(), station.settings.callsign, station.settings.manualLocator)
             }
             "/api/mire/stop" -> mire?.arrete()
+            "/api/skimmer/on", "/api/skimmer/reglages", "/api/skimmer/choisis", "/api/skimmer/corrige" -> return son?.skimmer?.action(chemin, q) ?: JSONObject().put("ok", false)
+            "/api/skimmer/stats/vide" -> { son?.skimmer?.videStats(); return JSONObject().put("ok", true) }
+            // The notice's duration when SatMe-PC changes the rig's frequency or mode (Réglages › Apparence; 0: never shown).
+            "/api/avis-poste" -> {
+                q["duree"]?.toIntOrNull()?.let { station.dureeAvisPosteS = it }
+                return JSONObject().put("ok", true).put("duree", station.dureeAvisPosteS)
+            }
             "/api/cw" -> {
                 val w = son?.cw ?: return JSONObject().put("ok", false)
+                // CW activated: one module at a time on the rig (FT4/FT8 stopped), the rig in CW. Never while keyed.
+                if (q["on"] == "1" && !w.actif) refusBascule()?.let { return JSONObject().put("ok", false).put("erreur", it) }
+                val activeCw = q["on"] == "1" && !w.actif
+                val arreteCw = q["on"] == "0" && w.actif
                 q["on"]?.let { w.actif = it == "1" }
+                if (activeCw) station.cwActiveParLOperateur(arreteIncompatibles(son, fr.f4ioz.satcombo.station.ModuleTrafic.Decodeur.CW))
+                // CW stopped by the operator: the rig back in the transponder's own modes, said by the notice.
+                if (arreteCw) station.cwArreteParLOperateur()
+                // The CW tab and Facile: the skimmer follows the decoder (unless the IA setting is « aucune »).
+                if (q["skimmer"] == "1" && q["on"] != null) son.skimmer.actif = q["on"] == "1" && son.skimmer.skimmerPermis
                 if (q["on"] == "1") son.assureSource()
                 q["ton"]?.toIntOrNull()?.let { w.tonChoisi = it }
                 if (q["efface"] == "1") w.efface()
@@ -2150,7 +3314,7 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
             "/api/cat/connecter" -> return ok.put("essai", station.connecteCat(StationPc.ChoixCat(q["modele"].orEmpty(),
                 port = entier("port") ?: -1, baud = entier("baud") ?: 0, portTx = entier("portTx") ?: -1,
                 rxIc705 = q["rxIc705"] == "1", txIc705 = q["txIc705"] == "1", bandeTx = entier("bandeTx") ?: 0)))
-            "/api/cat/deconnecter" -> station.deconnecteCat()
+            "/api/cat/deconnecter" -> station.deconnecteCatVoulu()
             // The rig tuned even below the horizon: asked with « on », read without.
             "/api/emission/chien-local" -> {
                 q["on"]?.let { station.txChienLocal = it == "1"; controle.chienLocal = it == "1" }
@@ -2164,15 +3328,24 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
                 val lien = if (q["lien"] == "ROTCTLD") "ROTCTLD" else "GS232"
                 rotor.setRotorSim(q["sim"] == "1")
                 rotor.setRotorLink(lien)
-                q["hote"]?.takeIf { it.isNotBlank() }?.let { rotor.setRotorHost(it.trim()) }
-                entier("tcp")?.let { rotor.setRotorPort(it) }
+                // « S.A.T. (CSN Technologies) »: a rotctld link that is a S.A.T. (sat=1): its name and its Hamlib port when none is given.
+                val sat = lien == "ROTCTLD" && (if (q["sat"] != null) q["sat"] == "1" else rotor.etat.value.rotorSat)
+                rotor.setRotorSat(sat)
+                val hote = q["hote"]?.trim().orEmpty()
+                if (hote.isNotEmpty()) rotor.setRotorHost(hote) else if (sat) rotor.setRotorHost(fr.f4ioz.satcombo.rotor.SatCsn.HOTE_DEFAUT)
+                val tcp = entier("tcp")
+                if (tcp != null) rotor.setRotorPort(tcp) else if (sat) rotor.setRotorPort(fr.f4ioz.satcombo.rotor.SatCsn.PORT_ROTOR)
                 entier("port")?.let { rotor.setRotorUsbIndex(it) }
                 entier("baud")?.let { rotor.setRotorBaud(it) }
                 rotor.setRotorAutoPort(false)
                 return ok.put("essai", rotor.connecteRotorNumero())
             }
             "/api/frequences/oublie" -> frequences.oublie()
-            "/api/rotor/deconnecter" -> { astre.arrete(); rotor.disconnectRotor() }
+            "/api/rotor/deconnecter" -> { astre.arrete(); rotor.disconnectRotor(); station.deconnecteRotorVoulu() }
+            // « Reconnecter au démarrage » (Facile › Station): the switch for the rig and the mast remembered.
+            "/api/reconnexion" -> { q["auto"]?.let { station.reconnexionAuto = it == "1" }; q["rotor"]?.let { station.reconnexionRotor = it == "1" }
+                q["selection"]?.let { station.rotorAutoSelection = it == "1" }
+                return ok.put("auto", station.reconnexionAuto).put("rotor", station.reconnexionRotor).put("selection", station.rotorAutoSelection) }
             "/api/rotor/suivre" -> { if (q["on"] == "1") astre.arrete("arrêté : le rotor suit le satellite"); rotor.setRotorEnabled(q["on"] == "1") }
             "/api/rotor/parquer" -> { astre.arrete(); rotor.rotorParkNow() }
             "/api/rotor/stop" -> { astre.arrete(); rotor.rotorStopNow() }
@@ -2726,6 +3899,9 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
                 q["carnetDelai"]?.toIntOrNull()?.let { s.carnetAutoDelaiS = it }
                 q["carnetAuto"]?.let { carnet?.setAuto(it == "1") }
                 q["amsatAuto"]?.let { s.amsatAuto = it == "1" }
+                q["wsjtxUdp"]?.let { v -> wsjtx?.actif = v == "1" }
+                q["nomsLotw"]?.let { s.nomsLotw = it == "1" }
+                q["wsjtxCible"]?.let { v -> if (wsjtx?.pose(v) == false) return JSONObject().put("ok", false).put("erreur", "adresse non reconnue (attendu : hôte ou hôte:port)") }
                 q["pskReporter"]?.let { v -> son?.psk?.let { it.actif = v == "1" } ?: run { s.pskReporter = v == "1" } }
             }
             "/api/doppler" -> q["detaille"]?.let { d -> spectreJournal?.actif = d == "1" } ?: station.journalDoppler(q["on"] == "1")
@@ -2733,6 +3909,8 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
                 lien?.regle(q["on"]?.let { it == "1" }, q["port"]?.trim()?.toIntOrNull())
                 if (lien != null && lien.erreur.isNotEmpty()) return JSONObject().put("ok", false).put("erreur", lien.erreur)
             }
+            "/api/boitier/focus" -> { boitier?.declareFocus(q["app"].orEmpty(), q["focus"] == "1", q["ui"]); return JSONObject().put("ok", true) }
+            "/api/boitier" -> return (boitier ?: return JSONObject().put("ok", false).put("erreur", "absent")).regle(q).put("ok", true)
             "/api/molette" -> return (molette ?: return JSONObject().put("ok", false).put("erreur", "absent")).regle(q).put("ok", true)
             // The page's wheel or drag on a frequency: the knob's steps, its settings.
             // Another SatMe-PC's knob, relayed here (its keys, as this station's own knob would send them).
@@ -2760,6 +3938,8 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
                 if (r.erreur.isNotEmpty()) return JSONObject().put("ok", false).put("erreur", r.erreur)
             }
             "/api/horizon" -> station.poseMasque(fr.f4ioz.satcombo.domain.MasqueHorizon.lis(q["m"]))
+            "/api/mes-satellites" -> return mesSatellitesRoute(q)
+            "/api/prereglages-ft" -> return prereglagesFtRoute(q)
             "/api/sources" -> station.regleSources(q["ids"]?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }?.toSet(),
                 q["serveur"], q["seul"]?.let { it == "1" })
             "/api/sources/essai" -> {
@@ -2816,19 +3996,9 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
             "/api/kiss/deconnecter" -> kiss?.deconnecte()
             "/api/kiss/reglage" -> {
                 val st = station.settings
-                // The ISS beacon: armed for one pass (the one under way or about to start), never as a lasting setting.
-                q["balise"]?.let { v -> (kiss?.armeBalise(v == "1") ?: run { st.aprsBaliseIss = false; null })
-                    ?.let { return JSONObject().put("ok", false).put("erreur", it) } }
-                q["floue"]?.let { st.aprsPositionFloue = it == "1" }
+                // No ISS beacon and no lasting position choice here: an old stored setting is ignored.
                 entier("ssid")?.let { st.aprsSsid = it.coerceIn(0, 15) }
                 kiss?.let { k -> if (q["travail"] != null || q["doppler"] != null) kotlinx.coroutines.runBlocking { k.regle(q["travail"], q["doppler"]?.let { it == "1" }) } }
-            }
-            // A frame through the KISS radio: only when the operator asks, every check of the phone's first.
-            "/api/kiss/emet" -> {
-                val k = kiss ?: return JSONObject().put("ok", false)
-                kotlinx.coroutines.runBlocking { k.emet(q["type"].orEmpty(), q["dest"].orEmpty(), q["texte"].orEmpty(), q["numero"] == "1",
-                    q["chemin"].orEmpty(), q["confirme"] == "1") }?.let { return JSONObject().put("ok", false).put("erreur", it) }
-                return ok.put("message", k.envoi)
             }
             "/api/son/carte" -> {
                 val s = son ?: return JSONObject().put("ok", false)
@@ -2836,6 +4006,13 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
                 if (nom.isBlank()) { s.arreteEnregistrement(); s.son.arrete(); s.carte = "" }
                 else if (s.son.demarre(nom)) { s.carte = nom; s.memoriseSourceSatellite(nom) }
                 else return JSONObject().put("ok", false).put("erreur", s.son.etat.value.erreur)
+            }
+            // Réglages › Poste › Son du poste, « Libérer la carte son »: the decoders' capture stopped and the rig's warm output line closed,
+            // so another program can take the USB card. Refused while something is on the air (the card carries it).
+            "/api/son/libere" -> {
+                if (emetQuelqueChose()) return JSONObject().put("ok", false).put("erreur", "émission en cours : la carte sert à l'émission")
+                son?.let { prendSource(it, "") }
+                emissionPoste?.libereSortie()
             }
             // The header's « Son »: what feeds the decoders, in one gesture (receive only).
             "/api/son/source" -> {
@@ -2860,10 +4037,28 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
                     q["vide"] == "1" -> f.vide()
                     q["tranches"] != null -> f.enregistreTranches = q["tranches"] == "1"
                     q["deux"] != null -> f.deuxModes = q["deux"] == "1"
+                    // « Caler »: the slots cut later by the lateness read in the stations' DT (auto), a value in ms, or 0 to take it off.
+                    q["calage"] != null -> {
+                        val v = q["calage"]!!
+                        if (v == "auto") {
+                            val m = f.calageMesureMs() ?: return JSONObject().put("ok", false).put("erreur", "pas assez de décodages récents, ou les stations ne s'accordent pas (≥ 6 décodages d'au moins 2 tranches)")
+                            f.calageMs = f.calageMs + m
+                        } else f.calageMs = v.toLongOrNull() ?: 0L
+                    }
                     // Nothing feeding: the card it needs started first (receive only), else why not.
-                    q["on"] == "1" -> { son.assureSource()?.let { return JSONObject().put("ok", false).put("erreur", it) }; f.demarre(q["mode"] ?: f.mode) }
-                    q["on"] == "0" -> f.arrete()
-                    q["mode"] != null -> if (f.enMarche) f.demarre(q["mode"]!!) else f.demarre(q["mode"]!!).also { f.arrete() }
+                    // FT4/FT8 activated: one module at a time on the rig (the CW decoder stopped), the rig's mode follows. Never while keyed.
+                    q["on"] == "1" -> {
+                        refusBascule()?.let { return JSONObject().put("ok", false).put("erreur", it) }
+                        son.assureSource()?.let { return JSONObject().put("ok", false).put("erreur", it) }
+                        f.demarre(q["mode"] ?: f.mode); station.ft8ChoisiParLOperateur(f.mode, arreteIncompatibles(son, fr.f4ioz.satcombo.station.ModuleTrafic.Decodeur.FT))
+                    }
+                    // FT4/FT8 stopped by the operator: back to the transponder followed before its preset (module-frequence-popup).
+                    q["on"] == "0" -> { val etait = f.enMarche; f.arrete(); if (etait) station.ft8ArreteParLOperateur(f.mode) }
+                    q["mode"] != null -> {
+                        refusBascule()?.let { return JSONObject().put("ok", false).put("erreur", it) }
+                        if (f.enMarche) f.demarre(q["mode"]!!) else f.demarre(q["mode"]!!).also { f.arrete() }
+                        station.ft8ChoisiParLOperateur(f.mode, arreteIncompatibles(son, fr.f4ioz.satcombo.station.ModuleTrafic.Decodeur.FT), ecoute = f.enMarche)
+                    }
                 }
             }
             "/api/son/options" -> {
@@ -2871,14 +4066,21 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
                 q["auto"]?.let { s.enregAuto = it == "1" }
                 q["coupe"]?.let { s.coupeLos = it == "1" }
                 q["sstv"]?.let { s.sstvActif = it == "1" }
+                q["alerteMuette"]?.let { s.alerteMuette = it == "1" }
+                // « Direct (sans satellite) »: the APRS decoder switched on is the APRS module activated — one module at a time on the
+                // rig (CW and FT4/FT8 stopped), the rig's mode follows (FM). Never while keyed.
+                val aprsDirect = q["aprs"] == "1" && !s.aprsActif && station.etat.value.direct
+                if (aprsDirect) refusBascule()?.let { return JSONObject().put("ok", false).put("erreur", it) }
                 q["aprs"]?.let { s.aprsActif = it == "1" }
+                if (aprsDirect) station.moduleDirectParLOperateur(fr.f4ioz.satcombo.station.ModuleTrafic.Decodeur.APRS,
+                    arreteIncompatibles(s, fr.f4ioz.satcombo.station.ModuleTrafic.Decodeur.APRS))
                 // A decoder switched on: its sound started when a card is known (else its card says why).
                 if (q["sstv"] == "1" || q["aprs"] == "1") s.assureSource()
             }
             // SSTV, as the phone's controls: source, forced mode, continuous, cleaning; start by hand, end.
             "/api/sstv/reglage" -> {
                 val x = son?.sstv ?: return JSONObject().put("ok", false)
-                q["source"]?.let { if (it in SstvPc.SOURCES) x.source = it else return JSONObject().put("ok", false).put("erreur", "source inconnue") }
+                q["source"]?.let { if (it in SstvPc.SOURCES) { x.source = it; x.gesteQo100 = false } else return JSONObject().put("ok", false).put("erreur", "source inconnue") }
                 // A card chosen right here: the Sound tab's card, started (receive only).
                 q["carte"]?.takeIf { it.isNotBlank() }?.let { nom ->
                     if (son.son.appareils().none { it.nom == nom }) return JSONObject().put("ok", false).put("erreur", "carte son introuvable : $nom")
@@ -2890,10 +4092,14 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
                 q["force"]?.let { x.force = fr.f4ioz.satcombo.sstv.SstvMode.byName(it) }
                 q["continu"]?.let { x.continu = it == "1" }
                 q["nettoyage"]?.let { x.nettoyage = it == "1" }
+                q["visCorrection"]?.let { x.visCorrection = it == "1" }
                 q["afc"]?.let { x.afc = it == "1" }
                 q["actif"]?.let { son.sstvActif = it == "1" }
                 if (q["actif"] == "1" && x.source != SstvPc.SDR) son.assureSource()
             }
+            // « SSTV QO-100 »: the cockpit's reception, the pictures' dial, the decoder on the receiver's sound (receive only).
+            "/api/sstv/qo100/ecoute" -> return sstvQo100.ecoute()
+            "/api/sstv/qo100/garde" -> return sstvQo100.garde(if (q["defaut"] == "1") 0L else q["hz"]?.toLongOrNull())
             "/api/sstv/afc/zero" -> son?.sstv?.remiseAZeroAfc() ?: return JSONObject().put("ok", false)
             "/api/sstv/caler" -> {
                 val x = son?.sstv ?: return JSONObject().put("ok", false)
@@ -2928,6 +4134,17 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
                 val x = son?.sstv ?: return JSONObject().put("ok", false)
                 if (!x.separe(q["nom"].orEmpty())) return JSONObject().put("ok", false).put("erreur", "image introuvable")
             }
+            "/api/sstv/lecture-ia/reglage" -> {
+                val o = optionsSstv?.options ?: return JSONObject().put("ok", false).put("erreur", "absent")
+                q["coupe"]?.let { o.iaLecture = it != "1" }
+                q["url"]?.takeIf { it.startsWith("http://") || it.startsWith("https://") }?.let { o.iaLectureUrl = it }
+                q["modele"]?.takeIf { it.isNotBlank() && it.length < 80 }?.let { o.iaLectureModele = it }
+                return JSONObject().put("ok", true)
+            }
+            "/api/sstv/zone" -> return classement?.zoneDefinit { q[it].orEmpty() } ?: JSONObject().put("ok", false).put("erreur", "absent")
+            "/api/sstv/zone/efface" -> return classement?.zoneEfface(q["cle"].orEmpty()) ?: JSONObject().put("ok", false).put("erreur", "absent")
+            "/api/sstv/lecture-ia/historique" -> return classement?.lireHistorique() ?: JSONObject().put("ok", false).put("erreur", "absent")
+            "/api/sstv/lecture-ia/oublier" -> return classement?.oubliApprentissage() ?: JSONObject().put("ok", false).put("erreur", "absent")
             "/api/sstv/diapo", "/api/sstv/groupe", "/api/sstv/relance" ->
                 return classement?.action(chemin) { q[it].orEmpty() } ?: JSONObject().put("ok", false).put("erreur", "absent")
             "/api/sstv/corriger", "/api/sstv/fusionner", "/api/sstv/correction/oublier", "/api/sstv/retouche/reglage", "/api/sstv/retouche/ia" ->
@@ -2951,6 +4168,7 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
                 entier("parkEl")?.let { rotor.setRotorParkEl(it) }
                 entier("minEl")?.let { rotor.setRotorMinEl(it) }
                 entier("ecart")?.let { rotor.setRotorDeadband(it) }
+                entier("pause")?.let { rotor.setRotorPauseMs(it) }
                 entier("avantAos")?.let { rotor.setRotorPreAos(it) }
                 q["zones"]?.let { rotor.setRotorZones(it) }
             }
@@ -3312,6 +4530,11 @@ object JsonPc {
         o.put("agendaSuivi", e.agendaSuivi).put("entreRien", e.entreRien)
         o.put("agenda", fr.f4ioz.satcombo.demo.ApiCalculs.agendaJson(e.agenda, e.maintenant))
         o.put("repos", e.repos ?: JSONObject.NULL)
+        // What SatMe-PC last did to the rig (a module started or stopped), for the page's short notice.
+        o.put("avisPoste", JSONObject().put("duree", st.dureeAvisPosteS).put("n", st.avisPoste?.n ?: 0L).also { a -> st.avisPoste?.let { v ->
+            a.put("titre", v.titre).put("texte", v.texte).put("alerte", v.alerte).put("ageMs", System.currentTimeMillis() - v.ms)
+                .put("ms", fr.f4ioz.satcombo.station.ModuleFrequence.dureeMs(st.dureeAvisPosteS, v.alerte)) } })
+        o.put("bande", fr.f4ioz.satcombo.demo.ApiStation.bande(st.emetteurChoisi(), e.emetteurs, e.repos) ?: JSONObject.NULL)
         o.put("ciel", JSONObject().put("dl", dl ?: JSONObject.NULL).put("ul", ul ?: JSONObject.NULL))
         o.put("amsatAuto", st.settings.amsatAuto).put("amsatEtat", st.pushAmsat.etat)
         // QO-100's converters as the station chain reads them (the Montage tab): the table's lines for its beacon and uplink.
@@ -3323,8 +4546,9 @@ object JsonPc {
             .put("rxOl", rx?.olHz ?: 0).put("rxInv", rx?.inverse == true)
             .put("txOl", tx?.olHz ?: 0).put("txInv", tx?.inverse == true))
         o.put("conversion", conversionCat(st, dl, ul, c.descenteHz, c.monteeHz, e.catConnecte))
-        o.put("cat", fr.f4ioz.satcombo.demo.ApiStation.cat(c, e.catModele, st.settings.civUsbIndex, e.catConnecte, e.catSimule, e.catStatut, e.maintienDoppler, e.catMuet, e.catLiaison)
-            .put("essaiFini", essaiCat))
+        o.put("cat", fr.f4ioz.satcombo.demo.ApiStation.cat(c, e.catModele, st.settings.civUsbIndex, e.catConnecte, e.catSimule, e.catStatut, e.maintienDoppler, e.catMuet, e.catLiaison).put("direct", e.direct)
+            .put("essaiFini", essaiCat)
+            .put("puissance", st.garde.json().put("ramener", st.ramenerMsg)))
         o.put("rotor", fr.f4ioz.satcombo.demo.ApiStation.rotor(r).put("essaiFini", essaiRotor))
         // The log's pass: the skeds announced for the pass under way or next, the contacts of the one under way
         // (or of the one just over, an hour after it).
@@ -3338,12 +4562,18 @@ object JsonPc {
                 c.aosEpochMs, c.losEpochMs, contacts))
         }
         o.put("skedsOn", st.settings.skedsEnabled)
+        // Facile › Station: what the next start opens again (the adapter, not its number), and where each reconnection stands.
+        fun reco(m: fr.f4ioz.satcombo.domain.MemoireLiaison.Poste?, x: fr.f4ioz.satcombo.domain.MemoireLiaison.Etat) = JSONObject()
+            .put("memo", m?.let { JSONObject().put("modele", it.modele).put("cle", it.cle).put("port", it.port) } ?: JSONObject.NULL)
+            .put("etat", x.etat).put("texte", x.texte).put("essai", x.essai).put("sur", x.sur)
+        o.put("reco", JSONObject().put("auto", st.reconnexionAuto).put("autoRotor", st.reconnexionRotor).put("autoSelection", st.rotorAutoSelection).put("selectionEtat", JSONObject().put("etat", st.rotorAutoEtat.etat).put("texte", st.rotorAutoEtat.texte)).put("cat", reco(st.catMemorise, st.recoCat)).put("rotor", reco(st.rotorMemorise, st.recoRotor)))
         return o
     }
 
     private fun passage(p: fr.f4ioz.satcombo.data.SatPass, st: StationPc? = null) = fr.f4ioz.satcombo.demo.ApiStation.passage(p,
         fav = st?.etat?.value?.favoris?.contains(p.catalogNumber) == true, agenda = st?.auAgenda(p) == true,
-        amsat = st?.statutAmsat(p.satName)?.recent?.name ?: "", skeds = st?.skedsDu(p)?.size ?: 0)
+        amsat = st?.statutAmsat(p.satName)?.recent?.name ?: "", skeds = st?.skedsDu(p)?.size ?: 0,
+        epoqueMs = st?.epoqueElements(p.catalogNumber))
 
     /** The automatic mode: its choices, its plan for 24 h, and what it waits for to work. */
     fun veille(st: StationPc, s: SonStation?): JSONObject {
@@ -3355,10 +4585,58 @@ object JsonPc {
             fr.f4ioz.satcombo.demo.ApiVeille.Pret(s?.son?.etat?.value?.actif == true, e.catConnecte, r.rotorConnected, r.rotorEnabled, e.calculEnCours))
     }
 
-    fun passages(st: StationPc): JSONObject {
+    fun suiviPassages3j(st: StationPc, decalageMin: Int): JSONObject {
+        val (n, jours) = st.passagesSuivi3j(decalageMin.coerceIn(-14 * 60, 14 * 60))
+        val cat = st.etat.value.suivi?.catalogNumber ?: 0
+        return JSONObject().put("ok", true).put("catnum", cat).put("maintenant", n)
+            .put("jours", JSONArray(jours.map { j -> JSONObject().put("jour", j.indice)
+                .put("passages", JSONArray(j.passages.map { p -> passage(p, st).put("catnum", p.catalogNumber) })) }))
+    }
+
+    fun passages(st: StationPc, acquis: fr.f4ioz.satcombo.domain.PassagesRecommandes.Acquis? = null): JSONObject {
         val e = st.etat.value
+        val suivi = e.suivi?.catalogNumber
+        val liste = gardePrioritaires(e.passages, 300) { p -> p.catalogNumber in e.favoris || p.catalogNumber == suivi || st.auAgenda(p) }
+        val moi = st.settings.callsign
         return JSONObject().put("calcul", e.calculEnCours)
-            .put("liste", JSONArray(e.passages.take(300).map { passage(it, st) }))
+            .put("liste", JSONArray(liste.map { p ->
+                // Worth it: a station announced on this pass from a square or a country the log lacks.
+                val reco = if (acquis == null) emptyList() else st.skedsDu(p).takeIf { it.isNotEmpty() }
+                    ?.let { fr.f4ioz.satcombo.domain.PassagesRecommandes.raisons(it, acquis, moi) }.orEmpty()
+                if (reco.isEmpty()) passage(p, st) else passage(p, st).put("reco", JSONArray(reco))
+            }))
+    }
+
+    /**
+     * At most [max] passes, those of the favourites, the satellite followed and the agenda ([prioritaire]) all kept:
+     * with SatNOGS' ~1700 satellites ticked, the first 300 passes in time cover two hours and the favourites'
+     * later ones were gone from the list. The rest fills what is left, the soonest first; in time order.
+     */
+    internal fun gardePrioritaires(passes: List<fr.f4ioz.satcombo.data.SatPass>, max: Int,
+                                   prioritaire: (fr.f4ioz.satcombo.data.SatPass) -> Boolean): List<fr.f4ioz.satcombo.data.SatPass> {
+        if (passes.size <= max) return passes
+        val prio = BooleanArray(passes.size) { prioritaire(passes[it]) }
+        var place = (max - prio.count { it }).coerceAtLeast(0)
+        val garde = BooleanArray(passes.size) { i -> prio[i] || (place > 0).also { if (it) place-- } }
+        return passes.filterIndexed { i, _ -> garde[i] }
+    }
+
+    /** `GET /api/aprs/emission`: see [fr.f4ioz.satcombo.aprs.AprsJeudi], [fr.f4ioz.satcombo.aprs.SuiviEnvois]. */
+    fun aprsEmission(st: StationPc, paquets: List<fr.f4ioz.satcombo.aprs.Paquet>, maintenant: Long = System.currentTimeMillis()): JSONObject {
+        val e = st.etat.value
+        val moi = st.settings.callsign
+        val actif = fr.f4ioz.satcombo.aprs.AprsJeudi.estJeudi(maintenant)
+        val iss = e.passages.firstOrNull { it.catalogNumber == 25544 && it.losEpochMs > maintenant }
+        return JSONObject().put("moi", moi.trim().uppercase()).put("locator", e.locator.take(4)).put("maintenant", maintenant)
+            .put("jeudi", JSONObject().put("actif", actif).put("finMs", if (actif) fr.f4ioz.satcombo.aprs.AprsJeudi.finJeudiMs(maintenant) else JSONObject.NULL)
+                .put("debutSuivantMs", fr.f4ioz.satcombo.aprs.AprsJeudi.prochainDebutMs(maintenant)))
+            .put("modeles", JSONArray(fr.f4ioz.satcombo.aprs.AprsJeudi.MODELES.map { m ->
+                JSONObject().put("cle", m.cle).put("dest", m.dest).put("prefixe", m.prefixe).put("libre", m.libre)
+                    .put("libreMax", fr.f4ioz.satcombo.aprs.AprsJeudi.longueurLibre(m)) }))
+            .put("defaut", fr.f4ioz.satcombo.aprs.AprsJeudi.messageDefaut(e.locator, true))
+            .put("envois", fr.f4ioz.satcombo.aprs.SuiviEnvois.json(fr.f4ioz.satcombo.aprs.SuiviEnvois.derive(paquets, moi, maintenant)))
+            .put("iss", if (iss == null) JSONObject.NULL else JSONObject().put("aosMs", iss.aosEpochMs).put("losMs", iss.losEpochMs).put("elMax", iss.maxElevationDeg)
+                .put("enCours", iss.aosEpochMs <= maintenant))
     }
 
     fun satellites(st: StationPc) = JSONArray(st.etat.value.satellites.map {
@@ -3435,6 +4713,7 @@ object JsonPc {
             .put("carnetAuto", s.carnetAuto).put("carnetDelai", s.carnetAutoDelaiS)
             .put("amsatAuto", s.amsatAuto).put("amsatEtat", st.pushAmsat.etat)
             .put("pskReporter", s.pskReporter).put("pskEtat", son?.psk?.etat().orEmpty())
+            .put("wsjtxUdp", s.wsjtxUdp).put("nomsLotw", s.nomsLotw).put("wsjtxCible", s.wsjtxUdpCible)
             .put("delais", JSONArray(fr.f4ioz.satcombo.domain.EnvoiAuto.DELAIS_S))
             .put("horizon", JSONArray(s.masqueHorizon.elevationsDeg))
     }
@@ -3480,9 +4759,10 @@ object JsonPc {
             v.mode, v.lignes, v.hauteur, v.version, v.derniere, s.enregistrements(), s.images(), s.coupeLos,
             detail = sstvDetail(s, sdr, noms), dossierImages = s.dossierSstv,
             libelles = noms.mapValues { it.value.libelle }, carteDuPoste = noms.entries.firstOrNull { it.value.poste.isNotBlank() }?.key.orEmpty(),
-            sonPerdu = s.son.pertes.entre(s.son.debutMs).takeIf { s.son.debutMs > 0L }, bilans = true))
+            sonPerdu = s.son.pertes.entre(s.son.debutMs).takeIf { s.son.debutMs > 0L }, bilans = true,
+            alerte = s.son.alerteTexte(), alerteReglage = s.alerteMuette, reprise = s.son.messageReprise()))
             // What actually feeds the decoders (the dongle when it took the card's place), not only the card chosen.
-            .put("appareil", c.appareil)
+            .put("appareil", c.appareil).put("occupee", c.occupee)
             .also { resumeSource(it, s, sdr, phonieActif, appareils, noms) }
     }
 
@@ -3521,14 +4801,15 @@ object JsonPc {
         val sdrActive = sdr?.etat?.value?.actif == true
         val carte = s.son.etat.value
         val src = when (x.sourceActive) {
-            SstvPc.SDR -> "clé SDR"
-            SstvPc.CARTE -> if (carte.appareil == SdrPc.NOM_SOURCE) "clé SDR (par l'onglet Son)" else "carte son" + (carte.appareil.takeIf { it.isNotBlank() }?.let { " (" + (noms[it]?.libelle ?: it) + ")" } ?: "")
+            SstvPc.SDR -> if (sdr?.surQo100 == true) "clé SDR · QO-100" else "clé SDR"
+            SstvPc.CARTE -> if (carte.appareil == SdrPc.NOM_SOURCE) "clé SDR (par l'onglet Son)" + (if (sdr?.surQo100 == true) " · QO-100" else "") else "carte son" + (carte.appareil.takeIf { it.isNotBlank() }?.let { " (" + (noms[it]?.libelle ?: it) + ")" } ?: "")
             else -> ""
         }
         return ApiSon.Sstv(source = x.source, sourceActive = if (e.depuisMs in 0..SstvPc.SON_VU_MS) src else "", depuisMs = e.depuisMs,
             niveau = e.niveau, ecartHz = e.ecartHz, ecartSyncHz = e.ecartSyncHz, spectre = e.spectre,
             spectreBasHz = fr.f4ioz.satcombo.sstv.SstvAccord.BASSE_HZ, spectrePasHz = fr.f4ioz.satcombo.sstv.SstvAccord.PAS_HZ,
-            force = x.force?.name.orEmpty(), continu = x.continu, nettoyage = x.nettoyage, decodage = e.decodage,
+            force = x.force?.name.orEmpty(), continu = x.continu, nettoyage = x.nettoyage, decodage = e.decodage, visCorrection = x.visCorrection, visNote = v.visNote,
+            idFin = v.idFin, idFinImage = v.idFinImage,
             progres = e.progres, gardees = v.gardees, erreur = v.erreur,
             conseil = x.conseil(carte.actif, sdrActive).orEmpty(),
             redecode = v.redecode, redecodeProgres = v.redecodeProgres, redecodeImages = v.redecodeImages, gif = v.gif,
@@ -3558,7 +4839,7 @@ object JsonPc {
         val w = s?.cw ?: return JSONObject().put("present", false)
         return JSONObject().put("present", true).put("on", w.actif).put("texte", w.texte()).put("wpm", w.wpm).put("ton", w.tonHz)
             .put("auto", w.tonChoisi == 0).put("marque", w.marque).put("ecart", Math.round(w.ecartDb)).put("version", w.version)
-            .put("carte", s.son.etat.value.actif).put("suivi", w.suivi)
+            .put("carte", s.son.etat.value.actif).put("suivi", w.suivi).put("moteur", s.skimmer.moteurJson())
             .put("mots", JSONArray(w.mots().map { m -> JSONObject().put("m", m.texte).put("g", m.genre.name).put("s", m.score).put("c", m.coherent) }))
     }
 
@@ -3567,20 +4848,79 @@ object JsonPc {
             .put("inconnus", b.inconnus).put("erreur", b.message)
 
     /** FT8 heard: the decodes with what they mean here (CQ, for me, how far, already worked), the waterfall. */
-    fun ft8(s: SonStation?, st: StationPc, c: CarnetPc?): JSONObject {
+    fun ft8(s: SonStation?, st: StationPc, c: CarnetPc?, tx: fr.f4ioz.satcombo.station.Ft8EmissionCoeur? = null): JSONObject {
         val f = s?.ft8 ?: return JSONObject().put("present", false)
         val contacts = c?.contacts().orEmpty()
-        val faits = contacts.map { it.callsign.uppercase().substringBefore('/') }.toHashSet()
+        val faits = contacts.map { fr.f4ioz.satcombo.domain.Pileup.base(it.callsign) }.toHashSet()
         val paysFaits = contacts.mapNotNull { fr.f4ioz.satcombo.domain.Dxcc.entite(it.callsign)?.nom }.toHashSet()
         val carresFaits = contacts.mapNotNull { it.theirLocator.trim().uppercase().take(4).takeIf { l -> l.length == 4 } }.toHashSet()
+        val recents = fr.f4ioz.satcombo.domain.Pileup.recents(contacts.map { it.callsign to it.timeMs }, System.currentTimeMillis())
+        // Worked during this pass (the satellite followed, from its AOS to its LOS); off a pass, in the last 30 minutes (DoublonPassage).
+        val maintenant = System.currentTimeMillis()
+        val pa = st.etat.value.let { e -> e.suivi?.let { sat -> e.passage?.takeIf { it.catalogNumber == sat.catalogNumber } } }
+        // « Direct (sans satellite) »: no pass on the ground, the same rule by the hour ([fr.f4ioz.satcombo.station.ModeDirect.DEJA_CONTACTE_MS]).
+        val direct = st.etat.value.direct
+        // Terrestrial FT8/FT4 (option C, 14/12): a station counts as « already worked » on the rig's band since the start of the UTC day; the
+        // engine applies the same rule to its automatic calls ([fr.f4ioz.satcombo.station.Ft8EmissionCoeur.depuisDoublon]).
+        val terreJour = tx?.terrestre() == true
+        val bandeJour = if (terreJour) tx?.bande?.invoke() else null
+        val depuisPassage = if (terreJour) fr.f4ioz.satcombo.domain.DoublonPassage.debutJourUtc(maintenant)
+            else if (direct) fr.f4ioz.satcombo.station.ModeDirect.dejaDepuis(maintenant)
+            else fr.f4ioz.satcombo.domain.DoublonPassage.depuis(maintenant, pa?.aosEpochMs, pa?.losEpochMs)
+        val contactsDoublon = if (!terreJour) contacts else contacts.filter { it.satName.isBlank() && (bandeJour == null || fr.f4ioz.satcombo.data.Adif.band(it.downlinkMhz) == bandeJour) }
+        val duPassage = contactsDoublon.filter { it.timeMs >= depuisPassage && it.timeMs <= maintenant + 60_000L }
+            .groupBy { fr.f4ioz.satcombo.domain.Pileup.base(it.callsign) }.mapValues { (_, l) -> l.maxOf { it.timeMs } }
+        // For the page's « déjà contacté sur ce passage » window: the log's contacts of the pass (with the report), and the stations called without reaching the log.
+        val dejaPassage = JSONArray()
+        val vuCarnet = HashSet<String>()
+        contactsDoublon.filter { it.timeMs >= depuisPassage && it.timeMs <= maintenant + 60_000L }.sortedByDescending { it.timeMs }.forEach { c ->
+            val b = fr.f4ioz.satcombo.domain.Pileup.base(c.callsign)
+            if (vuCarnet.add(b)) dejaPassage.put(JSONObject().put("c", b).put("t", c.timeMs).put("rapport", c.rstRcvd.ifBlank { c.rstSent }).put("via", "carnet"))
+        }
+        tx?.appelesPassage(maintenant)?.forEach { (c, t) -> if (c !in vuCarnet) dejaPassage.put(JSONObject().put("c", c).put("t", t).put("rapport", "").put("via", "appel")) }
         val k = f.cascade
+        // A new satellite: the list starts empty (the decodes of the satellite left are not shown).
+        val depuisSat = listeFt8Sat.depuis(st.etat.value.suivi?.catalogNumber, maintenant)
         return fr.f4ioz.satcombo.demo.ApiRadio.ft8(f.enMarche, f.mode, f.avancement(), f.niveau, f.tranches, s.son.etat.value.actif,
             Ft8Pc.BASSE_HZ, Ft8Pc.HAUTE_HZ, emptyList(), k?.dernierSpectre ?: FloatArray(0),
-            f.entendus.map { e -> fr.f4ioz.satcombo.demo.ApiRadio.Ligne(e.tranche, e.texte, e.appelant, e.appele, e.locator,
+            f.entendus.filter { it.tranche >= depuisSat }.map { e -> fr.f4ioz.satcombo.demo.ApiRadio.Ligne(e.tranche, e.texte, e.appelant, e.appele, e.locator,
                 e.frequenceHz, e.rapportDb, e.decalageS, e.mode) },
-            st.etat.value.indicatif.uppercase(), st.etat.value.observateur, faits, paysFaits, carresFaits,
+            st.etat.value.indicatif.uppercase(), st.etat.value.observateur, faits, paysFaits, carresFaits, recents, duPassage,
             guettees = fr.f4ioz.satcombo.domain.Ft8Veille.lit(st.stockage), sonDepuisMs = f.sonDepuisMs(), sansDecodage = f.sansDecodage)
-            .put("enregistreTranches", f.enregistreTranches).put("deuxModes", f.deuxModes)
+            .put("enregistreTranches", f.enregistreTranches).put("deuxModes", f.deuxModes).put("calage", f.calageMs)
+            .put("priorites", priorites(f, st))
+            .put("dejaPassage", dejaPassage).put("passageDepuis", depuisPassage).put("passageType", if (terreJour) "jour" else if (direct) "heure" else if (pa != null && depuisPassage == pa.aosEpochMs) "passage" else "fenetre")
+            // The rig's mode at the operator's start of FT8/FT4 (put back, or why not), or the rig left in CW while it listens.
+            .put("posteFt", st.avisModeFtPage(f.enMarche)?.let { (t, fait) -> JSONObject().put("texte", t).put("fait", fait) } ?: JSONObject.NULL)
+    }
+
+    private val priorite = fr.f4ioz.satcombo.domain.PrioriteFt()
+    private val listeFt8Sat = ListeFt8Satellite()
+
+    /**
+     * Who to call first on the satellite followed: for each station heard with a locator, when it loses the satellite (LOS) or
+     * when it rises (AOS), as UTC ms the page reads against its clock ([fr.f4ioz.satcombo.domain.PrioriteFt]). Nothing when no
+     * satellite is followed. « moi »: the same for this station's own QTH.
+     */
+    private fun priorites(f: Ft8Pc, st: StationPc): JSONObject {
+        val e = st.etat.value
+        val sat = e.suivi ?: return JSONObject().put("sat", JSONObject.NULL).put("raison", "aucun satellite suivi (onglet Suivi)")
+        val maintenant = System.currentTimeMillis()
+        // The newest locator each station gave (the lines come newest first).
+        val locators = LinkedHashMap<String, String>()
+        for (x in f.entendus) {
+            val de = x.appelant?.uppercase() ?: continue
+            val loc = x.locator ?: continue
+            if (de !in locators) locators[de] = loc
+        }
+        val o = JSONObject()
+        for ((de, v) in priorite.vues(sat, locators, maintenant)) {
+            o.put(de, JSONObject().put("los", v.losMs ?: JSONObject.NULL).put("aos", v.aosMs ?: JSONObject.NULL).put("perm", v.permanent))
+        }
+        val moi = e.observateur?.let { priorite.moi(sat, it, maintenant) }
+        return JSONObject().put("sat", JSONObject().put("catnum", sat.catalogNumber).put("nom", sat.name))
+            .put("moi", moi?.let { JSONObject().put("los", it.losMs ?: JSONObject.NULL).put("aos", it.aosMs ?: JSONObject.NULL).put("perm", it.permanent) } ?: JSONObject.NULL)
+            .put("maintenant", maintenant).put("stations", o)
     }
 
     /** APRS heard: the frames (newest first) and what they add up to. */
@@ -3595,11 +4935,12 @@ object JsonPc {
 
     fun ports(st: StationPc) = JSONArray(st.ports.liste().map {
         JSONObject().put("index", it.index).put("libelle", st.nomPort(it)).put("vendor", it.vendorId)
+            .put("cle", it.cle).put("port", it.port).put("nb", it.nbPorts).put("chemin", it.chemin).put("serie", it.serie ?: "")
     })
 }
 
 /** The pages a browser opens by their address: without a session, sent to the login page (else a 401). */
-private val PAGES_NAVIGATEUR = setOf("/", "/index.html", "/pc", "/journal", "/journal/", "/planche", "/planche/")
+private val PAGES_NAVIGATEUR = setOf("/", "/index.html", "/pc", "/journal", "/journal/", "/planche", "/planche/", "/vara-sat", "/vara-sat/")
 
 private val ReponseMontageAbsente =fr.f4ioz.satcombo.demo.ReponseWeb("200 OK", "application/json; charset=utf-8",
     "{\"ok\":false,\"erreur\":\"pas de montage ici\"}".toByteArray())

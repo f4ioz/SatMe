@@ -96,7 +96,11 @@ object Lune {
      * ([latDeg], [lonDeg], [altM]): the Moon's geocentric vector minus the
      * station's, in Earth radii, then the local east-north-up frame.
      */
-    fun azElDeg(latDeg: Double, lonDeg: Double, altM: Double, ms: Long): Pair<Double, Double> {
+    fun azElDeg(latDeg: Double, lonDeg: Double, altM: Double, ms: Long): Pair<Double, Double> =
+        azElDistance(latDeg, lonDeg, altM, ms).let { it[0] to it[1] }
+
+    /** The same, with the distance from the station to the Moon (km) as the third value: [azimuth, elevation (no refraction), km]. */
+    fun azElDistance(latDeg: Double, lonDeg: Double, altM: Double, ms: Long): DoubleArray {
         val (ra, dec, r) = equatoriale(ms).let { Triple(it[0], it[1], it[2]) }
         val lst = tsmg(ms) + lonDeg
         // The Moon in the Earth-fixed equatorial frame turning with the station (x towards its meridian).
@@ -118,6 +122,6 @@ object Lune {
         val haut = (c(latDeg) * dx + s(latDeg) * dz) / d
         val az = (Math.toDegrees(atan2(est, nord)) + 360.0) % 360.0
         val el = Math.toDegrees(asin(haut.coerceIn(-1.0, 1.0)))
-        return az to el
+        return doubleArrayOf(az, el, d * 6378.137)
     }
 }

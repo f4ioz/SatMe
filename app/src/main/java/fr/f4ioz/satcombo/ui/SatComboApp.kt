@@ -33,6 +33,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.FilterAlt
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Timeline
 import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.Cloud
@@ -222,6 +223,7 @@ fun SatComboApp(vm: MainViewModel) {
             RetourArriere.Geste.FERMER_NOMMAGE -> vm.fermeNommage()
             RetourArriere.Geste.FERMER_AGENDA -> vm.closeAgenda()
             RetourArriere.Geste.FERMER_ACTIVITES -> vm.closeActivites()
+            RetourArriere.Geste.FERMER_PLANNING -> vm.closePlanning()
             RetourArriere.Geste.RETOUR_LISTE -> vm.backToList()
             RetourArriere.Geste.QUITTER_SELECTION -> vm.toggleSelectionMode()
             RetourArriere.Geste.RIEN -> Unit
@@ -253,6 +255,7 @@ fun SatComboApp(vm: MainViewModel) {
                     ui.screen == Screen.NOMMAGE -> NommageScreen(ui, vm)
                     ui.screen == Screen.AGENDA -> AgendaScreen(ui, vm)
                     ui.screen == Screen.ACTIVITES -> ActivitesScreen(ui, vm)
+                    ui.screen == Screen.PLANNING -> PlanningScreen(ui, vm)
                     ui.screen == Screen.LOCATOR -> LocatorScreen(ui, vm)
                     ui.screen == Screen.FT8 -> Ft8Screen(ui, vm)
                     ui.screen == Screen.GLOBE -> GlobeScreen(ui, vm)
@@ -385,6 +388,7 @@ private fun TopBar(ui: UiState, vm: MainViewModel) {
                             Screen.NOMMAGE -> t("entry_title")
                             Screen.AGENDA -> t("agenda_title")
                             Screen.ACTIVITES -> t("act_avenir_titre")
+                            Screen.PLANNING -> t("plan_titre")
                             else -> "SatMe"
                         },
                         fontWeight = FontWeight.Black, letterSpacing = 0.5.sp,
@@ -473,6 +477,7 @@ private fun TopBar(ui: UiState, vm: MainViewModel) {
                 RetourArriere.Geste.FERMER_QO100 -> vm::closeQo100
                 RetourArriere.Geste.FERMER_AGENDA -> vm::closeAgenda
                 RetourArriere.Geste.FERMER_ACTIVITES -> vm::closeActivites
+                RetourArriere.Geste.FERMER_PLANNING -> vm::closePlanning
                 RetourArriere.Geste.FERMER_NOMMAGE -> vm::fermeNommage
                 // The satellite page: its header is the bar, so is its way back.
                 else -> if (ui.screen == Screen.PASSES && ui.selected != null) vm::backToList else null
@@ -586,6 +591,10 @@ private fun OverflowMenu(ui: UiState, vm: MainViewModel) {
                 text = { Text(t("sked_page_title")) },
                 leadingIcon = { Icon(Icons.Default.Handshake, null, tint = Cyan) },
                 onClick = { open = false; vm.openSked() })
+            DropdownMenuItem(
+                text = { Text(t("plan_titre")) },
+                leadingIcon = { Icon(Icons.Default.DateRange, null, tint = Cyan) },
+                onClick = { open = false; vm.openPlanning() })
             HorizontalDivider()
             MenuHeader(t("grp_traffic"))
             DropdownMenuItem(
@@ -935,7 +944,7 @@ private fun PassesScreen(ui: UiState, vm: MainViewModel) {
                         modifier = Modifier.fillMaxWidth().clickable { vm.openAgenda() }) {
                         Column(Modifier.padding(10.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.EventNote, null, tint = Magenta,
+                                Icon(Icons.Default.DateRange, null, tint = Magenta,
                                     modifier = Modifier.size(14.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text(t("agenda_period_banner"), color = Magenta,
@@ -1038,7 +1047,7 @@ private fun PassesScreen(ui: UiState, vm: MainViewModel) {
                                     addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                 }, t("ics_export")))
                         }, enabled = ui.selectedPassKeys.isNotEmpty()) {
-                            Icon(Icons.Default.EventNote, t("ics_export"), Modifier.size(16.dp), tint = Cyan)
+                            Icon(Icons.Default.DateRange, t("ics_export"), Modifier.size(16.dp), tint = Cyan)
                             Spacer(Modifier.width(2.dp))
                             Text(".ics", color = Cyan, fontSize = 12.sp)
                         }
@@ -1330,7 +1339,7 @@ private fun HeroNextPass(
                     modifier = Modifier.fillMaxWidth()) {
                     Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.EventNote, contentDescription = t("agenda_on_pass_cd"),
+                        Icon(Icons.Default.DateRange, contentDescription = t("agenda_on_pass_cd"),
                             tint = Magenta, modifier = Modifier.size(14.dp))
                         Spacer(Modifier.width(6.dp))
                         Text(listOfNotNull(ev.kind.ifBlank { null }, ev.title)
@@ -1464,7 +1473,7 @@ internal fun PassCard(
                             // eye scans while scrolling.
                             if (agendaTitle != null) {
                                 Spacer(Modifier.width(6.dp))
-                                Icon(Icons.Default.EventNote, contentDescription = t("agenda_on_pass_cd"),
+                                Icon(Icons.Default.DateRange, contentDescription = t("agenda_on_pass_cd"),
                                     tint = Amber, modifier = Modifier.size(15.dp))
                             }
                         }
@@ -1508,7 +1517,7 @@ internal fun PassCard(
                         Surface(color = Amber.copy(alpha = 0.18f), shape = RoundedCornerShape(6.dp)) {
                             Row(Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                                 verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.EventNote, contentDescription = null,
+                                Icon(Icons.Default.DateRange, contentDescription = null,
                                     tint = Amber, modifier = Modifier.size(11.dp))
                                 Spacer(Modifier.width(4.dp))
                                 Text(agendaTitle, color = Amber, fontSize = 10.sp,

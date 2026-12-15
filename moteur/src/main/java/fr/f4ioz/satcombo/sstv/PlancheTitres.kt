@@ -184,12 +184,12 @@ object PlancheTitres {
      * boxes in glowing frames, the callsign, name @ locator and dates along
      * the bottom.
      */
-    fun genereAffiche(id: String, nom: String, infos: Infos = Infos()): Modele {
+    fun genereAffiche(id: String, nom: String, infos: Infos = Infos(), n: Int = 12): Modele {
         val r = 1.414f
         val base = Modele(
             id = id, nom = nom, ratio = r, legende = true, numeros = false,
             decor = "nasa_iss_espace", cadre = PlancheStyle.Cadre.NEON, cadreCouleur = BLEU_NEON,
-            cases = Planche.grilleOptimale(12, Zone(0.03f, 0.255f, 0.94f, 0.655f), r, Planche.aspectCase(true), 0.07f),
+            cases = Planche.grilleOptimale(n, Zone(0.03f, 0.255f, 0.94f, 0.655f), r, Planche.aspectCase(true), if (n > 12) 0.04f else 0.07f),
             textes = listOf(
                 Texte(Champ.TITRE, Zone(0.16f, 0.015f, 0.68f, 0.225f), BLANC),
                 Texte(Champ.INDICATIF, Zone(0.04f, 0.925f, 0.22f, 0.06f), BLANC, 0, "", "orbitron", Style.NEON, couleur2 = 0),

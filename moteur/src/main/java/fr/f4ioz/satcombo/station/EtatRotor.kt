@@ -54,8 +54,12 @@ data class EtatRotor(
     /** Share of the current pass actually reachable, 0 to 1. */
     val rotorCoverage: Double? = null,
     val rotorLink: String = "GS232",
+    /** The rotctld link is a S.A.T. (CSN Technologies): P and p only, and a tracking of its own ([fr.f4ioz.satcombo.rotor.SatCsn]). */
+    val rotorSat: Boolean = false,
     val rotorHost: String = "192.168.1.10",
     val rotorDeadband: Int = 4,
+    /** « Pause entre commandes » (ms) for a GS-232 box that loses frames; 0: none. */
+    val rotorPauseMs: Int = 0,
     val rotorSim: Boolean = false,
     val rotorTargetAz: Double? = null,
     val rotorTargetEl: Double? = null,

@@ -37,10 +37,12 @@ tasks.jar {
 application {
     mainClass.set("fr.f4ioz.satcombo.pc.MainKt")
     applicationName = "satme"
-    // Enough for the passes of a hundred satellites; small enough for a Raspberry Pi.
+    // 1 GB: SatMe-PC holds ~180 MB at rest (skimmer, APRS, decoders) and a journal video needs more;
+    // 256 MB ran out of memory. Still fits a 2 GB Raspberry Pi. (Windows packages: Java's default, 25 % of RAM.)
     // Native access for the serial ports' library (jSerialComm), said aloud: Java 24+ warns otherwise
     // and will refuse it one day; Java 17 accepts the option too.
-    applicationDefaultJvmArgs = listOf("-Xmx256m", "--enable-native-access=ALL-UNNAMED")
+    // Java Sound's own mixers opened to SatMe-PC (MixersJava): a card seen while another program held it is read again once free.
+    applicationDefaultJvmArgs = listOf("-Xmx1g", "--enable-native-access=ALL-UNNAMED", "--add-opens=java.desktop/com.sun.media.sound=ALL-UNNAMED")
 }
 
 dependencies {
@@ -124,4 +126,9 @@ val manuelPdf by tasks.registering(JavaExec::class) {
     outputs.dir(sortie)
     args(docs.path, sortie.get().asFile.path, versionPc)
     providers.gradleProperty("manuelLangues").orNull?.let { args(it) }
+}
+
+// The tests of the graphics card need Java 22 or later: -PjdkTests=/usr/lib/jvm/java-25-openjdk-amd64 runs the tests on that one.
+tasks.withType<Test>().configureEach {
+    (project.findProperty("jdkTests") as String?)?.let { executable = "$it/bin/java" }
 }

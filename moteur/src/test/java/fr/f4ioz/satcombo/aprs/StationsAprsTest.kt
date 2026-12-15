@@ -188,6 +188,22 @@ class StationsAprsTest {
     }
 
     @Test
+    fun les_chemins_vus_d_une_station() {
+        val l = listOf(
+            p("QF8MOB-9", "=4540.00N/00300.00E>045/040", t0, listOf("QF6DIG-2*", "WIDE2-1")),
+            p("QF8MOB-9", "=4541.00N/00301.00E>045/040", t0 + min, listOf("QF6DIG-2*", "WIDE2-1")),
+            p("QF8MOB-9", "=4542.00N/00302.00E>045/040", t0 + 2 * min),
+            p("QF8MOB-9", "=4543.00N/00303.00E>045/040", t0 + 3 * min, listOf("WIDE1*", "qAR", "QF7IGT")),
+        )
+        val c = StationsAprs.bilan(l, "QF4DMO", 45.77, 3.04, t0 + 5 * min).fiches.single().chemins
+        assertEquals(listOf("WIDE1*,QAR,QF7IGT", "", "QF6DIG-2*,WIDE2-1"), c.map { it.chemin })
+        assertEquals(t0 + min, c[2].t)
+        assertEquals(Voie.INTERNET, c[0].voie); assertEquals(Voie.DIRECT, c[1].voie); assertEquals(Voie.DIGI, c[2].voie)
+        val o = ApiRadio.stationsAprs(l, "QF4DMO", Observer(45.77, 3.04), t0 + 5 * min, 24).getJSONArray("stations").getJSONObject(0).getJSONArray("chemins")
+        assertEquals(3, o.length()); assertEquals("internet", o.getJSONObject(0).getString("voie"))
+    }
+
+    @Test
     fun l_api_des_stations() {
         val l = listOf(
             p("QF8MOB-9", "=4540.00N/00300.00E>045/040", t0 - 10 * min, listOf("QF6DIG-2*")),

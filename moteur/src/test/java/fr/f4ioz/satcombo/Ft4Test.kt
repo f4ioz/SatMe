@@ -197,6 +197,8 @@ class Ft4Test {
         assertEquals("F4IOZ", entendus[0].message.appelant)
         assertEquals("W9XYZ", entendus[0].message.appele)
         assertTrue(entendus[0].message.brut.contains("F4IOZ"))
+        // Sent 0.5 s into the slot (the nominal start), its time reads 0.5: DT 0 once the nominal start is taken off, as WSJT-X says it.
+        assertEquals(0.5, entendus[0].instantS, 0.08)
     }
 
     @Test

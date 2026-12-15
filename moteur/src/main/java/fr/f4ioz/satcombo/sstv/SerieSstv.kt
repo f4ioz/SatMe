@@ -84,11 +84,14 @@ object SerieSstv {
             val l = g.images.filter { dans(serie, it) }
             if (l.isEmpty()) null else g.copy(images = l)
         }
-        val m = HoraireDiapos.ajuste(ClassementSstv.reperes(groupes, e.analyses), serie.nb, serie.periodeS)
-        val numerotes = ClassementSstv.estime(groupes, m, { ClassementSstv.debut(it, e.analyses[it.fileName]) })
-            .sortedWith(compareBy<ClassementSstv.Groupe> { if (it.diapo > 0) it.diapo else 1000 }.thenBy { g -> g.images.minOf { it.timeMs } })
-        val recues = numerotes.filter { it.diapo > 0 && it.origine != ClassementSstv.Origine.ESTIME }.map { it.diapo }.toSet() +
-            numerotes.filter { it.origine == ClassementSstv.Origine.ESTIME }.map { it.diapo }.toSet()
+        // The series' own block (« /12 »): its timetable and the slides received. A « /24 » block in the same pass
+        // is a second series: listed after it, outside this timetable.
+        val propres = groupes.filter { it.diapo == 0 || it.total == serie.nb }
+        val m = HoraireDiapos.ajuste(ClassementSstv.reperes(propres, e.analyses), serie.nb, serie.periodeS)
+        val estimes = ClassementSstv.estime(propres, m, { ClassementSstv.debut(it, e.analyses[it.fileName]) })
+        val numerotes = (estimes.sortedWith(compareBy<ClassementSstv.Groupe> { if (it.diapo > 0) it.diapo else 1000 }.thenBy { g -> g.images.minOf { it.timeMs } }) +
+            groupes.filter { it.diapo > 0 && it.total != serie.nb }.sortedWith(compareBy<ClassementSstv.Groupe> { it.total }.thenBy { it.diapo }))
+        val recues = estimes.filter { it.diapo > 0 }.map { it.diapo }.toSet()
         val avenir = passes.filter { it.losEpochMs > t && it.aosEpochMs < serie.finMs && it.catalogNumber.let { c -> c == 0 || c == serie.catnum } }
         val tab = m?.let { HoraireDiapos.tableau(it, avenir, elMin, recues, t) }
         val faites = (passesFaites + passes).distinctBy { it.aosEpochMs / 60_000L }

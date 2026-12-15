@@ -25,7 +25,9 @@ import kotlin.math.sqrt
  * (0) — the copies of the slide in other passes, the hand or the timetable
  * ([HoraireDiapos]) then say it.
  *
- * Another series may print its footer elsewhere or otherwise: nothing read.
+ * Series 35 (November 2026) has its own [SERIE_35] style, « 35 » orange at
+ * the right above a pale « n/12 ». Another series may print its footer
+ * elsewhere or otherwise: nothing read.
  * (tesseract was tried on these 320×240 footers — 8 visible rows, cut
  * glyphs, Robot 36 colour smear — and read wrong numbers: not used.)
  */
@@ -47,7 +49,13 @@ object LectureDiapo {
     )
 
     /** What the footer says: the slide (0 not read), of [sur], the series' number (0 not read). */
-    data class Lecture(val diapo: Int, val sur: Int = 12, val serie: Int = 0)
+    data class Lecture(
+        val diapo: Int, val sur: Int = 12, val serie: Int = 0,
+        /** The style whose « /12 » was found ("" none), where (x, y) and how likely (0..1): what [Appris] learns on. */
+        val style: String = "", val x: Int = -1, val y: Int = -1, val barre: Float = 0f,
+        /** 0 patterns made here, 1 learnt on this station ([Appris]), 2 the local AI ([LectureIaFile]). */
+        val source: Int = 0,
+    )
 
     /** Below this the « /12 » is not there. */
     private const val SEUIL_BARRE = 0.6f
@@ -111,9 +119,9 @@ object LectureDiapo {
     fun lit(px: IntArray, w: Int, h: Int): Int = litTout(px, w, h).diapo
 
     /** The slide and the series read. */
-    fun litTout(px: IntArray, w: Int, h: Int): Lecture = litTout(gris(px, w, h))
+    fun litTout(px: IntArray, w: Int, h: Int, appris: Appris? = null, styles: List<Style> = STYLES): Lecture = litTout(gris(px, w, h), styles, appris)
 
-    fun litTout(g: IntArray, styles: List<Style> = STYLES): Lecture {
+    fun litTout(g: IntArray, styles: List<Style> = STYLES, appris: Appris? = null): Lecture {
         var mieux: Pair<Lecture, Float>? = null
         for (s in styles) {
             val (x, y, c) = cherche(g, s) ?: continue
@@ -126,9 +134,12 @@ object LectureDiapo {
                 if (b >= SEUIL_SERIE) s.serie else 0
             } ?: 0
             // The style whose « /12 » is likest says it.
-            if (mieux == null || c > mieux.second) mieux = Lecture(n, 12, serie) to c
+            if (mieux == null || c > mieux.second) mieux = Lecture(n, 12, serie, s.nom, x, y, c) to c
         }
-        return mieux?.first ?: Lecture(0)
+        val l = mieux?.first ?: return Lecture(0)
+        // Not read by the patterns: the numbers this station learnt on the same footer.
+        if (l.diapo == 0 && appris != null) appris.lit(g, l.style, l.x, l.y, styles.firstOrNull { it.nom == l.style }?.bh ?: 0)?.let { return l.copy(diapo = it, source = 1) }
+        return l
     }
 
     fun lit(g: IntArray, motifs: Map<Int, String> = NOMBRES): Int =
@@ -220,6 +231,28 @@ object LectureDiapo {
         "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaacehhhfcaacfhhgdbaaaadhkjjifcbfjiijiebaaabdeddiiebcedcgjgbaaaaaabdiiebbccbfjgcaaaaabfjkidbdgefjjfbaaaaachlkgcaacfkljfbaaaaaabdiiebabccgjgcaaaabbbcgjfbabbceihcaa"),
         0, -17, 20, 5)
 
+    /**
+     * Series 35 (November 2026, « Space Memories »): thin, light, at the
+     * picture's right under the series' number in orange — « 35 » then
+     * « 7/12 » centred under it — above NA1SS · logo · RS0ISS. Only the
+     * numbers received so far (5 to 8) have a pattern: the others (and a
+     * number of two figures) are not read, the timetable says them.
+     * The « /12 » is kept 33 wide (its last column left out) to leave the
+     * picture's right edge some room for the line's jitter.
+     */
+    private val NOMBRES_35: Map<Int, String> = mapOf(
+        5 to "aaaaaaaaaaaaaaaaaaaacddddddeaaaaacioeddddmaaaaacioedddcmaaaaacjkeddcccaaaaadkjeaaaaaaaaabdikfaaaaaaaaaacjolmmjidaaaaabiomonnnjaaaaaacddfhkmmaaaaaaaaabcdilaaaaaaaaaaabgkaaaabefecbbejmaaaabhllkiilmkaaaabelnnonmkgaaaaacehhjihfbaaaaaaabbbcbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        6 to "aaaaaaaaaaaaaaaaaaaaaacdfffdaaaaaaacglennkaaaaaadjmmelkiaaaaacinlieccbaaaaaelmhcaaaaaaaabgmjfbaabaaaaacimllmnnlhaaaacinnonnonlaaaabhmkhedgkmaaaabhlhcbbcfkaaaacilhcaaadjaaaabgllhdceilaaaaacimmkkkmlaaaaabdilnnnlhaaaaaaadfgggecaaaaaaaabbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        7 to "aaaaaaaaaaaaaaaaaaacdedddeddaaaaciodddddenaaaabhlccdddenaaaaabbccccdfkaaaaaaaaaaaejkaaaaaaaaaabhkhaaaaaaaaaaejjeaaaaaaaaabglhcaaaaaaaabfkiebaaaaaaaacikgbaaaaaaaabfkjeaaaaaaaaacjlgcaaaaaaaabhlidaaaaaaaaaekkgbaaaaaaaaaehgcaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        8 to "aaaaaaaaaaaaaaaaaaaaacefffebaaabaadjmnnnlgaaaabeknllllmlaaaachlliedfklaaaabilieaabgjaaaabellhdabhkaaaaabglncklliaaaaaaflkcnmlhaaaaafkjebchllaaaabhkgbabcgkaaaacklfcaaaejaaaachmkgccejmaaaabflnlkkkmnaaaaabgkmnnnniaaaaaabefgggecaaaaaaaabbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    )
+
+    val SERIE_35 = Style("35", motif(
+        "aaaaaaacddbaaaaaaaaaaaaaaaaaaaaaabaaaaabgkhcaaaabccbaaaabcdeeedcbagcaaaacjkfbaaacgkhcaaaadilgiimjebhcaaaaejjdaacfilmicaaabgmmghhnnkfebaaabglhcaaglmonhcaaabfjhfdeimlgdbaaacjkeaabfkmnmicaaaaaaaaabeklhcaaabfljdaaabbcgkhbaaaaaaaaaadjkgbaaachlhbaaaaabgkicaaaaaaaaabfkjedaaacjkebaaaaabgkhcaaaaaaaaafkkfbgcabglicaaaaaabfkicaaaaaaabfkjgbahdbcjkebaaaaaabgkhcaaaaaacgkjfcbaiebdjkdaaaaaaabfkhcaaaaadikjfbaaahdcglicaaaaaaabfkhcaaabekliebaaaafbcikfbaaaaadghkmljgdbbhnmkihhhhfcbekicaaaaabflnoonomicbhnnonnmnmkabhkhcaaaaabdgihhhhhebbehhhhhhhhgaekjebaaaaaaaabbbbbbaaaabbbbbbbbbafkicaaaaaaaaaaaaaaaaaaaaaaaaaaaabfhfbaaaaaaaaaaaaaaaaaaaaaaaaaaaa"),
+        33, 19, 14, NOMBRES_35.mapValues { motif(it.value) }, 15, 35, motif(
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaabeghjjjiihfcaaaaaaaacgjjjjjjjjjjjjihebaabeikmmnonnnnlhdbaaaaaadjnoonnoonoononkebaabinnoonnnnnnoniebaaaaadimoonnononnoonjebaachnnmljiijkmnnmicaaaaadjnnlhggggggghhfcaaabhljhecbbcehmonkeaaaaadinnicaaaaaaaaaaaaaabefcbbaaaabchnoleaaaaadjnmicaaaaaaaaaaaaaaaaaaaaaaaaabhmnleaaaaadimnjcaaaaaaaaaaaaaaaaaaaaaaaaacjonkeaaaaadinmicaaaaaaaaaaaaaaaaaaaaaaabcglnmhcaaaaadinnicaaaaaaaaaaaaaaaaaaaabdfhknnmidbaaaaadinnidbbbcccaaaaaaaaaaaaaekmnonnljdaaaaaaacimnnnnnnmljfbaaaaaaaaaaadjnoonlhhdaaaaaaadjmnonnonnonmjdaaaaaaaaaadjmnooonlhcaaaaaadhmooonnoonnoniebaaaaaaaabcdegilnnmhcaaaaadhkjheeefilmonlgbaaaaaaaaaaaaabdjnnkebaaaaabbbbaaaaadhmnmjeaaaaaaaaaaaaaabekomicaaaaaaaaaaaaaaachnnkfbaaaaaaaaaaaaaacjonicaaaaaaaaaaaaaaabhnomhbaaaaaaaaaaabaaciomjcaaaaaaaaaaaabaabhllkhb"),
+        -9, -38, 42)
+
     /** Each series' way, likest first. */
-    val STYLES: List<Style> = listOf(SERIE_34, SERIE_33)
+    val STYLES: List<Style> = listOf(SERIE_34, SERIE_33, SERIE_35)
 }

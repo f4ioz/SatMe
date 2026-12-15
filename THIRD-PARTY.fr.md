@@ -29,6 +29,14 @@ GPL, et un relicenciement aval ne purge pas nécessairement les droits des
 auteurs antérieurs. Rester en GPL est la position défendable ; elle est aussi
 celle de la tradition du logiciel radioamateur.
 
+## Code source de chaque version
+
+Chaque version binaire (paquet Linux/Raspberry Pi, installeur et zip Windows) est
+accompagnée du **code source complet correspondant**, sous la forme
+`satme-pc-<version>-source.tar.gz` dans la même release (GPL-2.0, article 3(a)),
+quel que soit le dépôt où se fait le développement. Le paquet Windows embarque aussi
+FFmpeg et rtl-sdr (GPL), dont les sources sont nommées dans `outils/SOURCES.txt`.
+
 ---
 
 ## Bibliothèques employées
@@ -40,6 +48,10 @@ celle de la tradition du logiciel radioamateur.
 | `com.naman14.androidlame` (enveloppe Java, dans `src/main/java`) | LGPL-2.1 | Interface Java vers LAME |
 | `com.google.zxing:core` | Apache-2.0 | Génération des QR codes |
 | `com.squareup.okhttp3:okhttp` | Apache-2.0 | Requêtes réseau |
+| `com.fazecast:jSerialComm` 2.11.0 | Apache-2.0 (double licence avec LGPL-3.0 ; les termes Apache sont retenus) | SatMe-PC seulement : les ports série du PC (CAT, rotor) ; embarque ses propres bibliothèques natives dans le jar |
+| `org.json:json` 20240303 | Domaine public (la « licence JSON » ne s'applique plus depuis cette version) | SatMe-PC seulement : lecture et écriture JSON (intégré à Android) |
+| Bibliothèque standard Kotlin, `kotlinx-coroutines`, `okio` (avec OkHttp) | Apache-2.0 | Exécution du langage, concurrence, entrées-sorties réseau |
+| faster-whisper (et ses modèles Whisper), Piper (`piper-tts` ; GPL-3.0 dans ses versions récentes), OpenVoice V2, PyTorch, eSpeak NG, tesseract-ocr, libcodec2 : **non embarqués**, installés par le propriétaire depuis PyPI / le système / Hugging Face sur un bouton ou un `apt install`, et lancés comme programmes séparés | MIT, GPL-3.0, MIT, BSD-3, GPL-3.0+, Apache-2.0, LGPL-2.1 | SatMe-PC seulement, facultatif : phonie → texte et traduction parlée, lecture d'affiches, voix GENESIS |
 | `org.apache.pdfbox:pdfbox` (avec `fontbox`, `pdfbox-io` ; `commons-logging`) | Apache-2.0 | SatMe-PC seulement : le rapport d'événement SSTV dessiné en PDF |
 | ONNX Runtime 1.20.0 (`com.microsoft.onnxruntime:onnxruntime`, Microsoft), **non fourni** : compilé contre, son jar téléchargé depuis Maven Central dans `ia/` quand on installe le débruitage IA (SHA-256 vérifiée) | MIT | SatMe-PC seulement : fait tourner le débruitage IA facultatif des images SSTV sur le processeur |
 | SCUNet (Kai Zhang, Yawei Li, Jingyun Liang, Jiezhang Cao, Yulun Zhang, Hao Tang, Deng-Ping Fan, Radu Timofte, Luc Van Gool, « Practical Blind Image Denoising via Swin-Conv-UNet and Data Synthesis », 2022 ; github.com/cszn/SCUNet), poids `scunet_color_real_psnr` en ONNX (huggingface.co/Heliosoph/scunet-onnx, révision 6d11417e), **non fourni** : téléchargé dans `ia/` à la demande (SHA-256 vérifiée) | Apache-2.0 (code et poids, cszn/SCUNet ; le dépôt de la conversion ONNX : Apache-2.0, son fichier LICENSE celui, MIT, de KAIR) | SatMe-PC seulement : le débruitage « IA » facultatif d'une image SSTV, toujours marqué « IA » |
@@ -171,4 +183,4 @@ vaut le savoir avant de publier que de le découvrir après.
 
 ---
 
-*Dernière vérification des licences : 24 septembre 2026.*
+*Dernière vérification des licences : 8 novembre 2026.*

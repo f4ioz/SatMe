@@ -39,6 +39,8 @@ class SonPc {
         /** Peak of the last block, 0..1. */
         val niveau: Float = 0f,
         val erreur: String = "",
+        /** The card that could not be opened because another program holds it (« CODEC [plughw:2,0] »), "" when not the case. */
+        val occupee: String = "",
         /** Sound lost since the card started (an overloaded PC): holes, their total (ms), the last one (UTC ms). */
         val perdus: Int = 0,
         val perduMs: Long = 0L,
@@ -50,6 +52,21 @@ class SonPc {
 
     /** The input's level and liveness over the last 10 s (« Pourquoi rien ? »): reset when another source starts. */
     val mesure = fr.f4ioz.satcombo.audio.MesureEntree()
+
+    /** « Carte son muette »: peak under −60 dBFS for 10 s while a card is listened ([AlerteSonMuet]). */
+    val alerte = fr.f4ioz.satcombo.audio.AlerteSonMuet()
+    /** The alert may be shown (Réglages › Son: on by default). Set by whoever keeps the settings. */
+    @Volatile var reglageAlerte: () -> Boolean = { true }
+    /** The card dropped and taken again ([RepriseCarte]). */
+    val reprise = fr.f4ioz.satcombo.audio.RepriseCarte()
+    @Volatile private var voulue: String? = null
+    @Volatile private var enReouverture = false
+    @Volatile private var dernierBlocH = 0L
+    @Volatile private var decrocheDit = false
+    @Volatile private var surveillance: Thread? = null
+    /** The cards the system lists now, and the opening of one (the tests put their own: no card is ever opened for them). */
+    @Volatile internal var nomsDisponibles: () -> List<String> = { appareils().map { it.nom } }
+    @Volatile internal var ouvreCarte: (String) -> Boolean = { demarre(it) }
 
     /** Who gets each block: (samples, count, rate). */
     val auditeurs = CopyOnWriteArrayList<(ShortArray, Int, Int) -> Unit>()
@@ -93,24 +110,44 @@ class SonPc {
     val virtuelles = CopyOnWriteArrayList<SourceVirtuelle>()
     @Volatile private var virtuelle: SourceVirtuelle? = null
 
+    /** Where Linux is read for a busy card (« / » on Linux; a fixture in the tests; null elsewhere). */
+    @Volatile var racineSysteme: File? = File("/").takeIf { System.getProperty("os.name").orEmpty().startsWith("Linux") }
+
+    /** « carte « CODEC » occupée par un autre logiciel (…) » when [nom] is held by another program, else null. Read only. */
+    fun occupation(nom: String): String? = CarteOccupee.diagnostic(racineSysteme, nomActuel(nom), emptyList())
+
     private fun formats() = listOf(48_000f, 44_100f).map { AudioFormat(it, 16, 1, true, false) }
 
     /** The cards that can record in one of [formats] (the sound server's playback-only entry left out). */
     fun appareils(): List<Appareil> = runCatching {
         // The demonstration: no real card listed, the virtual sources only.
         if (ModeDemo.actif) return@runCatching emptyList()
-        AudioSystem.getMixerInfo().toList().filter { info ->
+        CartesJava.infos().toList().filter { info ->
             if (CartesSonLinux.lectureSeule(info.name)) return@filter false
-            val m = AudioSystem.getMixer(info)
-            formats().any { m.isLineSupported(DataLine.Info(TargetDataLine::class.java, it)) }
+            // A card held now (by another program, or by this one) refuses every format: still there (« occupée », not « absente »).
+            // Listed without asking Java for its mixer: built while the card is held, Java's mixer would refuse it for good ([MixersJava]).
+            if (racineSysteme?.let { r -> runCatching { CarteOccupee.ouverte(r, info.name) }.getOrDefault(false) } == true) return@filter true
+            MixersJava.accepte(MixersJava.pourCapture(info, formats(), racineSysteme), formats())
         }.mapIndexed { i, info -> Appareil(i, info.name, info.description) }
     }.getOrDefault(emptyList()).let { cartes ->
         cartes + virtuelles.filter { runCatching { it.disponible() }.getOrDefault(false) }
             .mapIndexed { i, v -> Appareil(cartes.size + i, v.nom, v.description) }
     }
 
-    /** Opens card [nom] and starts handing blocks out. */
-    fun demarre(nom: String): Boolean {
+    /**
+     * The name to open for a remembered one: itself when a card has it, else the only card of the same model whatever the
+     * number the system gives it now (« CODEC [plughw:1,0] » remembered, the card is « CODEC [plughw:2,0] » after a reboot
+     * or a replug); the remembered name unchanged when none or several match (the error then names it).
+     */
+    fun nomActuel(voulu: String): String {
+        if (voulu.isBlank() || virtuelles.any { it.nom == voulu }) return voulu
+        val noms = runCatching { nomsDisponibles() }.getOrDefault(emptyList())
+        return fr.f4ioz.satcombo.audio.RepriseCarte.retrouve(voulu, noms) ?: voulu
+    }
+
+    /** Opens card [voulu] (found again by its name when its number changed) and starts handing blocks out. */
+    fun demarre(voulu: String): Boolean {
+        val nom = nomActuel(voulu)
         reprendre = null
         arrete()
         mesure.remet()
@@ -124,21 +161,38 @@ class SonPc {
             return true
         }
         ModeDemo.refus("une vraie carte son")?.let { e -> _etat.update { it.copy(erreur = e) }; return false }
-        val info = AudioSystem.getMixerInfo().firstOrNull { it.name == nom }
-            ?: run { _etat.update { it.copy(erreur = "carte son introuvable : $nom") }; return false }
-        val m = AudioSystem.getMixer(info)
+        val info = CartesJava.info(nom)
+            ?: run {
+                // Not listed by Java: held by another program (told so) or really not there.
+                val occ = CarteOccupee.diagnostic(racineSysteme, nom, emptyList())
+                _etat.update { it.copy(actif = false, erreur = occ ?: "carte son introuvable : $nom", occupee = if (occ != null) nom else "") }
+                return false
+            }
+        // Java's mixer, read again if it was built while the card was held (lot « carteresiste »).
+        val m = MixersJava.pourCapture(info, formats(), racineSysteme)
+        val erreurs = ArrayList<Throwable>()
         for (f in formats()) {
             val di = DataLine.Info(TargetDataLine::class.java, f)
             if (!m.isLineSupported(di)) continue
             // A second of buffer: the capture thread may be held back that long without losing anything.
-            val l = runCatching { (m.getLine(di) as TargetDataLine).also { ouvre(it, f) } }.getOrNull() ?: continue
+            val l = try { (m.getLine(di) as TargetDataLine).also { ouvre(it, f) } } catch (e: Exception) { erreurs += e; continue }
             ligne = l
             val rate = f.sampleRate.toInt()
             _etat.update { Etat(actif = true, appareil = nom, rate = rate) }
             lance(LigneJava(l), rate, nom)
             return true
         }
-        _etat.update { it.copy(actif = false, erreur = "$nom n'accepte ni 48 ni 44,1 kHz en 16 bits mono") }
+        // Java still offers no format (the JVM without MixersJava.OPTION): the card read by arecord, last resort (Linux).
+        if (erreurs.isEmpty()) arecord(nom, erreurs)?.let { (l, rate) ->
+            _etat.update { Etat(actif = true, appareil = nom, rate = rate) }
+            lance(l, rate, nom)
+            return true
+        }
+        // Why, in plain words: busy (another program), refused when opened, or no format at all (never said for a busy card).
+        val occ = CarteOccupee.diagnostic(racineSysteme, nom, erreurs)
+        val texte = occ ?: erreurs.firstOrNull()?.let { "$nom ne s'ouvre pas : ${it.message ?: it.javaClass.simpleName}" }
+            ?: "$nom n'accepte ni 48 ni 44,1 kHz en 16 bits mono"
+        _etat.update { it.copy(actif = false, erreur = texte, occupee = if (occ != null) nom else "") }
         return false
     }
 
@@ -147,23 +201,49 @@ class SonPc {
      * (the rig's IF for the SDR tab): the same formats and reading as [demarre].
      * The rate and a closer, or null and why.
      */
-    fun capture(nom: String, recoit: (ShortArray, Int, Int) -> Unit): Pair<Pair<Int, () -> Unit>?, String> {
+    fun capture(voulu: String, recoit: (ShortArray, Int, Int) -> Unit): Pair<Pair<Int, () -> Unit>?, String> {
         ModeDemo.refus("une vraie carte son")?.let { return null to it }
-        val info = AudioSystem.getMixerInfo().firstOrNull { it.name == nom } ?: return null to "carte son introuvable : $nom"
+        val nom = nomActuel(voulu)
+        val info = CartesJava.info(nom) ?: return null to "carte son introuvable : $nom"
         // The decoders' card on the same card: let go first (one line a card on some systems).
         if (_etat.value.appareil == nom && lecture != null) arrete()
-        val m = AudioSystem.getMixer(info)
-        for (f in formats()) {
-            val di = DataLine.Info(TargetDataLine::class.java, f)
-            if (!m.isLineSupported(di)) continue
-            val l = runCatching { (m.getLine(di) as TargetDataLine).also { ouvre(it, f) } }.getOrNull() ?: continue
-            val rate = f.sampleRate.toInt()
-            // Read as the decoders' card: its own thread, its holes filled; this listener's losses only written to the log.
-            val c = CaptureSon(LigneJava(l), rate, { pcm, n, r, _ -> recoit(pcm, n, r) },
+        val m = MixersJava.pourCapture(info, formats(), racineSysteme)
+        // Read as the decoders' card: its own thread, its holes filled; this listener's losses only written to the log.
+        fun lit(l: LigneCapture, rate: Int): Pair<Pair<Int, () -> Unit>?, String> {
+            val c = CaptureSon(l, rate, { pcm, n, r, _ -> recoit(pcm, n, r) },
                 perte = { p -> avertit(nom, p, rate) }, blocOctets = 3840).demarre("satme-son-fi")
             return (rate to { c.arrete() }) to ""
         }
-        return null to "$nom n'accepte ni 48 ni 44,1 kHz en 16 bits mono"
+        val erreurs = ArrayList<Throwable>()
+        for (f in formats()) {
+            val di = DataLine.Info(TargetDataLine::class.java, f)
+            if (!m.isLineSupported(di)) continue
+            val l = try { (m.getLine(di) as TargetDataLine).also { ouvre(it, f) } } catch (e: Exception) { erreurs += e; continue }
+            return lit(LigneJava(l), f.sampleRate.toInt())
+        }
+        if (erreurs.isEmpty()) arecord(nom, erreurs)?.let { (l, rate) -> return lit(l, rate) }
+        return null to (CarteOccupee.diagnostic(racineSysteme, nom, erreurs) ?: erreurs.firstOrNull()?.let { "$nom ne s'ouvre pas : ${it.message ?: it.javaClass.simpleName}" }
+            ?: "$nom n'accepte ni 48 ni 44,1 kHz en 16 bits mono")
+    }
+
+    /** Whether the last resort may run (Linux, a card of ALSA's nobody holds now, arecord there); the tests put their own. */
+    @Volatile internal var arecordPermis: (String) -> Boolean = { nom ->
+        val r = racineSysteme
+        r != null && CartesSonLinux.numero(nom) != null && !CarteOccupee.ouverte(r, nom) && MixersJava.arecordPresent()
+    }
+    /** The card read by `arecord` (the tests put their own: nothing is ever started for them). */
+    @Volatile internal var ouvreArecord: (String, Int) -> Pair<LigneCapture?, String> = { nom, rate -> MixersJava.arecord(nom, rate) }
+
+    /**
+     * Card [nom] read by `arecord` at 48 kHz when Java offers it no format though nobody holds it ([MixersJava]): the line and its
+     * rate, or null — arecord's refusal then added to [erreurs] (« Device or resource busy »: told as a busy card).
+     */
+    private fun arecord(nom: String, erreurs: MutableList<Throwable>): Pair<LigneCapture, Int>? {
+        if (!runCatching { arecordPermis(nom) }.getOrDefault(false)) return null
+        val (l, pourquoi) = runCatching { ouvreArecord(nom, 48_000) }.getOrElse { null to (it.message ?: "arecord") }
+        if (l == null) { erreurs += javax.sound.sampled.LineUnavailableException("arecord : $pourquoi"); return null }
+        journal("son : « $nom » lue par arecord : Java ne la relit pas (option ${MixersJava.OPTION} absente)")
+        return l to 48_000
     }
 
     private fun ouvre(l: TargetDataLine, f: AudioFormat) {
@@ -178,6 +258,8 @@ class SonPc {
      */
     fun lance(l: LigneCapture, rate: Int, nom: String, nanos: () -> Long = System::nanoTime, threads: Boolean = true): CaptureSon {
         debutMs = horloge()
+        voulue = nom
+        alerte.demarre(debutMs)
         _etat.update { Etat(actif = true, appareil = nom, rate = rate) }
         var moi: CaptureSon? = null
         // Only the capture running hands out (a stopped one's last block never beside the next one's).
@@ -216,6 +298,9 @@ class SonPc {
     fun distribue(pcm: ShortArray, n: Int, rate: Int, crete: Int = pcm.take(n).maxOfOrNull { kotlin.math.abs(it.toInt()) } ?: 0) {
         _etat.update { it.copy(niveau = crete / 32768f) }
         mesure.bloc(pcm, n, System.currentTimeMillis())
+        val h = horloge()
+        dernierBlocH = h
+        alerte.bloc(crete, h)
         for (a in auditeurs) runCatching { a(pcm, n, rate) }
     }
 
@@ -255,12 +340,62 @@ class SonPc {
     @Volatile private var reprendre: String? = null
 
     fun arrete() {
+        // Stopped on purpose (or by another source taking over): the card is no longer wanted back.
+        if (!enReouverture) voulue = null
+        alerte.arrete()
         virtuelle?.let { v -> virtuelle = null; runCatching { v.arrete() } }
         lecture?.arrete()
         lecture = null
         ligne?.let { runCatching { it.stop(); it.close() } }
         ligne = null
         _etat.update { it.copy(actif = false, niveau = 0f) }
+    }
+
+    // ------------------------------------------------------------------ alert and recovery
+
+    /** « Carte son muette » to show now (the setting on, a card listened, nothing above −60 dBFS for 10 s). */
+    fun alerteMuette(t: Long = horloge()): Boolean = runCatching { reglageAlerte() }.getOrDefault(true) && _etat.value.actif && alerte.muet(t)
+
+    fun alerteTexte(t: Long = horloge()): String =
+        if (!alerteMuette(t)) "" else fr.f4ioz.satcombo.i18n.tf("son_muet_alerte", _etat.value.appareil, alerte.silenceMs(t) / 1000L, "-60")
+
+    /** The card dropped and is being opened again: the words for the page, "" when all is well. */
+    fun messageReprise(): String = if (reprise.decrochee) voulue?.let { fr.f4ioz.satcombo.i18n.tf("son_decroche", it) }.orEmpty() else ""
+
+    /**
+     * One look at the card wanted (called every second): if its capture died or froze (USB card unplugged, a
+     * sleeping hub), the same device is opened again — by its identity, whatever number the system gives it now —
+     * without restarting SatMe-PC. The listeners stay registered, so the decoders go on by themselves.
+     * Never gives up. Reception only.
+     */
+    fun surveille(t: Long = horloge()) {
+        val v = voulue
+        val g = reprise.decide(t, v != null && !enReouverture, lecture?.marche == true, dernierBlocH, debutMs)
+        if (g != fr.f4ioz.satcombo.audio.RepriseCarte.Geste.ROUVRE || v == null) return
+        if (!decrocheDit) { decrocheDit = true; journal(fr.f4ioz.satcombo.i18n.tf("son_decroche", v)) }
+        val noms = runCatching { nomsDisponibles() }.getOrDefault(emptyList())
+        val cible = fr.f4ioz.satcombo.audio.RepriseCarte.retrouve(v, noms)
+        var ok = false
+        enReouverture = true
+        try {
+            arrete()
+            ok = cible != null && runCatching { ouvreCarte(cible) }.getOrDefault(false)
+        } finally { enReouverture = false }
+        val fin = horloge()
+        if (reprise.resultat(fin, ok)) {
+            decrocheDit = false
+            journal(fr.f4ioz.satcombo.i18n.tf("son_repris", cible ?: v, reprise.reprisApresMs / 1000L, reprise.reprisEssais))
+        } else if (reprise.essais <= 3 || reprise.essais % 10 == 0) {
+            journal(fr.f4ioz.satcombo.i18n.tf("son_reprise_abandon", v, reprise.dansMs(fin) / 1000L))
+        }
+    }
+
+    /** The look at the card, every second, in the background (once). */
+    fun lanceSurveillance() {
+        if (surveillance != null) return
+        surveillance = kotlin.concurrent.thread(isDaemon = true, name = "satme-son-reprise") {
+            while (true) { try { Thread.sleep(1000) } catch (_: InterruptedException) { return@thread }; runCatching { surveille() } }
+        }
     }
 
     companion object {

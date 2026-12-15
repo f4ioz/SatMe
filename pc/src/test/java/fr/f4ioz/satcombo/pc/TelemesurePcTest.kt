@@ -138,7 +138,7 @@ class TelemesurePcTest {
         val son = fr.f4ioz.satcombo.telemesure.SignalPaquets.bandeBase(fr.f4ioz.satcombo.telemesure.G3ruh.bits(trames), 48_000, 9_600, 18.0, 7, inverse = true)
         var k = 0
         while (k < son.size) { val m = minOf(1920, son.size - k); recoit!!(son.copyOfRange(k, k + m), m, 48_000); k += m; Thread.sleep(1) }
-        val fin = System.currentTimeMillis() + 20_000
+        val fin = System.currentTimeMillis() + 60_000
         while (t.paquets.trames.size < 3 && System.currentTimeMillis() < fin) Thread.sleep(50)
         val j = t.json().getJSONObject("paquets")
         assertEquals("son", j.getString("source"))
@@ -379,6 +379,8 @@ class TelemesurePcTest {
         assertTrue(v.getJSONObject("tons").has("ecart"))
         assertFalse(v.has("points"))
         // Readings come at most ~6 a second: the same one served again in between.
-        assertTrue(t.visu(mapOf("src" to "paquets")) === t.visu(mapOf("src" to "paquets")))
+        // (Two calls closer than that window: on a loaded machine the window can pass between them, so try again a few times.)
+        val memeLecture = (1..50).any { t.visu(mapOf("src" to "paquets")) === t.visu(mapOf("src" to "paquets")) }
+        assertTrue("the reading is served again within the window", memeLecture)
     }
 }

@@ -415,7 +415,7 @@ class AnalyseurQo100(val cadence: Double, val taille: Int = 65_536) {
             if (pst.classe != ClasseQo100.BALISE && bande < requis) continue
             if (pst.classe == ClasseQo100.INCONNU && mes.reliefDb < 3.0 && mes.snrDb < 6.0) continue
             retenus += listOf(pst) to SignalQo100(pst.id, Math.round(ciel), Math.round(mes.largeurHz).toInt(), pst.classe,
-                Math.round(pst.confiance * 100) / 100.0, pst.depuisMs, vuIlYa, arrondi(mes.snrDb), pst.details, arrondi(bande))
+                Math.round(pst.confiance * 100) / 100.0, pst.depuisMs, vuIlYa, arrondi(mes.snrDb), pst.details, arrondi(bande), mes)
         }
         return rattache(fusionne(retenus)).sortedBy { it.hz }
     }
@@ -686,6 +686,8 @@ data class SignalQo100(
     val details: String,
     /** Over the noise in its own band (100 Hz at least): what the ear hears. */
     val snrBandeDb: Double = snrDb,
+    /** Its measured shape (width, keying, tones…), when it was judged alone; null for an RTTY pair or a merge. */
+    val mesures: MesuresSignal? = null,
 )
 
 /** Radix-2 FFT with its tables computed once: 65 536 points, sixteen times a second. */

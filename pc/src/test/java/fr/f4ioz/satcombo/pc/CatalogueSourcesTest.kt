@@ -93,4 +93,29 @@ class CatalogueSourcesTest {
         assertTrue(i >= 0 && demandes.drop(i + 1).any { it.contains("amsat.org/tle") })
         assertEquals(1, c.satellites().count { it.catalogNumber == 25544 })
     }
+
+    /**
+     * A download that times out is a failed download, not a cancellation: the elements already on disk are kept and loaded, with a
+     * clear word, and nothing is marked as freshly downloaded.
+     */
+    @Test
+    fun un_telechargement_qui_expire_laisse_les_elements_du_disque() {
+        val bon = catalogue()
+        bon.choix = Catalogue.Choix(setOf("amsat_gp"), ici, seul = true)
+        assertTrue(bon.rafraichis().startsWith("éléments à jour"))
+        val avant = bon.satellites().map { it.catalogNumber }
+        assertTrue(avant.contains(25544))
+        val fichiers = dossier.walkTopDown().filter { it.isFile }.associate { it.path to it.readText() }
+        // Same folder, a line that hangs then times out on every request.
+        val lent = OkHttpClient.Builder().addInterceptor { throw java.net.SocketTimeoutException("timeout") }.build()
+        val c = Catalogue(dossier, lent)
+        c.choix = Catalogue.Choix(setOf("amsat_gp"), ici, seul = true)
+        c.choix = c.choix.copy(sources = setOf("amsat_gp", "amateur"))   // another choice: a download is due
+        assertTrue(c.choixChange())
+        val dit = c.rafraichis()
+        assertTrue(dit, dit.startsWith("aucune source ne répond : éléments du disque gardés"))
+        assertEquals("the elements on disk are still the ones listed", avant, c.satellites().map { it.catalogNumber })
+        assertEquals("no file of the disk was touched", fichiers, fichiers.keys.associateWith { File(it).readText() })
+        assertTrue("still due: nothing was marked as downloaded", c.choixChange())
+    }
 }

@@ -38,6 +38,14 @@ class DiffusionSon {
     fun desabonne(a: Abonne) { abonnes -= a }
 
     /**
+     * A watcher of the source's blocks that is not a listener: it sees them even when nobody listens, and does not make
+     * [ecoute] true (the waterfall of the audio, [ChuteAudioPc]); a block is handed whole, at the source's rate.
+     */
+    private val espions = CopyOnWriteArrayList<Abonne>()
+    fun espionne(a: Abonne) { espions += a }
+    fun desespionne(a: Abonne) { espions -= a }
+
+    /**
      * Trials only (-Dsatme.marqueur=1): the sound replaced by a 1 kHz click on
      * each second of this PC's clock, so a page on this PC can time its arrival.
      */
@@ -51,6 +59,7 @@ class DiffusionSon {
 
     /** A block from [source], at [rate]: handed whole to its subscribers, halved (two samples averaged) to its listeners. */
     fun ajoute(source: String, pcm0: ShortArray, n: Int, rate: Int) {
+        for (e in espions) if (e.source == source) runCatching { e.recoit(pcm0, n, rate) }
         if (!ecoute(source)) return
         val pcm = if (marqueur) marque(n, rate, System.currentTimeMillis()) else pcm0
         for (a in abonnes) if (a.source == source) runCatching { a.recoit(pcm, n, rate) }

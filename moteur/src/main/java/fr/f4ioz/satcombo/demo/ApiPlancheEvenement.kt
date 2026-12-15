@@ -124,8 +124,8 @@ object ApiPlancheEvenement {
      * version chosen for it ([ApiCorrectionSstv.pourCases]); without the
      * processed versions here, the pictures as received.
      */
-    fun cases(m: Planche.Modele, parNom: Map<String, Pair<File, SstvMeta.SstvShot>>, corrections: ApiCorrectionSstv?): ApiCorrectionSstv.Cases =
-        corrections?.let { c -> runCatching { c.pourCases(m, parNom) }.getOrNull() }
+    fun cases(m: Planche.Modele, parNom: Map<String, Pair<File, SstvMeta.SstvShot>>, corrections: ApiCorrectionSstv?, mentionIa: Boolean = Planche.mentionIa): ApiCorrectionSstv.Cases =
+        corrections?.let { c -> runCatching { c.pourCases(m, parNom, mentionIa) }.getOrNull() }
             ?: ApiCorrectionSstv.Cases(m.images.mapNotNull { (i, f) -> parNom[f]?.let { i to it } }.toMap(), emptyList())
 
     /** The events a sheet may be about: the campaigns and activities, the runs of pictures no event holds. */
@@ -245,10 +245,22 @@ object ApiPlancheEvenement {
         // « Note minimale » judged on the mark a box shows (its slide's processed versions when the sheet takes them).
         val auto: (String) -> Int = if (m.noteMin > 0) noteAuto(m, src, e.groupes) else ({ _ -> -1 })
         return when {
-            sat.isNotBlank() -> groupesDe(e.groupes, sat).let { g -> Planche.remplitParDiapo(m, g, totalDe(g), reinitialise, auto) }
-            ev != null && !tous -> Planche.remplitParDiapo(m, prevision(ev, src, e).groupes, ev.nb, reinitialise, auto)
-            else -> Planche.remplitParDiapo(m, e.groupes, 12, reinitialise, auto)
+            sat.isNotBlank() -> blocPour(m, groupesDe(e.groupes, sat)).let { g -> Planche.remplitParDiapo(m, g, totalDe(g), reinitialise, auto) }
+            ev != null && !tous -> blocPour(m, prevision(ev, src, e).groupes).let { g -> Planche.remplitParDiapo(m, g, totalDe(g).takeIf { g.any { x -> x.diapo > 0 && x.total != ev.nb } } ?: ev.nb, reinitialise, auto) }
+            else -> blocPour(m, e.groupes).let { g -> Planche.remplitParDiapo(m, g, totalDe(g), reinitialise, auto) }
         }
+    }
+
+    /**
+     * When a pass brought two blocks (« /12 » then « /24 », the slides 13 to 24 being printed « /24 »): a sheet
+     * that holds the largest total takes them all, one slide per box; a smaller sheet only the block it can hold
+     * (the largest whose total fits its boxes, else the smallest). The groups not numbered stay.
+     */
+    fun blocPour(m: Planche.Modele, groupes: List<ClassementSstv.Groupe>): List<ClassementSstv.Groupe> {
+        val totaux = groupes.filter { it.diapo > 0 && it.origine != ClassementSstv.Origine.AUCUNE }.map { it.total }.toSet()
+        if (totaux.size <= 1 || Planche.nombreMax(m) >= totaux.max()) return groupes
+        val choix = totaux.filter { it <= Planche.nombreMax(m) }.maxOrNull() ?: totaux.min()
+        return groupes.filter { it.diapo == 0 || it.origine == ClassementSstv.Origine.AUCUNE || it.total == choix }
     }
 
     /** One satellite's groups ([sat], as the gallery names it): only its pictures, the others' groups left out. */

@@ -232,7 +232,7 @@ object PlancheWeb {
                     val lu = corps()?.toString(Charsets.UTF_8)?.let { Planche.lit(avant.id, it) } ?: return REFUS
                     val m = lu.copy(fond = avant.fond, nom = lu.nom.take(60).ifBlank { avant.nom },
                         cases = lu.cases.take(60).map { it.bornee() },
-                        textes = lu.textes.take(20).map { it.copy(zone = it.zone.bornee(), libre = it.libre.take(200)) },
+                        textes = lu.textes.take(Planche.TEXTES_MAX).map { it.copy(zone = it.zone.bornee(), libre = it.libre.take(200)) },
                         titre = lu.titre.take(120),
                         images = lu.images.filterKeys { it in lu.cases.indices.take(60) },
                         origine = lu.origine.take(60).map { it.bornee() }, textesOrigine = lu.textesOrigine.take(20))
@@ -260,6 +260,9 @@ object PlancheWeb {
                         "affiche" -> fr.f4ioz.satcombo.sstv.PlancheTitres.genereAffiche(r.nouvelId(),
                             fr.f4ioz.satcombo.i18n.tf("planche_nom_affiche", r.modeles().size + 1),
                             fr.f4ioz.satcombo.sstv.PlancheTitres.Infos(serie = fr.f4ioz.satcombo.i18n.t("planche_titre_serie_mot")))
+                        "bandeau", "bandeau2" -> Planche.genereBandeau(r.nouvelId(), nom,
+                            listOf("planche_t_indicatif", "planche_t_nom", "planche_t_locator", "planche_t_dates").map { fr.f4ioz.satcombo.i18n.t(it) },
+                            if (p("type") == "bandeau2") 1 else 0)
                         else -> Planche.genereGrille(r.nouvelId(), nom)
                     }
                     synchronized(this) { r.enregistre(m) }

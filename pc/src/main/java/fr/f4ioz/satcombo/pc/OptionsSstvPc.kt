@@ -44,7 +44,7 @@ class OptionsSstvPc(
     private val dossier: File,
     private val horloge: () -> Long = System::currentTimeMillis,
 ) {
-    val options = OptionsSstv(station.stockage)
+    val options = OptionsSstv(station.stockage).also { fr.f4ioz.satcombo.sstv.Planche.mentionIa = it.mentionIaPlanches }
     private val fichierDites = File(dossier, "sstv-alertes-diapos.json")
     private val fichierGardes = File(dossier, "sstv-gardes.txt")
     /** The recordings made while a series' satellite was followed (the option or a campaign). */
@@ -371,9 +371,12 @@ class OptionsSstvPc(
                     "c_niveaux" -> o.couleurNiveaux = on
                     "c_saturation" -> o.couleurSaturation = on
                     "ia_auto" -> o.iaAuto = on
+                    "mention_ia" -> o.mentionIaPlanches = on
                     "ia_seuil_on" -> o.iaSeuilActif = on
                     "ia_seuil" -> o.iaSeuil = v.replace(',', '.').toDoubleOrNull() ?: fr.f4ioz.satcombo.sstv.IaAuto.SEUIL_DEFAUT
                     "ia_force" -> o.iaForce = v.toIntOrNull() ?: 100
+                    "ia_nettete" -> o.iaNettete = v.toIntOrNull() ?: fr.f4ioz.satcombo.sstv.IaSstv.NETTETE_DEFAUT
+                    "bande" -> o.bandeSon = on
                     "ia_tuile" -> o.iaTuile = v.toIntOrNull() ?: fr.f4ioz.satcombo.sstv.IaSstv.TUILE
                     "ia_recouvrement" -> o.iaRecouvrement = v.toIntOrNull() ?: fr.f4ioz.satcombo.sstv.IaSstv.RECOUVREMENT
                     "ia_avant" -> o.iaAvantCouleur = on
@@ -429,7 +432,7 @@ class OptionsSstvPc(
                 .put("redecode", o.redecodeFin).put("dispo", o.qslDisposition.name).put("satme", o.qslSatme).put("jpeg", o.qslJpeg)
                 .put("couleur", o.couleurDefaut).put("c_dominante", o.couleurDominante).put("c_chroma", o.couleurChroma)
                 .put("c_niveaux", o.couleurNiveaux).put("c_saturation", o.couleurSaturation)
-                .put("ia_auto", o.iaAuto).put("ia_seuil_on", o.iaSeuilActif).put("ia_seuil", o.iaSeuil).put("ia_force", o.iaForce)
+                .put("mention_ia", o.mentionIaPlanches).put("ia_auto", o.iaAuto).put("ia_seuil_on", o.iaSeuilActif).put("ia_seuil", o.iaSeuil).put("ia_force", o.iaForce).put("ia_nettete", o.iaNettete).put("bande", o.bandeSon)
                 .put("ia_tuile", o.iaTuile).put("ia_recouvrement", o.iaRecouvrement).put("ia_avant", o.iaAvantCouleur).put("ia_fils", o.iaFils)
                 .put("activites", station.settings.activitesOn).put("indicatif", station.settings.callsign).put("locator", station.etat.value.locator))
             .put("enregistreMaintenant", runCatching { enregistreSerie() }.getOrDefault(false))

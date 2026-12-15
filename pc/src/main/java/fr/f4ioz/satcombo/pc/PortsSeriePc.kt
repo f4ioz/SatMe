@@ -38,9 +38,21 @@ import kotlinx.coroutines.withContext
 class PortsSeriePc : PortsSerie {
 
     /** The ports in a stable order: by path, so the indexes do not move between two lists. */
-    private fun ports(): List<SerialPort> =
-        runCatching { SerialPort.getCommPorts().toList() }.getOrDefault(emptyList())
-            .sortedBy { it.systemPortPath }
+    private val verrou = Any()
+    private var memoire: List<SerialPort> = emptyList()
+    private var memoireNs = 0L
+
+    /**
+     * One native listing at a time, and not more than one every 1.5 s: the CAT loop, the pages and the masts all ask, and jSerialComm's
+     * listing crashed the whole JVM (SIGSEGV in `getCommPortsNative`, 17 Nov. 2026, with a USB adapter coming and going).
+     */
+    private fun ports(): List<SerialPort> = synchronized(verrou) {
+        val t = System.nanoTime()
+        if (memoireNs != 0L && t - memoireNs < 1_500_000_000L) return@synchronized memoire
+        memoire = enumere().sortedBy { it.systemPortPath }
+        memoireNs = System.nanoTime()
+        memoire
+    }
 
     // The demonstration lists none: not even the native library loaded.
     override fun liste(): List<PortSerie> = if (ModeDemo.actif) emptyList() else decrit(ports()).map { it.first }
@@ -73,6 +85,20 @@ class PortsSeriePc : PortsSerie {
     }
 
     companion object {
+        /**
+         * The ports. On Linux the list comes from `/dev` (ttyUSB*, ttyACM*) and only those devices are described by jSerialComm:
+         * its own listing walks every tty and crashed the JVM (SIGSEGV in `jni_ThrowNew`, 17 and 18 Nov. 2026) when a USB adapter went away
+         * during the walk. Elsewhere it stays jSerialComm's listing.
+         */
+        fun enumere(): List<SerialPort> {
+            if (!System.getProperty("os.name").orEmpty().startsWith("Linux")) return runCatching { SerialPort.getCommPorts().toList() }.getOrDefault(emptyList())
+            val noms = runCatching { java.io.File("/dev").list().orEmpty().filter { it.startsWith("ttyUSB") || it.startsWith("ttyACM") }.sorted() }.getOrDefault(emptyList())
+            return noms.mapNotNull { n -> runCatching { SerialPort.getCommPort("/dev/$n") }.getOrNull() }
+        }
+
+        /** The ports' paths, for the pages that only list them. */
+        fun chemins(): List<String> = enumere().map { it.systemPortPath }.sorted()
+
         /** jSerialComm's parity constant. */
         fun pariteJsc(p: Parite): Int = when (p) {
             Parite.AUCUNE -> SerialPort.NO_PARITY

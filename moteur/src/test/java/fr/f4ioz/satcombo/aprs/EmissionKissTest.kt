@@ -66,4 +66,19 @@ class EmissionKissTest {
         assertNull(l.etat.value.frequenceHz)
         l.deconnecte(sortirDuKiss = false)
     }
+
+    @Test fun `la position n'est jointe que si l'operateur la choisit pour la trame`() {
+        val st = fr.f4ioz.satcombo.data.SettingsStore(fr.f4ioz.satcombo.plateforme.StockageMemoire())
+        // Whatever the old lasting setting says, nothing is chosen by default.
+        st.aprsPositionFloue = true
+        assertNull(EmissionKiss.positionChoisie(st, null, 48.0, 2.0))
+        assertNull(EmissionKiss.positionChoisie(st, "", 48.0, 2.0))
+        assertNull(EmissionKiss.positionChoisie(st, EmissionKiss.POS_AUCUNE, 48.0, 2.0))
+        assertNull(EmissionKiss.positionChoisie(st, "n'importe quoi", 48.0, 2.0))
+        assertEquals(48.0 to 2.0, EmissionKiss.positionChoisie(st, EmissionKiss.POS_EXACTE, 48.0, 2.0))
+        val f = EmissionKiss.positionChoisie(st, EmissionKiss.POS_FLOUE, 48.0, 2.0)!!
+        val dNord = (f.first - 48.0) * 111_320.0
+        val dEst = (f.second - 2.0) * 111_320.0 * Math.cos(Math.toRadians(48.0))
+        assertTrue(Math.hypot(dNord, dEst) < 501.0)
+    }
 }

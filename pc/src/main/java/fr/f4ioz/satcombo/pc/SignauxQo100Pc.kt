@@ -12,6 +12,7 @@ import fr.f4ioz.satcombo.domain.AnalyseurQo100
 import fr.f4ioz.satcombo.domain.Qo100
 import fr.f4ioz.satcombo.domain.SignalQo100
 import fr.f4ioz.satcombo.domain.SuiviBaliseQo100
+import fr.f4ioz.satcombo.domain.TypeEmissionQo100
 import fr.f4ioz.satcombo.sdr.Dsp
 import org.json.JSONArray
 import org.json.JSONObject
@@ -139,8 +140,15 @@ class SignauxQo100Pc(private val sdr: SdrPc, private val suivi: SuiviBaliseQo100
         return if (horloge() - listeMs < 5_000L) liste else null
     }
 
-    fun json(): JSONObject {
+    /**
+     * The list with each signal's kind of transmission ([TypeEmissionQo100]):
+     * [decodes] are what the decoders wrote, placed where the receiver hears
+     * them (the calibration's frame); moved here into the signals' own.
+     */
+    fun json(decodes: List<TypeEmissionQo100.Decode> = emptyList()): JSONObject {
         val t = horloge()
+        val corr = Math.round(correctionHz)
+        val dec = if (corr == 0L) decodes else decodes.map { it.copy(hz = it.hz - corr) }
         val o = JSONObject().put("actif", fil != null && sdr.etat.value.actif && sdr.station.qo100.etat.value.aLaCle)
         o.put("quand", listeMs).put("cpu", Math.round(chargeCpu * 1000) / 10.0).put("correction", Math.round(correctionHz))
             .put("perdus", blocsPerdus)
@@ -149,8 +157,17 @@ class SignauxQo100Pc(private val sdr: SdrPc, private val suivi: SuiviBaliseQo100
                 .put("libelle", s.classe.libelle).put("confiance", s.confiance).put("depuisMs", s.depuisMs)
                 .put("vuIlYaMs", s.vuIlYaMs).put("snrDb", s.snrDb).put("snrBandeDb", s.snrBandeDb).put("details", s.details)
                 .put("segment", Qo100.segment(s.hz)?.cle ?: "")
+                .also { o -> type(o, s, dec, t) }
         }))
         return o
+    }
+
+    /** The verdict on the page: its kind, pictogram, the decoded text and the language heard. */
+    private fun type(o: JSONObject, s: SignalQo100, decodes: List<TypeEmissionQo100.Decode>, t: Long) {
+        val v = TypeEmissionQo100.classe(TypeEmissionQo100.Detecte(s.hz, s.largeurHz, s.mesures?.let { TypeEmissionQo100.Forme.de(it) }, s.classe, s.confiance, s.details), decodes, t)
+        o.put("type", v.type.cle).put("typeLibelle", v.nom).put("picto", v.type.picto).put("typeConfiance", Math.round(v.confiance * 100) / 100.0)
+            .put("typeSource", v.source.cle).put("texte", v.texte).put("ligne", v.ligne)
+        if (v.langue.isNotBlank()) o.put("langue", v.langue).put("probaLangue", Math.round(v.probaLangue * 100) / 100.0)
     }
 
     companion object {

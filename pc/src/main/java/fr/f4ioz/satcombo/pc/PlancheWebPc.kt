@@ -27,6 +27,7 @@ import fr.f4ioz.satcombo.sstv.SstvMeta
 import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
 import java.io.File
+import org.json.JSONObject
 import javax.imageio.ImageIO
 
 /**
@@ -43,6 +44,33 @@ class PlancheWebPc(private val station: StationPc, private val son: SonStation, 
     @Volatile var montage: MontagePc? = null
 
     private val rangement = Planche.Rangement(File(dossier, "planches").apply { mkdirs() })
+
+    /** The optional image engine (FLUX.1-schnell): its script as set (« pc_image_script ») or beside SatMe's data; never in the demo. */
+    val illustrations = IllustrationActivitePc(File(dossier, "illustrations-ia"),
+        { station.stockage.getString("pc_image_script", null)?.trim()?.takeIf { it.isNotEmpty() }?.let { File(it) } ?: File(dossier, "image-ia/genere.sh") },
+        { occupeIllustration() })
+
+    /** Why a picture cannot be made now: a pass under way or within 10 minutes (the followed one and the next), in the script's own words. */
+    private fun occupeIllustration(): String? {
+        val maintenant = System.currentTimeMillis(); val e = station.etat.value
+        return (listOfNotNull(e.passage) + e.passagesSuivi).firstOrNull { it.aosEpochMs - IllustrationActivitePc.MARGE_MS <= maintenant && maintenant <= it.losEpochMs + 60_000L }
+            ?.let { "Refus : passage de ${it.satName} dans ${maxOf(0L, (it.aosEpochMs - maintenant) / 60_000L)} min (ou en cours)." }
+    }
+
+    /** What the sheet is about: its pictures' commonest satellite and mode, how many, the hour and month of the first. */
+    internal fun activite(m: Planche.Modele): IllustrationActivitePc.Activite {
+        val l = places(m).values.map { it.second }
+        fun commun(f: (SstvMeta.SstvShot) -> String) = l.map(f).filter { it.isNotBlank() }.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key.orEmpty()
+        val t = l.map { it.timeMs }.filter { it > 0 }.minOrNull()
+        val c = t?.let { java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply { timeInMillis = it } }
+        return IllustrationActivitePc.Activite(commun { it.satName }, commun { it.mode }, l.size, c?.get(java.util.Calendar.HOUR_OF_DAY) ?: -1, c?.let { it.get(java.util.Calendar.MONTH) + 1 } ?: 0)
+    }
+
+    private fun etatIllustration(m: Planche.Modele): String {
+        val o = JSONObject().put("dispo", illustrations.disponible()).put("prompt", IllustrationActivitePc.prompt(activite(m)))
+        illustrations.travail?.let { w -> o.put("travail", JSONObject().put("etat", w.etat).put("message", w.message).put("id", w.id).put("cible", w.cible).put("graine", w.graine).put("progres", illustrations.progres().toDouble())) }
+        return o.toString()
+    }
 
     /** What the sheet's event, its picker and its report read on the PC (the journal's report panels too). */
     val source = object : ApiPlancheEvenement.Source {
@@ -136,10 +164,10 @@ class PlancheWebPc(private val station: StationPc, private val son: SonStation, 
     }
 
     /** Each box's picture as drawn: the version chosen for it, Auto the best marked when the sheet takes them (marked so). */
-    private fun cases(m: Planche.Modele): ApiCorrectionSstv.Cases =
-        ApiPlancheEvenement.cases(m, galerie().associateBy { it.first.name }, classement?.corrections?.api)
+    private fun cases(m: Planche.Modele, mentionIa: Boolean = Planche.mentionIa): ApiCorrectionSstv.Cases =
+        ApiPlancheEvenement.cases(m, galerie().associateBy { it.first.name }, classement?.corrections?.api, mentionIa)
 
-    private fun places(m: Planche.Modele): Map<Int, Pair<File, SstvMeta.SstvShot>> = cases(m).places
+    private fun places(m: Planche.Modele, mentionIa: Boolean = Planche.mentionIa): Map<Int, Pair<File, SstvMeta.SstvShot>> = cases(m, mentionIa).places
 
     /** Sheet [id]'s boxes whose picture went through the « IA » (said in what is sent to the web site). */
     fun imagesIa(id: String): Int = modele(id)?.let { m -> places(m).values.count { it.second.retoucheIa } } ?: 0
@@ -164,7 +192,7 @@ class PlancheWebPc(private val station: StationPc, private val son: SonStation, 
     }
 
     /** A picture sent from the page, read; null when it is none. */
-    private fun lisImage(octets: ByteArray?): BufferedImage? = octets?.let { runCatching { ImageIO.read(it.inputStream()) }.getOrNull() }
+    private fun lisImage(octets: ByteArray?): BufferedImage? = LectureImagePc.lis(octets)
 
     /** One request of the sheet page: [route] what follows `/planche`, [corps] the body (a template sent, a picture). */
     fun sert(route: String, methode: String, p: (String) -> String, corps: () -> ByteArray?): ReponseWeb {
@@ -179,7 +207,7 @@ class PlancheWebPc(private val station: StationPc, private val son: SonStation, 
                 "/modele" -> {
                     val m = modele(p("id"))?.let { ApiPlancheEvenement.assure(it, source, r, this) } ?: return NON
                     val fond = r.fond(m)
-                    val ratio = fond?.let { f -> runCatching { ImageIO.read(f) }.getOrNull()?.let { it.width.toFloat() / it.height } } ?: m.ratio
+                    val ratio = fond?.let { f -> LectureImagePc.lis(f)?.let { it.width.toFloat() / it.height } } ?: m.ratio
                     val parNom = galerie().map { it.first.name }.toSet()
                     val (recues, manquent) = Planche.suivi(m) { it in parNom }
                     val c = cases(m)
@@ -196,7 +224,7 @@ class PlancheWebPc(private val station: StationPc, private val son: SonStation, 
                     val lu = corps()?.toString(Charsets.UTF_8)?.let { Planche.lit(avant.id, it) } ?: return REFUS
                     val m = lu.copy(fond = avant.fond, nom = lu.nom.take(60).ifBlank { avant.nom },
                         cases = lu.cases.take(Planche.CASES_MAX).map { it.bornee() },
-                        textes = lu.textes.take(20).map { it.copy(zone = it.zone.bornee(), libre = it.libre.take(200)) },
+                        textes = lu.textes.take(Planche.TEXTES_MAX).map { it.copy(zone = it.zone.bornee(), libre = it.libre.take(200)) },
                         titre = lu.titre.take(120), images = lu.images.filterKeys { it in lu.cases.indices.take(60) },
                         origine = lu.origine.take(60).map { it.bornee() }, textesOrigine = lu.textesOrigine.take(20))
                         .let { Planche.decorVerifie(it) { n -> r.fichier(n) != null } }
@@ -221,6 +249,15 @@ class PlancheWebPc(private val station: StationPc, private val son: SonStation, 
                         "affiche" -> fr.f4ioz.satcombo.sstv.PlancheTitres.genereAffiche(r.nouvelId(),
                             fr.f4ioz.satcombo.i18n.tf("planche_nom_affiche", r.modeles().size + 1),
                             fr.f4ioz.satcombo.sstv.PlancheTitres.Infos(serie = fr.f4ioz.satcombo.i18n.t("planche_titre_serie_mot")))
+                        // 24 images (a long series): the same ideas, with room left for the text.
+                        "grille24" -> Planche.genereGrilleN(r.nouvelId(), nom, 24)
+                        "ruban24" -> Planche.genereRuban(r.nouvelId(), nom, 24)
+                        "affiche24" -> fr.f4ioz.satcombo.sstv.PlancheTitres.genereAffiche(r.nouvelId(),
+                            fr.f4ioz.satcombo.i18n.tf("planche_nom_affiche", r.modeles().size + 1),
+                            fr.f4ioz.satcombo.sstv.PlancheTitres.Infos(serie = fr.f4ioz.satcombo.i18n.t("planche_titre_serie_mot")), 24)
+                        "bandeau", "bandeau2" -> Planche.genereBandeau(r.nouvelId(), nom,
+                            listOf("planche_t_indicatif", "planche_t_nom", "planche_t_locator", "planche_t_dates").map { fr.f4ioz.satcombo.i18n.t(it) },
+                            if (p("type") == "bandeau2") 1 else 0)
                         else -> Planche.genereGrille(r.nouvelId(), nom)
                     }
                     synchronized(this) { r.enregistre(m) }
@@ -232,7 +269,7 @@ class PlancheWebPc(private val station: StationPc, private val son: SonStation, 
                     if (methode != "POST") return REFUS
                     val octets = corps() ?: return REFUS
                     if (PlancheFichier.estZip(octets)) return importeModele(octets)
-                    val b = ImageIO.read(octets.inputStream()) ?: return REFUS
+                    val b = LectureImagePc.lis(octets) ?: return REFUS
                     val grand = if (b.width > 4000) PlancheRenduPc.reduit(b, 4000) else b
                     val id = r.nouvelId()
                     val nomFond = "fond_$id.jpg"
@@ -278,6 +315,14 @@ class PlancheWebPc(private val station: StationPc, private val son: SonStation, 
                     json("{\"ok\":true,\"cases\":${n.cases.size}}")
                 }
 
+                // The template laid out again with another number of boxes (12 → 24).
+                "/regrille" -> {
+                    val m = modele(p("id")) ?: return NON
+                    val n = Planche.regrille(m, p("n").toIntOrNull() ?: return REFUS)
+                    synchronized(this) { r.enregistre(n) }
+                    json("{\"ok\":true,\"cases\":${n.cases.size}}")
+                }
+
                 // A picture put on a fitted sheet, or taken off it.
                 "/bascule" -> {
                     val m = modele(p("id")) ?: return NON
@@ -285,6 +330,42 @@ class PlancheWebPc(private val station: StationPc, private val son: SonStation, 
                     val n = Planche.bascule(m, f)
                     synchronized(this) { r.enregistre(n) }
                     json("{\"ok\":${n != m || f !in Planche.choisies(m)},\"cases\":${n.cases.size}}")
+                }
+
+                // The optional AI illustration (local engine, one at a time, never during a pass): state, start, cancel, picture, use.
+                "/illustration/etat" -> json(etatIllustration(modele(p("id")) ?: return NON))
+                "/illustration/genere" -> {
+                    if (methode != "POST") return REFUS
+                    val m = modele(p("id")) ?: return NON
+                    val cible = if (p("cible") == "ecusson") "ecusson" else "fond"
+                    val (lw, lh) = IllustrationActivitePc.taille(cible, m.ratio)
+                    val raison = illustrations.genere(p("prompt").ifBlank { IllustrationActivitePc.prompt(activite(m), cible) }, lw, lh, cible,
+                        p("graine").trim().toLongOrNull()?.takeIf { it >= 0 } ?: -1L, activite(m))
+                    if (raison == null) json("{\"ok\":true}") else json("{\"ok\":false,\"raison\":\"${js(raison)}\"}")
+                }
+                "/illustration/annule" -> { if (methode != "POST") return REFUS; illustrations.annule(); json("{\"ok\":true}") }
+                "/illustration/image" -> {
+                    val f = illustrations.image(p("job")) ?: return NON
+                    val b = PlancheRenduPc.charge(f, p("w").toIntOrNull()?.coerceIn(80, 1600) ?: 480) ?: return NON
+                    ReponseWeb("200 OK", "image/jpeg", jpeg(rgb(b), 0.88f), "Cache-Control: no-store\r\n")
+                }
+                // The picture made becomes the sheet's background (« decor_ia_ »: the sheet says it is the AI's) or a patch (« ecusson_ia_ »).
+                "/illustration/applique" -> {
+                    if (methode != "POST") return REFUS
+                    val m = modele(p("id")) ?: return NON
+                    val f = illustrations.image(p("job")) ?: return NON
+                    val b = LectureImagePc.lis(f) ?: return REFUS
+                    if (p("cible") == "ecusson") {
+                        if (m.ecussons.size >= Planche.ECUSSONS_MAX) return json("{\"ok\":false,\"raison\":\"plein\"}")
+                        val nom = r.nouveauNom("ecusson_ia", "png")
+                        f.copyTo(File(r.dossier, nom), overwrite = true)
+                        synchronized(this) { r.enregistre(Planche.ajouteEcusson(m, nom, b.width, b.height)) }
+                    } else {
+                        val nom = r.nouveauNom("decor_ia", "jpg")
+                        File(r.dossier, nom).writeBytes(jpeg(rgb(if (b.width > 3000) PlancheRenduPc.reduit(b, 3000) else b), 0.92f))
+                        synchronized(this) { r.enregistre(m.copy(decor = nom)); r.nettoie() }
+                    }
+                    json("{\"ok\":true}")
                 }
 
                 // The built-in backgrounds, to choose one.
@@ -341,22 +422,27 @@ class PlancheWebPc(private val station: StationPc, private val son: SonStation, 
                     ReponseWeb("200 OK", "image/jpeg", jpeg(rgb(b), 0.85f), "Cache-Control: max-age=3600\r\n")
                 }
 
+                // The setting's value, to preset the export's « Mentionner « IA » » box.
+                "/mention-ia" -> json("{\"ia\":${Planche.mentionIa}}")
+
                 // The sheet: the preview (light), or the sheet itself to download, full size.
                 "/apercu", "/exporte" -> {
                     val m = modele(p("id")) ?: return NON
-                    val places = places(m)
+                    // « Mentionner « IA » sur les photos »: asked with this export (ia=0|1); absent, the setting (on by default).
+                    val ia = when (p("ia")) { "0" -> false; "1" -> true; else -> Planche.mentionIa }
+                    val places = places(m, ia)
                     val v = valeurs(m, places, p)
                     if (chemin == "/apercu") {
                         val imgs = places.mapNotNull { (i, x) -> vignette(x.first, 400)?.let { i to (it to x.second) } }.toMap()
                         val fond = r.fond(m)?.let { PlancheRenduPc.charge(it, 1600) }
                         val b = PlancheRenduPc.dessine(m, fond, p("w").toIntOrNull()?.coerceIn(400, 1800) ?: 1400, imgs, v,
-                            decor = PlancheRenduPc.chargeDecor(r, m, 1800), ecussons = PlancheRenduPc.chargeEcussons(r, m, 800))
+                            decor = PlancheRenduPc.chargeDecor(r, m, 1800), ecussons = PlancheRenduPc.chargeEcussons(r, m, 800), mentionIa = ia)
                         ReponseWeb("200 OK", "image/jpeg", jpeg(b), "Cache-Control: no-store\r\n")
                     } else {
                         val fond = r.fond(m)?.let { PlancheRenduPc.charge(it, 4000) }
                         val imgs = places.mapNotNull { (i, x) -> PlancheRenduPc.charge(x.first, 2000)?.let { i to (it to x.second) } }.toMap()
                         val b = PlancheRenduPc.dessine(m, fond, fond?.width ?: 2400, imgs, v,
-                            decor = PlancheRenduPc.chargeDecor(r, m, 4000), ecussons = PlancheRenduPc.chargeEcussons(r, m, 1600))
+                            decor = PlancheRenduPc.chargeDecor(r, m, 4000), ecussons = PlancheRenduPc.chargeEcussons(r, m, 1600), mentionIa = ia)
                         val sat = imgs.values.firstOrNull()?.second?.satName?.replace(Regex("[^A-Za-z0-9-]"), "-") ?: "SSTV"
                         val jour = Planche.jourFichier(v.dates)
                         val png = ByteArrayOutputStream().also { ImageIO.write(b, "png", it) }.toByteArray()

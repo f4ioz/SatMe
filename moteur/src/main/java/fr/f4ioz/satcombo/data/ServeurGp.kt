@@ -47,9 +47,9 @@ object ServeurGp {
     fun adresses(base: String, s: TleSource, seul: Boolean = false): List<String> {
         val b = normalise(base)
         return when {
-            b.isEmpty() -> listOf(s.url)
+            b.isEmpty() -> listOfNotNull(s.url.takeIf { it.isNotEmpty() })
             seul -> listOf("$b/gp/${groupe(s.id)}.json")
-            else -> listOf("$b/gp/${groupe(s.id)}.json", s.url)
+            else -> listOfNotNull("$b/gp/${groupe(s.id)}.json", s.url.takeIf { it.isNotEmpty() })
         }
     }
 

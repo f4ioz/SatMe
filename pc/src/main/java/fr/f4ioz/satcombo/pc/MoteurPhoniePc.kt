@@ -28,8 +28,24 @@ interface MoteurPhonie {
     /** The same, Whisper told ham radio's words first ([prompt]: its « initial_prompt », [mots]: its « hotwords »). */
     fun transcrit(id: Long, pcm: FloatArray, langue: String, traduire: Boolean, cible: String, prompt: String, mots: String): Message =
         transcrit(id, pcm, langue, traduire, cible)
+    /**
+     * [textes] translated from [de] into [cible], each on its own, in one exchange (the subtitles' lines: each line carries its own
+     * text's translation); null when the engine cannot (an older helper, a pair missing, an error): the caller keeps its old way.
+     */
+    fun traduit(id: Long, textes: List<String>, de: String, cible: String): List<String>? = null
+    /** How the sound is prepared and decoded from now on ([OptionsStt]); engines that do not know it ignore it. */
+    fun options(o: OptionsStt) {}
     fun arrete()
 }
+
+/**
+ * What the subtitles ask of the engine beyond the text: [nettoyer] the sound cleaned first (voice band, light denoising, gentle AGC, and
+ * silence where nothing is modulated, so nothing is written in the hiss), [ameliore] the improved decoding settings, [langues] a short list
+ * the language is found among when none is imposed (empty: the engine's own choice among all, as for QO-100).
+ */
+data class OptionsStt(val nettoyer: Boolean = false, val ameliore: Boolean = false, val langues: List<String> = emptyList(),
+                      /** Only the voice band and a gentle denoising (« Traduction parlée »: light, nothing silenced, no AGC). */
+                      val leger: Boolean = false)
 
 /**
  * The helper as a child process: frames on its stdin, JSON lines on its
@@ -40,7 +56,14 @@ class MoteurProcessus(
     private val commande: List<String>,
     private val environnement: Map<String, String> = emptyMap(),
     private val delaiChargementMs: Long = 300_000L,
+    /** The words' own times asked of the engine too (the film's subtitles). */
+    private val horodateMots: Boolean = false,
+    /** The subtitles' sensitivity (0 strict … 1 faint speech kept), told to the engine; negative: not told. */
+    private val sensibilite: Double = -1.0,
 ) : MoteurPhonie {
+
+    @Volatile private var optionsStt = OptionsStt()
+    override fun options(o: OptionsStt) { optionsStt = o }
 
     @Volatile private var processus: Process? = null
     private var entree: OutputStream? = null
@@ -88,7 +111,8 @@ class MoteurProcessus(
 
     override fun transcrit(id: Long, pcm: FloatArray, langue: String, traduire: Boolean, cible: String, prompt: String, mots: String): Message {
         val o = entree ?: throw IllegalStateException("moteur arrêté")
-        runCatching { o.write(ProtocolePhonie.trame(id, pcm, langue, traduire, cible, prompt, mots)); o.flush() }
+        runCatching { o.write(ProtocolePhonie.trame(id, pcm, langue, traduire, cible, prompt, mots, horodateMots, sensibilite,
+            optionsStt.nettoyer, optionsStt.ameliore, optionsStt.langues, optionsStt.leger)); o.flush() }
             .onFailure { throw IllegalStateException(raisonArret()) }
         // Translating doubles the work; a slow processor takes a few times the piece's length.
         val delai = 60_000L + pcm.size / 16L * (if (traduire) 20 else 10)
@@ -105,6 +129,29 @@ class MoteurProcessus(
             }
         }
     }
+
+    override fun traduit(id: Long, textes: List<String>, de: String, cible: String): List<String>? {
+        if (textes.isEmpty()) return emptyList()
+        val o = entree ?: return null
+        runCatching { o.write(ProtocolePhonie.trameTraduction(id, textes, de, cible)); o.flush() }.onFailure { return null }
+        val fin = System.currentTimeMillis() + 60_000L + 2_000L * textes.size
+        while (true) {
+            val reste = fin - System.currentTimeMillis()
+            if (reste <= 0) return null
+            val l = lignes.poll(reste, TimeUnit.MILLISECONDS) ?: continue
+            if (l == FIN) { lignes.put(FIN); return null }
+            when (val m = ProtocolePhonie.lit(l)) {
+                is Message.Traductions -> if (m.id == id) return m.textes.takeIf { it.size == textes.size && m.langueCible == cible }
+                // An older helper takes the frame for (empty) sound: its answer, or its error, under the same number.
+                is Message.Reponse -> if (m.id == id) return null
+                is Message.Erreur -> if (m.id == id || m.id == null) return null
+                else -> {}
+            }
+        }
+    }
+
+    /** Whether the helper still runs. */
+    fun vivant(): Boolean = processus?.isAlive == true
 
     override fun arrete() {
         val p = processus ?: return

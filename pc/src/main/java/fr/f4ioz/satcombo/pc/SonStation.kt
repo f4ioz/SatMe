@@ -44,6 +44,11 @@ class SonStation(
 
     // A recording keeps its card: the dongle started meanwhile is only heard, never recorded in its place.
     init { son.gardeCarte = { wav != null } }
+    // « Carte son muette »: warned unless switched off (Réglages › Son).
+    init { son.reglageAlerte = { station.stockage.getBoolean(CLE_ALERTE_MUETTE, true) } }
+    var alerteMuette: Boolean
+        get() = station.stockage.getBoolean(CLE_ALERTE_MUETTE, true)
+        set(v) { station.stockage.edit().putBoolean(CLE_ALERTE_MUETTE, v).apply() }
 
     // The PC's own choices, kept with its settings.
     var sstvActif: Boolean
@@ -61,10 +66,16 @@ class SonStation(
         set(v) { station.stockage.edit().putBoolean("pc_aprs", v).apply() }
     /** CW decoded on the card (off unless chosen), for the Carnet's window. */
     val cw = CwPc(station.stockage)
+    /** The CW skimmer (every note of the card at once; the TellusMe's engine), off unless chosen. */
+    val skimmer = SkimmerPc(station.stockage, dossier = File(dossierEnregistrements.parentFile, "skimmer"))
     /** PSK31 / RTTY decoded on the card (off unless chosen), for the QO-100 dock. */
     val clavier = ClavierPc(station.stockage, horloge)
     /** FT8 / FT4 on the card, as the phone's FT8 screen. */
     val ft8 = Ft8Pc(station.stockage, File(dossierEnregistrements.parentFile, "ft8-tranches"), horloge)
+    init { skimmer.locatorsFt8 = { ft8.entendus.mapNotNull { e -> e.appelant?.let { c -> e.locator?.let { l -> c to l } } }.toMap() } }
+    /** HamDRM images (receive only, off until switched on), on a thread of its own at the lowest priority. */
+    val hamdrm = HamDrmPc(station.stockage, File(dossierEnregistrements.parentFile, "hamdrm"), horloge)
+    init { hamdrm.sdrDansCarte = { son.etat.value.appareil == SdrPc.NOM_SOURCE && son.etat.value.actif } }
     /** Its stations sent to PSK Reporter, when chosen (off by default). */
     val psk = PskReporterPc(station, ft8, horloge = horloge)
     /** APRS heard on the card, kept as the phone keeps it. */
@@ -89,7 +100,10 @@ class SonStation(
         set(v) {
             station.stockage.edit().putString("pc_son_carte", v).apply()
             if (v.isNotBlank()) station.stockage.edit().putString("pc_son_derniere", v).apply()
+            if (v.isNotBlank()) surCarte?.invoke(v)
         }
+    /** Told when a card is chosen (the memory of the rig connected keeps it). */
+    @Volatile var surCarte: ((String) -> Unit)? = null
     /** The last card started, kept even once stopped: the one a decoder switched on starts again. */
     val derniereCarte: String get() = station.stockage.getString("pc_son_derniere", "")?.ifBlank { null } ?: carte
 
@@ -120,7 +134,7 @@ class SonStation(
         if (son.etat.value.actif) return null
         val l = son.appareils()
         val n = fr.f4ioz.satcombo.domain.SourceAudio.carteAPrendre(l.map { it.nom },
-            sourcePourSatellite(station.etat.value.suivi?.catalogNumber), derniereCarte, sourceDuPoste(l))
+            sourcePourSatellite(station.etat.value.takeUnless { it.direct }?.suivi?.catalogNumber), derniereCarte, sourceDuPoste(l))
             ?: return "aucune source audio : la choisir dans l'en-tête (« Son ») ou l'onglet Son"
         return prendCarte(n)
     }
@@ -201,6 +215,15 @@ class SonStation(
         return null
     }
 
+    /** The CW keyed on the rig, read from its side tone on this card (set by Main). */
+    @Volatile var manipCw: ManipCwPc? = null
+    /** The downlink's audio kept for the uplink alignment (measure on a click only). */
+    @Volatile var alignement: AlignementMonteePc? = null
+    /** JT65 reception for the EME tab (set by Main): off until switched on. */
+    @Volatile var jt65: Jt65Pc? = null
+    /** The echo test's receiving side for the EME tab (set by Main). */
+    @Volatile var echo: EchoPc? = null
+
     /** The rig answers by CAT (for the SSTV tuning's page). */
     fun catConnecte(): Boolean = station.etat.value.catConnecte
 
@@ -213,7 +236,13 @@ class SonStation(
             if (aprsActif) aprs.ecoute(pcm, n, rate)
             ft8.ecoute(pcm, n, rate)
             cw.ecoute(pcm, n, rate)
+            manipCw?.ecouteAudio(pcm, n, rate)
+            alignement?.ecoute(pcm, n, rate)
+            jt65?.ecoute(pcm, n, rate)
+            echo?.ecoute(pcm, n, rate)
+            skimmer.ecoute(pcm, n, rate)
             clavier.ecoute(pcm, n, rate)
+            hamdrm.ecouteCarte(pcm, n, rate)
         }
         // A hole in the card's sound: counted in the recording's sidecar, a cut written there as silence (the file keeps the pass's time).
         son.trous += { n, comble, _ -> wav?.trou(n, comble) }
@@ -293,9 +322,12 @@ class SonStation(
      */
     private fun ticCw() {
         val e = station.etat.value
-        val tx = station.emetteurChoisi()
+        // « Direct (sans satellite) »: the sound is the ground's, no satellite's Doppler slides it; the filter is the rig's own mode's.
+        val tx = if (e.direct) null else station.emetteurChoisi()
         val f = tx?.downlinkLowHz
-        val p = e.position
+        val p = if (e.direct) null else e.position
+        val modeFiltre = if (!e.direct) tx?.mode
+            else if (cw.actif || skimmer.actif) station.modePoste()?.removeSuffix("-D")?.let { if (it.startsWith("CW")) "CW" else it } else null
         val dop = if (f != null && p != null && p.elevationDeg > -2) -f * p.rangeRateKmS / 299_792.458 else null
         val parLaCle = son.etat.value.appareil == SdrPc.NOM_SOURCE
         val corrige = (e.catConnecte && !e.maintienDoppler) || (parLaCle && station.settings.sdrDopplerTrack)
@@ -303,8 +335,15 @@ class SonStation(
         // FT8 too: the slot's residual drift removed before decoding.
         ft8.indicatif = station.settings.callsign
         ft8.ticDoppler(dop, corrige, signe, p?.elevationDeg?.takeIf { it > -2 && f != null })
+        skimmer.filtre = { filtreSkimmer(modeFiltre) }
         if (!cw.actif) return
         cw.ticDoppler(dop, corrige, signe)
+    }
+    /** The filter assumed for the mode of the downlink (audio Hz): CW 500 Hz around the note, SSB 300–2700 Hz; null for the others. */
+    private fun filtreSkimmer(mode: String?): Pair<Double, Double>? = when ((mode ?: "").uppercase()) {
+        "CW" -> { val ton = (cw.tonChoisi.takeIf { it > 0 } ?: cw.tonHz.takeIf { it > 0 } ?: 600).toDouble(); (ton - 250) to (ton + 250) }
+        "USB", "LSB", "SSB" -> 300.0 to 2700.0
+        else -> null
     }
     /** The satellite followed has been up during this recording. */
     private var vuLeve = false
@@ -332,4 +371,8 @@ class SonStation(
 
     private fun stamp(t: Long) = SimpleDateFormat("yyyyMMdd'_'HHmmss'Z'", Locale.US)
         .apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date(t))
+
+    companion object {
+        const val CLE_ALERTE_MUETTE = "pc_alerte_son_muet"
+    }
 }

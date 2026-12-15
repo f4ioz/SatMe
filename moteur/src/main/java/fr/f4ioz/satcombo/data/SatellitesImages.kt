@@ -27,7 +27,7 @@ package fr.f4ioz.satcombo.data
 object SatellitesImages {
 
     /** A picture satellite: its usual name and what it sends. */
-    data class Sat(val catnum: Int, val nom: String, val images: String)
+    data class Sat(val catnum: Int, val nom: String, val images: String, val renomme: Boolean = false)
 
     val LISTE = listOf(
         // SSDV
@@ -53,6 +53,8 @@ object SatellitesImages {
         Sat(67279, "GALAPAGOS-UTE-SWSU", "SSTV"),
         Sat(67290, "SAKHACUBE-CHOLBON", "SSTV"),
         Sat(67291, "QMR-KWT 2", "SSTV"),
+        // Luča-1 (callsign RS90S): SatNOGS names it LUCA, so the name is set — « rs-90 » is how it is looked for.
+        Sat(67287, "RS-90 (Luča-1)", "SSTV", renomme = true),
     )
 
     private val parNumero = LISTE.associateBy { it.catnum }
@@ -73,7 +75,7 @@ object SatellitesImages {
     fun renomme(e: TleEntry): TleEntry {
         val s = parNumero[e.catalogNumber] ?: return e
         val n = e.name.trim()
-        val brut = n.isEmpty() || n.startsWith("OBJECT ", ignoreCase = true) || n == e.catalogNumber.toString()
+        val brut = s.renomme || n.isEmpty() || n.startsWith("OBJECT ", ignoreCase = true) || n == e.catalogNumber.toString()
         return if (brut) e.copy(name = s.nom) else e
     }
 }

@@ -188,10 +188,13 @@ class RienSuiviPcTest {
             assertEquals(200, p)
             assertTrue(page.contains("Ne rien suivre") && page.contains("g-entre-rien") && page.contains("aucun satellite suivi"))
             for (u in listOf("/api/passages", "/api/frise", "/api/orbites", "/api/doppler", "/api/sdr", "/api/sdr/echelle?de=430000000&a=440000000",
-                    "/api/datv", "/api/pourquoi", "/api/rotor/plan", "/api/carnet", "/api/frequences", "/api/qo100", "/api/commandes", "/api/satfiche")) {
+                    "/api/datv", "/api/pourquoi", "/api/rotor/plan", "/api/carnet", "/api/frequences", "/api/qo100", "/api/commandes", "/api/satfiche",
+                    "/api/passage/apercu", "/api/passage/apercu?catnum=25544&aos=1")) {
                 val c = get(u).first
                 assertTrue("$u : $c", c in 200..499 && c != 500)
             }
+            // A pass no list knows: said so, nothing made up.
+            assertFalse(JSONObject(get("/api/passage/apercu?catnum=25544&aos=1").second).getBoolean("ok"))
         } finally { s.arrete() }
     }
 }

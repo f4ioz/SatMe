@@ -24,10 +24,12 @@ class SpectrePoste {
         val sub: Boolean, val basHz: Long, val hautHz: Long, val horsBande: Boolean,
         /** Levels 0…1. */
         val points: FloatArray, val ms: Long,
+        /** The scope's mode as the header gives it: 0 centre, 1 fixed, 2 scroll (centre), 3 scroll (fixed). */
+        val modeScope: Int = 0,
     )
 
     private var cours: ArrayList<Byte>? = null
-    private var bas = 0L; private var haut = 0L; private var hors = false; private var sub = false
+    private var bas = 0L; private var haut = 0L; private var hors = false; private var sub = false; private var modeScope = 0
 
     @Volatile var dernier: Balayage? = null; private set
     @Volatile var balayages = 0L; private set
@@ -55,6 +57,7 @@ class SpectrePoste {
         if (part == 1) {
             if (fin - i < 12) return true
             val mode = trame[i].toInt() and 0xFF
+            modeScope = mode
             val f1 = bcd5(trame, i + 1) ?: return true
             val f2 = bcd5(trame, i + 6) ?: return true
             if (mode == 0x00 || mode == 0x02) { bas = f1 - f2; haut = f1 + f2 } else { bas = f1; haut = f2 }
@@ -65,7 +68,7 @@ class SpectrePoste {
         val c = cours ?: return true
         while (i < fin) c += trame[i++]
         if (part >= parts && c.isNotEmpty()) {
-            dernier = Balayage(sub, bas, haut, hors, FloatArray(c.size) { ((c[it].toInt() and 0xFF) / 160f).coerceIn(0f, 1f) }, maintenant)
+            dernier = Balayage(sub, bas, haut, hors, FloatArray(c.size) { ((c[it].toInt() and 0xFF) / 160f).coerceIn(0f, 1f) }, maintenant, modeScope)
             balayages++
             cours = null
         }
@@ -74,6 +77,10 @@ class SpectrePoste {
 
     companion object {
         /** Scope on, and its data sent on CI-V (sent from controller [de] so the CAT does not see the acks). */
+        /** Scope data output on CI-V only (`27 11`): no change to the rig's own display. */
+        fun sortie(radio: Int, de: Int, on: Boolean): ByteArray =
+            byteArrayOf(0xFE.toByte(), 0xFE.toByte(), radio.toByte(), de.toByte(), 0x27, 0x11, if (on) 0x01 else 0x00, 0xFD.toByte())
+
         fun active(radio: Int, de: Int, on: Boolean): List<ByteArray> {
             fun f(vararg d: Int) = (byteArrayOf(0xFE.toByte(), 0xFE.toByte(), radio.toByte(), de.toByte()) +
                 d.map { it.toByte() }.toByteArray() + byteArrayOf(0xFD.toByte()))

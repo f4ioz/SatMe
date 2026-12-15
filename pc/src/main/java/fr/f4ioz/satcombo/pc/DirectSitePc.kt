@@ -48,7 +48,8 @@ import javax.imageio.ImageWriteParam
  * (type `direct-ft8`: each slot once decoded, its messages and a strip of the waterfall, [Ft8SitePc]; to a folder,
  * `direct/ft8.json`), **Bande large QO-100** (type `direct-large`: the wide band as the DATV tab's strip shows it — the
  * ground station's spectrum made small, the signals found and their names, our receiver's channel, lock and MER —
- * every [periode] seconds while the DATV receiver is on, [largeJson]; not to a folder).
+ * every [periode] seconds while the DATV receiver is on, [largeJson]; not to a folder), **Sous-titres de la phonie** (type
+ * `direct-phonie`: the overs « Phonie → texte » wrote out, text only, [PhonieSitePc]; never to a folder).
  *
  * SatMe-PC pushes; the site never connects to the station. Nothing is
  * queued: what the site does not take is dropped and the next try waits
@@ -79,7 +80,17 @@ class DirectSitePc(
         /** QO-100's beacons ([BalisesQo100Pc.siteJson], in `direct` as `balises`): on change, else every [periode] s. */
         BALISES("balises", "Balises QO-100", 300, 60, 3600),
         /** QO-100's wide band and our reception on it ([SpectreLargePc], type `direct-large`): every [periode] s while the DATV receiver is on. */
-        LARGE("large", "Bande large QO-100 (DATV)", 2, 1, 10);
+        LARGE("large", "Bande large QO-100 (DATV)", 2, 1, 10),
+        /**
+         * The digital reception ([NumeriqueSitePc]): the SSDV picture growing with its packets and figures (`direct-ssdv`, at most every
+         * [periode] s) and each Codec2 voice message once ended, as Ogg/Opus, or a WAV when ffmpeg's libopus is not there (`direct-voix`).
+         */
+        NUMERIQUE("numerique", "Réception numérique (image SSDV, voix)", 3, 3, 30),
+        /**
+         * The phone heard, written out by « Phonie → texte », as subtitles ([PhonieSitePc], type `direct-phonie`): one over at most every
+         * 2 s, text only, never while the station transmits, nothing while « Phonie → texte » is off; to a site only (never to a folder).
+         */
+        PHONIE("phonie", "Sous-titres de la phonie", 2, 2, 2);
 
         companion object { fun de(n: String) = values().firstOrNull { it.nom == n } }
     }
@@ -176,6 +187,33 @@ class DirectSitePc(
         var nonPris = false }
     private val suivis = Canal.values().associateWith { Suivi() }
     private val suiviSstv = Suivi()
+
+    // ---- « Réception numérique »
+    /** The SSDV picture last grown (set by Main's hook on the assembly) and whether it is to be sent. */
+    @Volatile private var ssdvPhoto: fr.f4ioz.satcombo.telemesure.AssemblageSsdv.Photo? = null
+    @Volatile private var ssdvAEnvoyer = false
+    /** The reception's words for the picture (`mode`, `debit`, `freqHz`, `niveauDb`, `snrDb`, `tele`, `aos`, `los`), null when unknown. */
+    @Volatile var contexteNum: () -> JSONObject? = { null }
+    /** The voice messages kept in the journal, newest first ([fr.f4ioz.satcombo.telemesure.AssemblageVoix.liste]). */
+    @Volatile var voixJournal: () -> List<JSONObject> = { emptyList() }
+    /** A voice message (its name) made into a WAV, null when it cannot be (libcodec2 missing). */
+    @Volatile var voixWav: (String) -> java.io.File? = { null }
+    /**
+     * A WAV made into Ogg/Opus (ffmpeg's libopus, 24 kb/s, speech): the file, or null when ffmpeg or libopus is not there
+     * (the WAV goes then). Set to another maker in the tests.
+     */
+    @Volatile var voixOpus: (java.io.File) -> java.io.File? = { wav -> opus(wav) }
+    private val voixEnCours = java.util.concurrent.atomic.AtomicBoolean(false)
+    private var voixProchainMs = 0L
+
+    /** « Sous-titres de la phonie »: the overs to send and their pace, set by Main (null: no « Phonie → texte » here). */
+    @Volatile var phonie: PhonieSitePc? = null
+
+    /** A packet came to [ph] (the assembly's hook): to be sent at the next turn when « Réception numérique » is on. */
+    fun ssdvRecu(ph: fr.f4ioz.satcombo.telemesure.AssemblageSsdv.Photo) {
+        if (!on(Canal.NUMERIQUE) || ph.essai) return
+        ssdvPhoto = ph; ssdvAEnvoyer = true
+    }
     /** The station's payload sent last (without its time), for « on change ». */
     private var stationTexte = ""
     /** The pass under way the auto-pilot said last (AOS, LOS), for its pictures. */
@@ -199,7 +237,7 @@ class DirectSitePc(
         ft8?.let { f -> runCatching { f.capture(t) } }
         for (c in Canal.values()) {
             val s = suivis.getValue(c)
-            if (!on(c)) { s.envoye = false; continue }
+            if (!on(c)) { s.envoye = false; if (c == Canal.PHONIE) phonie?.coupe(); continue }
             if (c == Canal.SPECTRE) runCatching { demandePanorama() }
             // The fast spectrum carries the lines: the slow one would only repeat them.
             if (c == Canal.SPECTRE && rapide?.on == true) { s.envoye = false; continue }
@@ -210,6 +248,8 @@ class DirectSitePc(
             if (c == Canal.FT8) { runCatching { ft8(s, t) }.onFailure { e -> echec(s, t, 0, e.message ?: e.javaClass.simpleName) }; continue }
             if (c == Canal.BALISES) { runCatching { balises(s, t) }.onFailure { e -> echec(s, t, 0, e.message ?: e.javaClass.simpleName) }; continue }
             if (c == Canal.LARGE) { runCatching { large(s, t) }.onFailure { e -> echec(s, t, 0, e.message ?: e.javaClass.simpleName) }; continue }
+            if (c == Canal.PHONIE) { runCatching { phonie(s, t) }.onFailure { e -> echec(s, t, 0, e.message ?: e.javaClass.simpleName) }; continue }
+            if (c == Canal.NUMERIQUE) { runCatching { numerique(s, t) }.onFailure { e -> echec(s, t, 0, e.message ?: e.javaClass.simpleName) }; continue }
             if (t < s.prochainMs) continue
             s.prochainMs = t + periode(c) * 1000L
             runCatching { envoie(c, s, t) }.onFailure { e -> echec(s, t, 0, e.message ?: e.javaClass.simpleName) }
@@ -252,6 +292,8 @@ class DirectSitePc(
             Canal.FT8 -> ft8(s, t)
             Canal.BALISES -> balises(s, t)
             Canal.LARGE -> large(s, t)
+            Canal.NUMERIQUE -> numerique(s, t)
+            Canal.PHONIE -> phonie(s, t)
             Canal.DATV -> {
                 val d = datv()
                 if (d == null || !d.etat.actif) {
@@ -401,6 +443,82 @@ class DirectSitePc(
         }
     }
 
+    /**
+     * « Réception numérique »: the SSDV picture grown since the last word, at most every [periode] s (its JPEG so far, missing blocks grey,
+     * with the packets heard and the reception's figures); and, apart (libcodec2 runs), each Codec2 voice message ended and not sent yet.
+     * A site that does not know the types answers 400/404/415: left alone for a day.
+     */
+    private fun numerique(s: Suivi, t: Long) {
+        if (!site.configure) return
+        if (t >= s.prochainMs && ssdvAEnvoyer) {
+            val ph = ssdvPhoto
+            s.prochainMs = t + periode(Canal.NUMERIQUE) * 1000L
+            val a = ph?.let { runCatching { it.apercu() }.getOrNull() }
+            val j = a?.let { jpegReduit(it.first) }
+            if (ph != null && a != null && j != null) {
+                val meta = NumeriqueSitePc.metaSsdv(ph, a.second, a.third, runCatching { contexteNum() }.getOrNull())
+                ssdvAEnvoyer = false
+                val r = site.envoieDirect("direct-ssdv", meta, j)
+                when {
+                    r == null -> { s.erreur = "site non réglé"; ssdvAEnvoyer = true }
+                    r.first in 200..299 -> { s.okMs = t; s.erreur = ""; s.delaiMs = 0L; s.nonPris = false }
+                    r.first == 400 || r.first == 404 || r.first == 415 -> { s.nonPris = true; s.erreur = ""; s.prochainMs = t + NON_PRIS_MS }
+                    else -> { ssdvAEnvoyer = true; echec(s, t, r.first, raison(r.second)) }
+                }
+            }
+        }
+        voix(s, t)
+    }
+
+    /**
+     * « Sous-titres de la phonie »: [PhonieSitePc] keeps the pace (one over at most every 2 s, none while transmitting, none of what
+     * was said before the box was ticked); what it gives goes at once as `direct-phonie`, and is dropped if the site does not take
+     * it (nothing is queued, nothing is written: a folder target gets none). A site that does not know the type (404, 415) is left
+     * alone for a day; one whose own option is off answers 403 and is tried again two minutes later.
+     */
+    private fun phonie(s: Suivi, t: Long) {
+        val p = phonie ?: return
+        if (!site.fluxPossible) { p.coupe(); return }
+        val m = p.tic(t, t >= s.prochainMs) ?: return
+        val r = site.envoieDirect("direct-phonie", m) ?: run { s.erreur = "site non réglé"; return }
+        when {
+            r.first in 200..299 -> { s.okMs = t; s.erreur = ""; s.delaiMs = 0L; s.nonPris = false; s.envoye = true }
+            r.first == 404 || r.first == 415 -> { s.nonPris = true; s.erreur = ""; s.prochainMs = t + NON_PRIS_MS }
+            // « Trop vite », a line refused: this one is lost, the next goes.
+            r.first == 400 || r.first == 429 -> { s.erreur = "HTTP ${r.first} : " + raison(r.second) }
+            else -> echec(s, t, r.first, raison(r.second))
+        }
+    }
+
+    /** The voice messages ended (20 s without a packet) and not sent: at most five at the first time, oldest first, on their own thread. */
+    private fun voix(s: Suivi, t: Long) {
+        if (t < voixProchainMs || s.nonPris) return
+        voixProchainMs = t + 10_000L
+        val faits = stockage.getString("site_direct_voix_faits", "").orEmpty().split(',').filter { it.isNotEmpty() }
+        val aFaire = runCatching { voixJournal() }.getOrDefault(emptyList())
+            .filter { !it.optBoolean("essai") && it.optString("nom") !in faits && t - it.optLong("miseAJour") >= fr.f4ioz.satcombo.telemesure.VoixGenesis.FIN_MS }
+            .take(5).reversed()
+        if (aFaire.isEmpty() || !voixEnCours.compareAndSet(false, true)) return
+        Thread({
+            try {
+                val nouveaux = ArrayList<String>()
+                for (m in aFaire) {
+                    val nom = m.optString("nom")
+                    val wav = runCatching { voixWav(nom) }.getOrNull()?.takeIf { it.length() in 1..MAX_VOIX_OCTETS } ?: continue
+                    // Opus when it can be made (a tenth of the WAV), the WAV otherwise: the site takes both.
+                    val opus = runCatching { voixOpus(wav) }.getOrNull()?.takeIf { it.length() in 1..MAX_VOIX_OCTETS }
+                    val r = runCatching {
+                        if (opus != null) site.envoieDirect("direct-voix", NumeriqueSitePc.metaVoix(m), opus.readBytes(), "audio/ogg", "voix.opus")
+                        else site.envoieDirect("direct-voix", NumeriqueSitePc.metaVoix(m), wav.readBytes(), "audio/wav", "voix.wav")
+                    }.getOrNull() ?: break
+                    if (r.first in 200..299) { nouveaux += nom; s.okMs = horloge() }
+                    else { if (r.first == 400 || r.first == 404 || r.first == 415) s.nonPris = true; break }
+                }
+                if (nouveaux.isNotEmpty()) stockage.edit().putString("site_direct_voix_faits", (faits + nouveaux).takeLast(60).joinToString(",")).apply()
+            } finally { voixEnCours.set(false) }
+        }, "satme-site-voix").apply { isDaemon = true; priority = Thread.MIN_PRIORITY; start() }
+    }
+
     /** Sends [o] as [type]: true when taken, false when not (the next try put off), null when the target is not set. */
     private fun poste(s: Suivi, t: Long, type: String, o: JSONObject): Boolean? {
         val r = site.envoieDirect(type, o) ?: run { s.erreur = "site non réglé"; return null }
@@ -435,6 +553,9 @@ class DirectSitePc(
             .also { o -> if (c == Canal.FT8) o.put("cadence", "chaque créneau décodé (15 s, FT4 7,5 s)").put("nonPris", on(c) && s.nonPris) }
             .also { o -> if (c == Canal.BALISES) o.put("cadence", "à chaque changement, sinon toutes les " + periode(c) / 60 + " min") }
             .also { o -> if (c == Canal.LARGE) o.put("nonPris", on(c) && s.nonPris) }
+            .also { o -> if (c == Canal.PHONIE) o.put("cadence", "chaque passage de voix transcrit (un toutes les 2 s au plus)").put("nonPris", on(c) && s.nonPris)
+                .put("etatPhonie", if (on(c)) phonie?.etat ?: "phonie" else "coupe").put("envoyes", phonie?.envoyes ?: 0L) }
+            .also { o -> if (c == Canal.NUMERIQUE) o.put("cadence", "image à chaque paquet (au plus toutes les " + periode(c) + " s), voix à chaque message fini").put("nonPris", on(c) && s.nonPris) }
     })).also { o -> rapide?.let { o.put("rapide", it.json()) }; video?.let { o.put("video", it.json()) } }
 
     /** `api/site/direct`: `on_<part>=0|1`, `periode_<part>=<s>`. */
@@ -460,6 +581,21 @@ class DirectSitePc(
 
     companion object {
         const val PERIODE_SSTV_MS = 5_000L
+        /** A voice message's WAV (8 kHz, 16 bits: 16 KB a second) sent up to this size (a minute). */
+        const val MAX_VOIX_OCTETS = 1_000_000L
+
+        /** [wav] as `<wav>.opus` (Ogg/Opus, mono, 24 kb/s) with ffmpeg's libopus; null when it cannot be made. */
+        fun opus(wav: java.io.File): java.io.File? {
+            val ff = RenduPc.ffmpeg() ?: return null
+            val sortie = java.io.File(wav.parentFile, wav.nameWithoutExtension + ".opus")
+            if (sortie.isFile && sortie.lastModified() >= wav.lastModified() && sortie.length() > 0) return sortie
+            return runCatching {
+                val p = ProcessBuilder(ff, "-y", "-loglevel", "error", "-i", wav.absolutePath, "-ac", "1", "-c:a", "libopus", "-b:a", "24k", "-application", "voip", sortie.absolutePath)
+                    .redirectErrorStream(true).start()
+                p.inputStream.readBytes()
+                if (p.waitFor(60, java.util.concurrent.TimeUnit.SECONDS) && p.exitValue() == 0 && sortie.length() > 0) sortie else { sortie.delete(); null }
+            }.getOrNull()
+        }
         /** The favourites again, unchanged, after an hour. */
         const val PERIODE_FAVORIS_MS = 3_600_000L
         /** A site that does not know `favoris` is asked again the next day. */

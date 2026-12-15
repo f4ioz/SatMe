@@ -30,6 +30,10 @@ enum class ClasseQo100(val cle: String, val libelle: String) {
     PORTEUSE("porteuse", "porteuse"),
     BALISE("balise", "balise"),
     NUMERIQUE_LARGE("numerique_large", "numérique large"),
+    /** Digital voice: FreeDV's OFDM / FDMDV / COHPSK modems, named by their comb of carriers (not decoded). */
+    FREEDV("freedv", "FreeDV"),
+    /** VARA (Winlink): OFDM of 37.5 Hz between carriers, in long bursts; named by its shape, never decoded. */
+    VARA("vara", "VARA"),
     INCONNU("inconnu", "inconnu"),
 }
 
@@ -81,6 +85,16 @@ data class MesuresSignal(
     val dureeEmissionS: Double,
     /** Typical CW element (ms), 0 when none. */
     val elementMs: Double,
+    /** Evenly spaced carriers in the mean spectrum: their spacing (Hz, 0 when none) and how clear the comb is (0 to 1). */
+    val peigneHz: Double = 0.0,
+    val peigneForce: Double = 0.0,
+    /** The band's middle over its median (dB): FreeDV 1600's centre pilot stands out. */
+    val centreDb: Double = 0.0,
+    /**
+     * How clearly a comb of carriers 37.5 Hz apart (VARA's) stands in the mean spectrum, as the correlation at that
+     * spacing less what the in-between spacings give (0 to 1); bins of ~16 Hz are too coarse for [peigneHz] there.
+     */
+    val varaForce: Double = 0.0,
 ) {
     companion object {
         /** From a piste's history [h] and mean spectrum [spec] (from bin [specBas]). */
@@ -132,6 +146,7 @@ data class MesuresSignal(
             val platitude = if (nb > 0 && ar > 0) kotlin.math.exp(lg / nb) / (ar / nb) else 0.0
             val relief = if (nb > 0 && specTrames > 0) 10 * log10(max(1e-3, ar / nb / specTrames)) else -30.0
             val (raies, ecartRaies) = raies(pos, hzParCase)
+            val (peigneHz, peigneForce) = peigne(pos, c5, c95, hzParCase)
 
             // The strongest tone's frequency, run by run, its drift taken out.
             val runs = emissions(h, trameMs)
@@ -170,7 +185,120 @@ data class MesuresSignal(
                 platitude = platitude, reliefDb = relief, raies = raies, ecartRaiesHz = ecartRaies,
                 creneaux15 = c15, creneaux75 = c75, emissions = complets, dureeEmissionS = dureeType,
                 elementMs = element(h, trameMs),
+                peigneHz = peigneHz, peigneForce = peigneForce, centreDb = centre(pos, c5, c95),
+                varaForce = peigneVara(pos, c5, c95, hzParCase),
             )
+        }
+
+        /**
+         * A comb of evenly spaced carriers (an OFDM or FDM modem): the mean
+         * spectrum's inner 80 %, as a ratio to its mean with its slope taken
+         * out, correlated with itself at every lag from 2.4 bins; the first
+         * lag nearly as good as the best is the spacing. Noise and a voice
+         * give no clear lag.
+         */
+        fun peigne(pos: DoubleArray, c5: Int, c95: Int, hzParCase: Double): Pair<Double, Double> {
+            val m = c95 - c5 + 1
+            val a = c5 + m / 10; val b = c95 - m / 10
+            val nb = b - a + 1
+            if (nb < 16) return 0.0 to 0.0
+            var moy = 0.0
+            for (k in a..b) moy += pos[k]
+            moy /= nb
+            if (moy <= 0) return 0.0 to 0.0
+            val v = DoubleArray(nb) { pos[a + it] / moy - 1 }
+            // The slope out.
+            val mx = (nb - 1) / 2.0
+            var num = 0.0; var den = 0.0
+            for (i in 0 until nb) { num += (i - mx) * v[i]; den += (i - mx) * (i - mx) }
+            val pente = num / den
+            var vm = 0.0
+            for (i in 0 until nb) { v[i] -= pente * (i - mx); vm += v[i] }
+            vm /= nb
+            var e = 0.0
+            for (i in 0 until nb) { v[i] -= vm; e += v[i] * v[i] }
+            if (e <= 0) return 0.0 to 0.0
+            fun r(lag: Double): Double {
+                val l0 = lag.toInt(); val f = lag - l0
+                var s = 0.0; var n0 = 0.0
+                for (i in 0 until nb - l0 - 1) { s += v[i] * (v[i + l0] * (1 - f) + v[i + l0 + 1] * f); n0 += v[i] * v[i] }
+                return if (n0 > 0) s / n0 else 0.0
+            }
+            val haut = minOf(9.5, nb / 3.0)
+            if (haut < 2.4) return 0.0 to 0.0
+            val lags = generateSequence(2.4) { it + 0.05 }.takeWhile { it <= haut }.toList()
+            val rs = lags.map { r(it) }
+            val best = rs.maxOrNull() ?: return 0.0 to 0.0
+            if (best <= 0) return 0.0 to 0.0
+            fun local(i: Int) = (i == 0 || rs[i] >= rs[i - 1]) && (i == rs.size - 1 || rs[i] >= rs[i + 1])
+            // The best lag may be a multiple of the spacing (a fractional lag reads weaker): its half or third, when it holds, is the spacing.
+            val ib = rs.indexOf(best)
+            for (k in 3 downTo 2) {
+                val cible = lags[ib] / k
+                if (cible < 2.4) continue
+                val j = rs.indices.filter { abs(lags[it] - cible) <= 0.35 && local(it) }.maxByOrNull { rs[it] } ?: continue
+                if (rs[j] >= 0.45 * best) return lags[j] * hzParCase to rs[j].coerceIn(0.0, 1.0)
+            }
+            // The fundamental: the first local maximum nearly as high as the best (its multiples come after).
+            for (i in rs.indices) {
+                val loc = (i == 0 || rs[i] >= rs[i - 1]) && (i == rs.size - 1 || rs[i] >= rs[i + 1])
+                if (loc && rs[i] >= 0.8 * best) return lags[i] * hzParCase to rs[i].coerceIn(0.0, 1.0)
+            }
+            return 0.0 to 0.0
+        }
+
+        /**
+         * VARA's comb: carriers 37.5 Hz apart (the useful symbol is 26.67 ms; source: the measure on a real QO-100
+         * recording, the manual gives 37.5 baud). With 16 Hz bins that is 2.3 bins, under what [peigne] looks for, so
+         * the spectrum's correlation is read here at that spacing and at its neighbours (30 to 35 Hz, 41 to 46 Hz),
+         * where only a different comb or none would show: the comb is the excess of the former over the latter.
+         */
+        fun peigneVara(pos: DoubleArray, c5: Int, c95: Int, hzParCase: Double): Double {
+            val v = spectreCentre(pos, c5, c95) ?: return 0.0
+            val nb = v.size
+            fun r(lagHz: Double): Double {
+                val lag = lagHz / hzParCase
+                val l0 = lag.toInt(); val f = lag - l0
+                var s = 0.0; var n0 = 0.0
+                for (i in 0 until nb - l0 - 1) { s += v[i] * (v[i + l0] * (1 - f) + v[i + l0 + 1] * f); n0 += v[i] * v[i] }
+                return if (n0 > 0) s / n0 else 0.0
+            }
+            if (nb < 16) return 0.0
+            val comb = listOf(36.0, 36.5, 37.0, 37.5, 38.0, 38.5, 39.0).maxOf { r(it) }
+            val autour = listOf(30.0, 31.0, 32.0, 33.0, 34.0, 42.0, 43.0, 44.0, 45.0, 46.0).map { r(it) }.average()
+            return (comb - max(0.0, autour)).coerceIn(0.0, 1.0)
+        }
+
+        /** The mean spectrum's inner 80 %, as a ratio to its mean, its slope and mean taken out (null when flat or empty). */
+        private fun spectreCentre(pos: DoubleArray, c5: Int, c95: Int): DoubleArray? {
+            val m = c95 - c5 + 1
+            val a = c5 + m / 10; val b = c95 - m / 10
+            val nb = b - a + 1
+            if (nb < 16) return null
+            var moy = 0.0
+            for (k in a..b) moy += pos[k]
+            moy /= nb
+            if (moy <= 0) return null
+            val v = DoubleArray(nb) { pos[a + it] / moy - 1 }
+            val mx = (nb - 1) / 2.0
+            var num = 0.0; var den = 0.0
+            for (i in 0 until nb) { num += (i - mx) * v[i]; den += (i - mx) * (i - mx) }
+            val pente = num / den
+            var vm = 0.0
+            for (i in 0 until nb) { v[i] -= pente * (i - mx); vm += v[i] }
+            vm /= nb
+            var e = 0.0
+            for (i in 0 until nb) { v[i] -= vm; e += v[i] * v[i] }
+            return if (e > 0) v else null
+        }
+
+        /** The band's middle (±1 bin) over its median, dB. */
+        private fun centre(pos: DoubleArray, c5: Int, c95: Int): Double {
+            if (c95 - c5 < 8) return 0.0
+            val mil = (c5 + c95) / 2
+            val pic = (mil - 1..mil + 1).maxOf { pos[it] }
+            val med = mediane((c5..c95).map { pos[it] })
+            return if (med > 0 && pic > 0) 10 * log10(pic / med) else 0.0
         }
 
         /** On-runs (indices into the history, oldest first): gaps up to 0.37 s bridged, blips under 0.3 s dropped. */
@@ -366,7 +494,7 @@ object ClassifieurQo100 {
         "num_etroit" -> setOf(ClasseQo100.FT8, ClasseQo100.FT4, ClasseQo100.PSK31, ClasseQo100.RTTY)
         "num_large" -> setOf(ClasseQo100.FT8, ClasseQo100.FT4, ClasseQo100.PSK31, ClasseQo100.RTTY, ClasseQo100.SSTV, ClasseQo100.NUMERIQUE_LARGE)
         "ssb_bas", "ssb_haut", "diffusion", "urgence" -> setOf(ClasseQo100.BLU)
-        "mixte" -> setOf(ClasseQo100.BLU, ClasseQo100.SSTV, ClasseQo100.NUMERIQUE_LARGE)
+        "mixte" -> setOf(ClasseQo100.BLU, ClasseQo100.SSTV, ClasseQo100.NUMERIQUE_LARGE, ClasseQo100.FREEDV)
         else -> emptySet()
     }
 
@@ -380,6 +508,14 @@ object ClassifieurQo100 {
         val tri = s.entries.sortedByDescending { it.value }
         val (c, v) = tri[0]
         val second = tri.getOrNull(1)?.value ?: 0.0
+        // A flat steady modem: FreeDV when its comb of carriers says so.
+        // A clear FreeDV comb first, then VARA's shape, then FreeDV's weak guess.
+        if (c == ClasseQo100.NUMERIQUE_LARGE || v < SEUIL) {
+            val fd = FreeDv.reconnait(m)
+            if (fd != null && fd.first != "?") return Triple(ClasseQo100.FREEDV, fd.second, FreeDv.details(fd.first, m))
+            Vara.reconnait(m)?.let { return Triple(ClasseQo100.VARA, it, Vara.details(m)) }
+            if (fd != null) return Triple(ClasseQo100.FREEDV, fd.second, FreeDv.details(fd.first, m))
+        }
         if (v < SEUIL) return Triple(ClasseQo100.INCONNU, 0.0, "≈ ${hz(m.largeurHz)}")
         // Close second: less sure.
         val conf = (v * (1 - 0.5 * second / v)).coerceIn(0.0, 1.0)
@@ -405,8 +541,109 @@ object ClassifieurQo100 {
         ClasseQo100.PSK31 -> "≈ ${hz(m.largeurHz)}, continu, phase inversée"
         ClasseQo100.RTTY -> "2 raies à ${m.ecartRaiesHz.roundToInt()} Hz"
         ClasseQo100.SSTV -> "≈ ${hz(m.largeurHz)}, tonalité FM, enveloppe constante"
-        ClasseQo100.NUMERIQUE_LARGE -> "≈ ${hz(m.largeurHz)} plat, enveloppe constante (OFDM ?)"
+        ClasseQo100.NUMERIQUE_LARGE -> "≈ ${hz(m.largeurHz)} plat, enveloppe constante (OFDM ?" + FreeDv.autre(m).let { if (it.isEmpty()) ")" else " $it ?)" }
         ClasseQo100.PORTEUSE -> "raie stable (±${"%.1f".format(java.util.Locale.FRANCE, m.tonEcartHz)} Hz)"
         else -> "≈ ${hz(m.largeurHz)}"
     }
+}
+
+/**
+ * FreeDV named from its signature, never decoded: the spacing of its
+ * carriers (the comb of [MesuresSignal.peigneHz]), its width, its centre
+ * pilot. The figures are codec2's (read, not copied: `ofdm_mode.c`,
+ * `cohpsk.c`, `codec2_fdmdv.h`, LGPL):
+ *
+ * - **700D**: OFDM, 17 data carriers plus pilots at the edges, 18 ms useful
+ *   symbols + 2 ms cyclic prefix → 55.6 Hz apart, ≈ 1 kHz;
+ * - **700E**: 21 carriers, 14 ms + 6 ms → 71.4 Hz apart, ≈ 1.5 kHz;
+ * - **1600**: FDMDV, 16 DQPSK carriers 75 Hz apart at 50 baud and a BPSK
+ *   pilot in the middle, ≈ 1.25 kHz;
+ * - **700C**: COHPSK, 7 carriers twice over (diversity), 1.5 × the symbol
+ *   rate apart, not evenly (≈ 1.5 kHz).
+ *
+ * With 16 Hz bins the comb of 700D is seen, that of 700E and 1600 told
+ * apart by width and pilot; a flat 1 kHz block without a clear comb is
+ * « FreeDV ? ». VARA (≈ 500 or ≈ 2 300 Hz) is only named as a guess.
+ */
+object FreeDv {
+
+    /** The mode ("700D", "700E", "1600", "700C" or "?") and how sure, or null when it does not look like FreeDV. */
+    fun reconnait(m: MesuresSignal): Pair<String, Double>? {
+        // A modem: on steadily, its level flat while on.
+        if (m.enveloppeDb > 3.0 || m.presence < 0.5 || m.dureeS < 4.0) return null
+        val bw = m.largeurHz; val p = m.peigneHz; val f = m.peigneForce
+        val net = f >= 0.3
+        fun conf(base: Double) = (base + 0.35 * f).coerceAtMost(0.95)
+        return when {
+            // 700D: the comb at 55.6 Hz, or at twice that — its 20 ms symbols put the nulls of each carrier every 50 Hz, and
+            // with 16 Hz bins the beat of the two grids is what stands out (seen on codec2's waveform rebuilt in the tests).
+            net && (p in 50.0..61.5 || p in 103.0..123.0) && bw in 750.0..1_250.0 -> "700D" to conf(0.55)
+            // 1600: its centre pilot stands well over the carriers (and hides their comb).
+            bw in 1_000.0..1_400.0 && m.centreDb >= 6.0 && m.platitude >= 0.5 -> "1600" to 0.75
+            // 700E: 71.4 Hz read between 62 and 80 with 16 Hz bins.
+            net && p in 62.0..80.0 && bw in 1_250.0..1_750.0 -> "700E" to conf(0.5)
+            net && p in 95.0..130.0 && bw in 1_250.0..1_800.0 -> "700C" to conf(0.4)
+            // A flat block of 700D's width whose comb was not seen (or not clearly another's): a guess, said as one.
+            bw in 820.0..1_030.0 && m.platitude >= 0.5 && !net -> "?" to 0.4
+            else -> null
+        }
+    }
+
+    fun details(mode: String, m: MesuresSignal): String {
+        val l = "%.1f".format(java.util.Locale.FRANCE, m.peigneHz)
+        val w = Math.round(m.largeurHz)
+        return when (mode) {
+            "700D" -> "FreeDV 700D : OFDM, 17 porteuses à 55,6 Hz (peigne mesuré à $l Hz), ≈ $w Hz"
+            "700E" -> "FreeDV 700E : OFDM, 21 porteuses à 71,4 Hz (peigne mesuré à $l Hz), ≈ $w Hz"
+            "1600" -> "FreeDV 1600 : FDMDV, 16 porteuses à 75 Hz et pilote central (+${Math.round(m.centreDb)} dB), ≈ $w Hz"
+            "700C" -> "FreeDV 700C : COHPSK, ≈ $w Hz"
+            else -> "FreeDV ? : bloc plat de $w Hz, porteuses à peine visibles"
+        }
+    }
+
+    /** The mode of a recognised FreeDV, from the details line; "?" otherwise. */
+    fun modeDe(details: String): String = Regex("FreeDV (700D|700E|700C|1600)").find(details)?.groupValues?.get(1) ?: "?"
+
+    /** Another modem guessed from the width alone (VARA), "" when none. */
+    fun autre(m: MesuresSignal): String = when (m.largeurHz) {
+        in 400.0..650.0 -> "VARA 500"
+        in 2_000.0..2_600.0 -> "VARA 2300"
+        else -> ""
+    }
+}
+
+
+/**
+ * VARA (Winlink) named from its shape, never decoded. What is known of it:
+ *
+ * - the VARA HF manual (rosmodem.wordpress.com, VARA HF Manual): 37.5 baud, 52 carriers over 2 400 Hz; VARA SAT is
+ *   narrower; carriers 37.5 Hz apart, so a useful symbol of 26.67 ms;
+ * - the measure on a real QO-100 recording (10 489.626 MHz, 2026-12-07): useful symbol 26.67 ms (cyclic prefix
+ *   autocorrelation), about 28 carriers and 1 054 Hz at -10 dB, PAPR 6.6 dB, bursts of 23 s, silences of 7 s.
+ *
+ * The analyser's bins are ~16 Hz: a comb 37.5 Hz apart is 2.3 bins and a plain OFDM at spacing = symbol rate has a flat
+ * mean spectrum, so the comb is not seen ([MesuresSignal.varaForce] only adds confidence when it is). The rule rests
+ * on the shape: a flat steady-level block of about 1 kHz (28 carriers) or of 1.75 to 2.6 kHz (52), sent in bursts of
+ * 8 to 60 s with silences of 4 to 20 s, and with no clear FreeDV comb (those are checked first). Other flat OFDM modems in bursts
+ * (codec2's data modes, whose 62.5 Hz comb is no clearer) can be taken for it: hence the question mark.
+ */
+object Vara {
+    /** The confidence (0 to 1) it is VARA, or null when the shape does not fit. */
+    fun reconnait(m: MesuresSignal): Double? {
+        if (m.enveloppeDb > 3.0 || m.dureeS < 20.0 || m.platitude < 0.5) return null
+        val bw = m.largeurHz
+        if (bw !in 650.0..1_400.0 && bw !in 1_750.0..2_600.0) return null
+        // Bursts: a transmission seen whole, 8 to 60 s, and silences between.
+        if (m.emissions < 1 || m.dureeEmissionS !in 8.0..60.0 || m.presence !in 0.4..0.88) return null
+        // The silence it implies (burst x (1 / presence - 1)): about 7 s for VARA, a FreeDV voice hands over faster.
+        val silence = m.dureeEmissionS * (1 / m.presence - 1)
+        if (silence !in 4.0..20.0) return null
+        var c = 0.45
+        if (m.dureeEmissionS in 15.0..32.0) c += 0.1
+        c += 0.3 * m.varaForce
+        return c.coerceAtMost(0.7)
+    }
+
+    fun details(m: MesuresSignal): String =
+        "VARA (Winlink) ? : OFDM plat de ${Math.round(m.largeurHz)} Hz en salves de ${Math.round(m.dureeEmissionS)} s, porteuses à 37,5 Hz"
 }
