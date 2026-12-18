@@ -143,18 +143,16 @@ class AfskBancTest {
         assertTrue("après ${apres / 1e6} ms, avant ${avant / 1e6} ms", apres <= 4 * avant)
     }
 
-    /** On demand (SATME_BANC_AFSK=1): the whole table, before and after. */
+    /** On demand (SATME_BANC_AFSK=1): the whole table, the receiver as it was up to 2026.12, then without and with its pre-emphasized pair. */
     @Test
     fun tableau() {
         assumeTrue(System.getenv("SATME_BANC_AFSK") != null || System.getProperty("satme.bancAfsk") != null)
-        println("point | S/B 3 kHz | avant | après   /$N")
+        println("point | S/B 3 kHz | simple | sans préacc. | complet   /$N")
         for (p in POINTS) {
-            val t0 = System.nanoTime()
             val a = taux(ReglagesAfsk.APRS_SIMPLE, p)
-            val t1 = System.nanoTime()
-            val b = taux(ReglagesAfsk.APRS, p)
-            val t2 = System.nanoTime()
-            println("${p.nom} | ${p.snrDb} dB | $a | $b   (%.1f s / %.1f s)".format((t1 - t0) / 1e9, (t2 - t1) / 1e9))
+            val b = taux(ReglagesAfsk.APRS.copy(preaccentuation = false), p)
+            val c = taux(ReglagesAfsk.APRS, p)
+            println("${p.nom} | ${p.snrDb} dB | $a | $b | $c")
         }
     }
 

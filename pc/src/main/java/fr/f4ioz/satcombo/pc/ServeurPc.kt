@@ -391,6 +391,9 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
     /** Another program sharing the rig and the mast through SatMe-PC ([partage]). */
     init { station.lecturePermise = { occupation().poste == null } }
 
+    /** « Prise en main complète à distance » needs the remote access password ([acces]): none, it stays inactive. */
+    init { station.priseEnMain.accesDefini = { acces?.defini == true } }
+
     /**
      * `GET /api/poste/lecture` and `/api/poste/spectre`: what the IC-9700's CI-V line says, read only, for TellusMe & co. Asking is
      * what makes SatMe-PC read (for 6 s after each request); nothing is read while a pass, the Doppler loop, QO-100, a
@@ -744,7 +747,7 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
      * through the FT8/FT4 Tune and its guards, then measure), `applique`, `annule`, `plafond=` (the setting, this PC only). Every action
      * needs a click of this PC's own page ([estUnGesteLocal]); `stop` (from anyone) stops a Tune under way and releases the PTT.
      */
-    private fun alignementRoute(r: RequeteHttp.Requete, q: Map<String, String>, local: Boolean, hote: String): JSONObject {
+    private fun alignementRoute(r: RequeteHttp.Requete, q: Map<String, String>, local: Boolean, hote: String, ici: Boolean = local): JSONObject {
         fun non(m: String) = JSONObject().put("ok", false).put("erreur", m)
         val a = alignement ?: return non("pas d'alignement").put("absent", true)
         if (r.methode != "POST") return a.json()
@@ -755,7 +758,7 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
             q["cw"] == "1" -> a.mesureCw(geste)
             q["tune"] == "1" -> {
                 // The same rules as the FT8/FT4 Tune: nothing over another transmission, and the controller's say for another device.
-                val cl = fr.f4ioz.satcombo.datv.ControleEmission.Client(q["client"].orEmpty().take(40).ifBlank { "ip:$hote" }, !local, hote)
+                val cl = fr.f4ioz.satcombo.datv.ControleEmission.Client(q["client"].orEmpty().take(40).ifBlank { "ip:$hote" }, !ici, hote)
                 controle.refus(cl, emetQuelqueChose()) ?: a.tuneEtMesure(geste).also { if (it == null) controle.prend(cl, "Alignement") }
             }
             q["applique"] == "1" -> a.applique(geste)
@@ -786,10 +789,15 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
                 q["wpm"]?.toIntOrNull()?.let { cw.wpm = it }
                 // « Même vitesse »: the speed measured on the station chosen, taken for mine (a setting, nothing sent).
                 q["wpmComme"]?.let { m -> fr.f4ioz.satcombo.cw.emission.VitesseCw.memeVitesse(m.toDoubleOrNull())?.let { cw.wpm = it } ?: return non("pas de vitesse mesurée sur cette station") }
+                q["manip"]?.let { cw.manipPoste = it == "1" }
                 q["duree"]?.toIntOrNull()?.let { cw.dureeMaxS = it }
                 // The CW keyed as a tone (the rig's sound, the Pluto): edges and weight, this PC's.
                 q["rampe"]?.toDoubleOrNull()?.let { cw.rampeSonMs = it }
                 q["poids"]?.toIntOrNull()?.let { cw.poidsSon = it }
+                // The paddles from the page (the tone ways): iambic A/B or a straight key, swapped, the break-in's hold.
+                q["palettes"]?.let { cw.palettes = it }
+                q["inverse"]?.let { cw.palettesInverse = it == "1" }
+                q["maintien"]?.toIntOrNull()?.let { cw.maintienMs = it }
                 q["ton"]?.toIntOrNull()?.let { cw.tonHz = it }
                 q["sidetone"]?.let { cw.sidetone = it == "1" }
                 q["lui"]?.let { cw.lui = fr.f4ioz.satcombo.domain.MacrosCw.indicatif(it) }
@@ -820,9 +828,10 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
 
     /**
      * True for a click on this PC's own page: the request comes from this
-     * machine (loopback), carries the page's own `Origin` (a browser always
-     * sends it on a POST; a script without it is refused) and the page's
-     * marker header.
+     * machine (loopback) — or from a logged-in remote page under « Prise en
+     * main complète à distance » ([PriseEnMainPc], what [local] says) —,
+     * carries the page's own `Origin` (a browser always sends it on a POST;
+     * a script without it is refused) and the page's marker header.
      */
     internal fun estUnGesteLocal(r: RequeteHttp.Requete, local: Boolean): Boolean {
         if (!local || r.methode != "POST") return false
@@ -1078,9 +1087,16 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
         val q = parametres(r.chemin.substringAfter('?', ""))
         val sortie = c.getOutputStream()
         // Another machine: a session first, whatever it asks (page, API, streams, files).
-        val local = estLocal(c.inetAddress)
-        if (garde(c, r, chemin, q, sortie, local)) return
-        if (chemin == "/api/acces" || chemin.startsWith("/api/acces/")) { acces(c, r, chemin, sortie, local); return }
+        val ici = estLocal(c.inetAddress)
+        if (garde(c, r, chemin, q, sortie, ici)) return
+        // « Prise en main complète à distance »: a logged-in remote page may do what this PC's own page does ([PriseEnMainPc]).
+        // `local` below means « allowed as this PC »; `ici` stays « this PC itself » (who holds a transmission, its dead man).
+        val session = !ici && acces?.session(r.cookie(AccesDistantPc.COOKIE)) == true
+        val pem = station.priseEnMain
+        val local = pem.autorise(ici, session)
+        if (session && pem.active) pem.vu(c.inetAddress?.hostAddress.orEmpty())
+        if (chemin == "/api/acces" || chemin.startsWith("/api/acces/")) { acces(c, r, chemin, sortie, ici); return }
+        if (chemin == "/api/prise-en-main") { envoie(sortie, "200 OK", "application/json; charset=utf-8", priseEnMain(r, q, ici, session).toString().toByteArray()); return }
         // The demonstration made new (its band's button): from this page's own origin only.
         if (chemin == "/api/demo/reset" && r.methode == "POST") {
             val o = when {
@@ -1109,7 +1125,7 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
             diffusion.sert(when (q["source"]) { "carte" -> "carte"; "datv" -> "datv"; else -> "sdr" }, sortie)
             return
         }
-        fluideDatv?.takeIf { chemin.startsWith("/api/datv/fluide") }?.let { f -> fluideDatv(c, r, chemin, q, sortie, local, f); return }
+        fluideDatv?.takeIf { chemin.startsWith("/api/datv/fluide") }?.let { f -> fluideDatv(c, r, chemin, q, sortie, ici, f); return }
         imagesDatv?.takeIf { datv != null }?.let { im ->
             // The DATV pictures as they come, one JPEG after the other (an <img> shows them as a video), at the page's « Qualité ».
             if (chemin == "/api/datv/video.mjpeg") { c.soTimeout = 0; im.sert(sortie, q["id"].orEmpty(), NiveauDatvPc.de(q["q"])); return }
@@ -1168,7 +1184,7 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
         }
         // Start-up options, update check, deployment: their own guard (this PC or a session) and their own origin check.
         demarrage?.let { d ->
-            val rep = d.sert(chemin, r.methode, q, local, acces?.session(r.cookie(AccesDistantPc.COOKIE)) == true,
+            val rep = d.sert(chemin, r.methode, q, ici, acces?.session(r.cookie(AccesDistantPc.COOKIE)) == true,
                 r.entetes["origin"], r.entetes["host"]) { max -> RequeteHttp.corps(c.getInputStream(), r, max) }
             if (rep != null) { envoie(sortie, rep.statut, rep.type, rep.corps, rep.entetes); return }
         }
@@ -1295,7 +1311,8 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
                 pu == null || !pu.actif -> JSONObject().put("windows", false)
                 r.methode != "POST" -> pu.json()
                 chemin == "/api/pilote-usb/rechercher" -> { pu.rafraichis(force = true); pu.json() }
-                !local -> JSONObject().put("ok", false).put("erreur", "seulement depuis le PC de la station (Windows y demande l'autorisation)")
+                // Windows asks its own permission on this PC's screen: never from afar, even under the full remote control.
+                !ici -> JSONObject().put("ok", false).put("erreur", "seulement depuis le PC de la station (Windows y demande l'autorisation)")
                 !SonDistantPc.origineAdmise(r.entetes["origin"], r.entetes["host"]) -> JSONObject().put("ok", false).put("erreur", "origine refusée")
                 chemin == "/api/pilote-usb/installer" -> pu.installe()?.let { JSONObject().put("ok", false).put("erreur", it) } ?: pu.json().put("ok", true)
                 chemin == "/api/pilote-usb/zip" -> {
@@ -1566,7 +1583,7 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
         }
         if (chemin == "/api/vara" || chemin.startsWith("/api/vara/")) {
             val v = varaSat
-            val cl = fr.f4ioz.satcombo.datv.ControleEmission.Client(q["client"].orEmpty().take(40).ifBlank { "ip:" + c.inetAddress?.hostAddress }, !local, c.inetAddress?.hostAddress.orEmpty())
+            val cl = fr.f4ioz.satcombo.datv.ControleEmission.Client(q["client"].orEmpty().take(40).ifBlank { "ip:" + c.inetAddress?.hostAddress }, !ici, c.inetAddress?.hostAddress.orEmpty())
             val o = if (v == null) JSONObject().put("ok", false).put("absent", true) else runCatching {
                 val emi = r.methode == "POST" && chemin in fr.f4ioz.satcombo.pc.vara.VaraSatPc.ROUTES_EMISSION
                 val refus = if (emi) controle.refus(cl, emetQuelqueChose() && !v.sessionOuverte) else null
@@ -1759,9 +1776,10 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
             val o = when {
                 b == null -> JSONObject().put("ok", false).put("absent", true)
                 r.methode != "POST" -> b.json(client).put("local", local)
-                chemin == "/api/be/cw" -> b.cw(client, q)
+                // Direct keying (key, paddles) only by a gesture of this PC's own page: never from afar.
+                chemin == "/api/be/cw" -> b.cw(client, q, estUnGesteLocal(r, local))
                 chemin == "/api/be/mesure" -> mesureBe(b, q["quoi"].orEmpty())
-                else -> b.reglage(q, local).let { res -> if (res.optBoolean("ok")) b.json(client).put("local", local) else res }
+                else -> b.reglage(q, local, distant = !ici).let { res -> if (res.optBoolean("ok")) b.json(client).put("local", local) else res }
             }
             envoie(sortie, "200 OK", "application/json; charset=utf-8", o.toString().toByteArray()); return
         }
@@ -1792,7 +1810,7 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
                         q["compact"] == "1", q["frais"] == "1")
                 r.methode != "POST" || chemin == "/api/poste/fonctions" -> JSONObject().put("ok", false).put("erreur", "méthode refusée")
                 !SonDistantPc.origineAdmise(r.entetes["origin"], r.entetes["host"]) -> JSONObject().put("ok", false).put("erreur", "origine refusée")
-                else -> fonctionsPoste.ecris(q["id"], q["v"], chemin.endsWith("/emission"), local, if (local) "ici" else "réseau")
+                else -> fonctionsPoste.ecris(q["id"], q["v"], chemin.endsWith("/emission"), ici, if (ici) "ici" else if (local) "réseau (prise en main)" else "réseau", surPlacePermis = local)
             }
             envoie(sortie, "200 OK", "application/json; charset=utf-8", o.toString().toByteArray()); return
         }
@@ -1825,7 +1843,7 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
                     if (!local) JSONObject().put("ok", false).put("erreur", "seulement depuis le PC de la station")
                     else RequeteHttp.corps(c.getInputStream(), r, IcomReseauPc.TRACE_MAX)?.let { p.apprendsTrace(it) }
                         ?: JSONObject().put("ok", false).put("erreur", "fichier trop gros (50 Mo au plus) ou coupé")
-                r.methode == "POST" -> p.reglage(q, local).let { res -> if (res.optBoolean("ok")) p.json(q["client"]).put("local", local) else res }
+                r.methode == "POST" -> p.reglage(q, local, distant = !ici).let { res -> if (res.optBoolean("ok")) p.json(q["client"]).put("local", local) else res }
                 // « Sorties vues » (read only): the playback mixers and their formats, to copy when the sound to the rig does not open.
                 "sorties" in q -> JSONObject().put("ok", true).put("texte", p.diagnosticSorties())
                 else -> p.json(q["client"]).put("local", local)
@@ -1924,7 +1942,7 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
         if (chemin == "/api/ft8/tx") {
             val f = ft8Tx
             val cl = fr.f4ioz.satcombo.datv.ControleEmission.Client(q["client"].orEmpty().take(40).ifBlank { "ip:" + c.inetAddress?.hostAddress },
-                !local, c.inetAddress?.hostAddress.orEmpty())
+                !ici, c.inetAddress?.hostAddress.orEmpty())
             val o = when {
                 f == null -> JSONObject().put("ok", false).put("absent", true)
                 r.methode != "POST" && q["conv"] == "1" -> f.conversationsJson(q["miens"] == "1")
@@ -1933,7 +1951,7 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
                 // « Vérifier la chaîne son »: read only, from anyone (the same page over the network).
                 r.methode == "POST" && q["verifieSon"] == "1" -> { f.lanceDiagnostic("vérification demandée"); f.json() }
                 // A fix of the PC's card or mixer, « Remettre comme avant »: this PC's page only (they change this PC's sound settings).
-                r.methode == "POST" && q["corrigeSon"] != null -> if (cl.distant) JSONObject().put("ok", false).put("erreur", "cette correction se fait sur le PC de la station")
+                r.methode == "POST" && q["corrigeSon"] != null -> if (!local) JSONObject().put("ok", false).put("erreur", "cette correction se fait sur le PC de la station")
                     else { val err = f.corrigeSon(q["corrigeSon"].orEmpty()); f.json().also { if (err != null) it.put("ok", false).put("erreur", err) } }
                 r.methode != "POST" -> { if (q["vie"] == "1" && (f.arme || f.attend || f.autoActif || f.reglageEnCours || f.testSon.actif) && controle.vie(cl)) f.vie(); f.json().put("controle", controle.json(cl)) }
                 q["arret"] == "1" -> { stopsVus.incrementAndGet(); f.arrete(if (cl.distant) "arrêt demandé depuis un autre appareil" else "arrêt demandé"); f.json() }
@@ -1942,7 +1960,7 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
                 q["abandon"] == "1" -> { f.abandonne(); f.json() }
                 // Where our transmission starts (read from our own signal heard again): a value in ms, « mesure » (the whole measure), « 0 »; and « auto ». This PC's page only.
                 q["calage"] != null || q["calageAuto"] != null || q["calageFreqAuto"] != null || q["calageFreq"] != null -> {
-                    if (cl.distant) JSONObject().put("ok", false).put("erreur", "ce réglage se fait depuis la page de ce PC, pas à distance")
+                    if (!local) JSONObject().put("ok", false).put("erreur", "ce réglage se fait depuis la page de ce PC, pas à distance")
                     else {
                         q["calageAuto"]?.let { f.calageAuto = it == "1" }
                         q["calageFreqAuto"]?.let { f.calageFreqAuto = it == "1" }
@@ -1952,11 +1970,11 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
                     }
                 }
                 // « Appeler tout seul un CQ d'un nouveau pays / locator »: ticked from this PC's own page only, as the automation's box; unticked by anyone.
-                (q["acp"] == "1" || q["acc"] == "1") && cl.distant -> f.json().put("ok", false).put("erreur", "l'appel automatique d'un CQ se coche depuis la page de ce PC, pas à distance")
+                (q["acp"] == "1" || q["acc"] == "1") && !local -> f.json().put("ok", false).put("erreur", "l'appel automatique d'un CQ se coche depuis la page de ce PC, pas à distance")
                 // The « Émission automatique » box: ticked from this PC's own page only, unticked by anyone.
-                q["auto"] != null -> { val err = f.metAuto(q["auto"] == "1", !cl.distant); f.json().also { if (err != null) it.put("ok", false).put("erreur", err) } }
+                q["auto"] != null -> { val err = f.metAuto(q["auto"] == "1", local); f.json().also { if (err != null) it.put("ok", false).put("erreur", err) } }
                 // « Tester en émission »: keys the rig (through « Régler le niveau ») and may change this PC's card and volume: this PC's page only.
-                q["testeSon"] == "1" && cl.distant -> JSONObject().put("ok", false).put("erreur", "le test en émission se lance depuis la page du PC de la station")
+                q["testeSon"] == "1" && !local -> JSONObject().put("ok", false).put("erreur", "le test en émission se lance depuis la page du PC de la station")
                 q["cq"] == "1" || q["repond"] != null || q["appelle"] != null || q["suivant"] == "1" || q["actif"] == "1" || q["tune"] == "1" || q["regleNiveau"] == "1" || q["testeSon"] == "1" -> controle.refus(cl, emetQuelqueChose())
                     ?.let { JSONObject().put("ok", false).put("erreur", it).put("controle", controle.json(cl)) } ?: run {
                     val err = runCatching {
@@ -1983,7 +2001,7 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
         if (chemin == "/api/trafic-sat" || chemin == "/api/trafic-sat/voix") {
             val f = traficLeo
             val cl = fr.f4ioz.satcombo.datv.ControleEmission.Client(q["client"].orEmpty().take(40).ifBlank { "ip:" + c.inetAddress?.hostAddress },
-                !local, c.inetAddress?.hostAddress.orEmpty())
+                !ici, c.inetAddress?.hostAddress.orEmpty())
             val o = when {
                 f == null -> JSONObject().put("ok", false).put("absent", true)
                 chemin == "/api/trafic-sat/voix" && r.methode == "POST" -> {
@@ -2015,7 +2033,7 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
         // The transmissions: one controller at a time, its heartbeat, STOP from anyone ([ControleEmission]).
         if (chemin == "/api/emission/controle" || (r.methode == "POST" && chemin in ROUTES_TX)) {
             val cl = fr.f4ioz.satcombo.datv.ControleEmission.Client(q["client"].orEmpty().take(40).ifBlank { "ip:" + c.inetAddress?.hostAddress },
-                !local, c.inetAddress?.hostAddress.orEmpty())
+                !ici, c.inetAddress?.hostAddress.orEmpty())
             envoie(sortie, "200 OK", "application/json; charset=utf-8", controleTx(chemin, r.methode, q, cl).toString().toByteArray()); return
         }
         // The modules switched from another site's page open in the same browser: refused, as Démarrage's settings are.
@@ -2067,7 +2085,7 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
         }
         // « Aligner la montée »: the echo measured, a shift proposed. Every action is a click of this PC's own page; reading it is free.
         if (chemin == "/api/alignement") {
-            envoie(sortie, "200 OK", "application/json; charset=utf-8", alignementRoute(r, q, local, c.inetAddress?.hostAddress.orEmpty()).toString().toByteArray()); return
+            envoie(sortie, "200 OK", "application/json; charset=utf-8", alignementRoute(r, q, local, c.inetAddress?.hostAddress.orEmpty(), ici).toString().toByteArray()); return
         }
         // The TH-D72's APRS (its KISS TNC keys itself): one frame per click on this PC's own page.
         if (chemin == "/api/kiss/emet") {
@@ -2326,7 +2344,7 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
                     // The free-slot hint for the frequency set (indicative only), and who drives the transmission, for this tab.
                     o.put("indice", indiceDatv(e))
                     q["client"]?.takeIf { it.isNotBlank() }?.let { id ->
-                        o.put("controle", controle.json(fr.f4ioz.satcombo.datv.ControleEmission.Client(id.take(40), !local, c.inetAddress?.hostAddress.orEmpty())))
+                        o.put("controle", controle.json(fr.f4ioz.satcombo.datv.ControleEmission.Client(id.take(40), !ici, c.inetAddress?.hostAddress.orEmpty())))
                     }
                 }
                 envoie(sortie, "200 OK", "application/json; charset=utf-8", o.toString().toByteArray())
@@ -2361,10 +2379,25 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
             // Several satellites at once (the Sked tab, like the Planning): every window, each with its satellite.
             "/api/skeds" -> {
                 val nums = q["catnums"].orEmpty().split(',').mapNotNull { it.trim().toIntOrNull() }
-                val f = if (nums.isEmpty()) null else kotlinx.coroutines.runBlocking { station.skeds(nums, q["loc"].orEmpty(), q["minEl"]?.toDoubleOrNull() ?: 0.0,
-                    q["de"]?.toLongOrNull() ?: 0L, q["a"]?.toLongOrNull() ?: 0L) }
-                envoie(sortie, "200 OK", "application/json; charset=utf-8", (if (nums.isEmpty()) JSONObject().put("ok", false).put("erreur", "choisis au moins un satellite")
-                    else fr.f4ioz.satcombo.demo.ApiCalculs.skedJson(f)).toString().toByteArray())
+                val id = q["id"].orEmpty().take(40)
+                val de = q["de"]?.toLongOrNull() ?: 0L; val a = q["a"]?.toLongOrNull() ?: 0L
+                val rep = if (nums.isEmpty()) JSONObject().put("ok", false).put("erreur", "choisis au moins un satellite")
+                else try {
+                    val f = kotlinx.coroutines.runBlocking { station.skeds(nums, q["loc"].orEmpty(), q["minEl"]?.toDoubleOrNull() ?: 0.0, de, a) { id in recherchesSkedAnnulees } }
+                    fr.f4ioz.satcombo.demo.ApiCalculs.skedJson(f).apply {
+                        if (de > 0L && a > de && fr.f4ioz.satcombo.domain.PlanningSked.periodeLongue(de, a))
+                            put("avertissement", "Période longue : les éléments orbitaux vieillissent, les fenêtres lointaines sont moins sûres.")
+                    }
+                } catch (x: java.util.concurrent.CancellationException) {
+                    JSONObject().put("ok", false).put("annule", true).put("erreur", "recherche annulée")
+                } finally { recherchesSkedAnnulees.remove(id) }
+                envoie(sortie, "200 OK", "application/json; charset=utf-8", rep.toString().toByteArray())
+            }
+            // The page's Cancel button: the search with this id stops at its next satellite.
+            "/api/skeds/annule" -> {
+                val id = q["id"].orEmpty().take(40)
+                if (id.isNotEmpty()) { if (recherchesSkedAnnulees.size > 50) recherchesSkedAnnulees.clear(); recherchesSkedAnnulees.add(id) }
+                envoie(sortie, "200 OK", "application/json; charset=utf-8", JSONObject().put("ok", true).toString().toByteArray())
             }
             // One window told in full: the panel over the Sked tab.
             "/api/sked/detail" -> {
@@ -2767,6 +2800,36 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
         } else envoie(sortie, "401 Unauthorized", "application/json; charset=utf-8",
             JSONObject().put("ok", false).put("erreur", "connexion requise").put("connexion", true).toString().toByteArray(), "X-SatMe-Connexion: 1\r\n")
         return true
+    }
+
+    /**
+     * `/api/prise-en-main` ([PriseEnMainPc]): GET reads it (and who is connected from afar); POST `actif=1` switches it on — a click
+     * of this PC's own page only ([estUnGesteLocal] with this PC itself), a password set first —, `actif=0` switches it off from
+     * anywhere, and what a remote client holds then is released.
+     */
+    private fun priseEnMain(r: RequeteHttp.Requete, q: Map<String, String>, ici: Boolean, session: Boolean): JSONObject {
+        val p = station.priseEnMain
+        if (r.methode == "POST") {
+            val err = when (q["actif"]) {
+                "1" -> if (ici && !estUnGesteLocal(r, true)) "seulement par un clic sur la page du PC de la station" else p.regle(true, ici)
+                "0" -> { p.regle(false, ici); coupeDistant("prise en main à distance coupée"); null }
+                else -> "actif=1 ou actif=0"
+            }
+            if (err != null) return p.json(ici, p.autorise(ici, session) && !ici).put("ok", false).put("erreur", err)
+        }
+        return p.json(ici, p.autorise(ici, session) && !ici)
+    }
+
+    /** What a remote client holds, released (the full remote control switched off): its PTT, its contact, its keying. */
+    private fun coupeDistant(raison: String) {
+        runCatching { emissionBe?.let { b -> if (b.emet && b.poste.etat.distant) b.relache(raison) } }
+        runCatching { emissionPoste?.let { p -> if (p.poste.etat.emet && p.poste.etat.distant) p.relache(raison) } }
+        if (controle.tenue?.client?.distant == true) {
+            runCatching { ft8Tx?.arrete(raison) }
+            runCatching { cwTx?.stop() }
+            runCatching { traficLeo?.arrete(raison) }
+            controle.libere()
+        }
     }
 
     /** Réglages › Accès à distance: the password (set from this PC or a session), the sessions. */
@@ -3305,7 +3368,7 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
                 if (envoye) station.rafraichisAmsat()
                 return JSONObject().put("ok", envoye).put("nom", nom).put("erreur", if (envoye) "" else "amsat.org n'a pas pris le rapport")
             }
-            "/api/repos" -> station.deplaceRepos(q["d"]?.toLongOrNull() ?: 0L)
+            "/api/repos" -> q["hz"]?.toLongOrNull()?.let { station.accordeRepos(it) } ?: station.deplaceRepos(q["d"]?.toLongOrNull() ?: 0L)
             "/api/maintien" -> station.maintien(q["on"] == "1")
             "/api/locator" -> return ok.put("ok", station.poseLocator(q["l"].orEmpty()))
             "/api/indicatif" -> station.poseIndicatif(q["c"].orEmpty())
@@ -4339,7 +4402,9 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
 
     private fun envoie(s: OutputStream, statut: String, type: String, corps0: ByteArray, entetes: String = "") {
         // The demonstration's band on every page.
-        val corps = if (ModeDemo.actif && type.startsWith("text/html")) ModeDemo.bandeau(corps0) else corps0
+        // The demonstration's band, and the full remote control's (shown only while it is on), on every page.
+        val corps = if (!type.startsWith("text/html")) corps0
+            else PriseEnMainPc.bandeau(if (ModeDemo.actif) ModeDemo.bandeau(corps0) else corps0)
         s.write(("HTTP/1.1 $statut\r\nContent-Type: $type\r\nContent-Length: ${corps.size}\r\n" + entetes +
             "Cache-Control: no-store\r\nConnection: close\r\n\r\n").toByteArray())
         s.write(corps)
@@ -4955,3 +5020,6 @@ private class Borne(private val e: java.io.InputStream, private var reste: Long)
         return n
     }
 }
+
+/** Ids of the mutual-pass searches the page cancelled. */
+private val recherchesSkedAnnulees: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()

@@ -92,7 +92,9 @@ object JournalFt {
         val m = message.trim().uppercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
         if (m.isEmpty()) return Triple(null, null, null)
         val loc = m.last().takeIf { m.size >= 3 && CARRE.matches(it) && it != "RR73" }
-        fun ind(s: String?) = s?.trim('<', '>')?.takeIf { INDICATIF.matches(it) && it.length in 3..12 }
+        fun ind(s: String?) = s?.trim('<', '>')?.takeIf { INDICATIF.matches(it) && it.length in 3..12 && Ft8Qso.estIndicatif(it) }
+        // A free text « LY1R 73 » (« LY1R RR73 », « LY1R -05 »): LY1R sends it to nobody, and its sign-off is no station.
+        if (m.size == 2 && m[0] != "CQ" && Ft8Qso.estFinLibre(m[1])) return Triple(ind(m[0]), null, null)
         return if (m[0] == "CQ") {
             // « CQ DX F4IOZ JN18 », « CQ POTA F4IOZ »: the first callsign after CQ.
             Triple(m.drop(1).firstNotNullOfOrNull { ind(it) }, null, loc)

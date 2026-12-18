@@ -67,6 +67,9 @@ object FormeCw {
             return gain(lin)
         }
 
+        /** The envelope is not closed yet (rising, up, or still falling). */
+        val ouverte: Boolean get() = lin > 0.0
+
         fun remet() { lin = 0.0 }
     }
 }

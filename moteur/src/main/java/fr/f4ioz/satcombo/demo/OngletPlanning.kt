@@ -286,7 +286,7 @@ async function planningOuvre() {
 }
 function plListe() {
   const q = v('pl-cherche').toUpperCase().replace(/[^A-Z0-9]/g, '');
-  const l = plSats.slice().sort((a, b) => (b.fav - a.fav) || a.nom.localeCompare(b.nom))
+  const l = plSats.slice().sort((a, b) => (plCoches.has(b.catnum) - plCoches.has(a.catnum)) || (b.fav - a.fav) || a.nom.localeCompare(b.nom))
     .filter(s => !q || s.nom.toUpperCase().replace(/[^A-Z0-9]/g, '').includes(q));
   g('pl-sats').innerHTML = l.map(s => '<label title="' + esc(s.nom) + '"><input type="checkbox" ' + (plCoches.has(s.catnum) ? 'checked ' : '') + 'onchange="plBascule(' + s.catnum + ',this.checked)">' +
     (s.fav ? '★ ' : '') + esc(s.nom) + '</label>').join('') || '<span class="petit">aucun satellite</span>';

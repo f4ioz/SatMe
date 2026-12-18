@@ -756,4 +756,90 @@ class Ft8MecaniqueAuditTest {
     @Test fun s30b_cq_nouveau_interrompt_notre_cq_ft8_satellite() = cqNouveauPendantNotreCq(false, true, false)
     @Test fun s30c_cq_nouveau_interrompt_notre_cq_ft4_satellite() = cqNouveauPendantNotreCq(true, true, false)
     @Test fun s30d_la_reponse_a_notre_cq_passe_avant_ft4_satellite() = cqNouveauPendantNotreCq(true, true, true)
+
+    // ======================================================================= 36. a compound partner answering with its home call
+
+    private fun composeIndicatifDeBase(ft4: Boolean, sat: Boolean) {
+        val c = coeur(ft4 = ft4, sat = sat)
+        entend(1, "SM/R1CR", "CQ SM/R1CR", -8)
+        // Its report and its RR73 carry its home call only (a standard message has room for it, not for the compound one).
+        entend(3, "R1CR", "F4IOZ R1CR -11", -9)
+        entend(5, "R1CR", "F4IOZ R1CR RR73", -9)
+        pas(c, at(2, 600)); assertNull(c.repond(ligne(1, "SM/R1CR", "CQ SM/R1CR", -8)))
+        pas(c, at(8))
+        // The same contact all along, our messages keep its full callsign, and so does the log.
+        assertEquals(listOf("2:<SM/R1CR> F4IOZ JN18", "4:<SM/R1CR> F4IOZ R-09", "6:SM/R1CR <F4IOZ> 73"), vus())
+        assertEquals(listOf("SM/R1CR"), carnet.map { it.indicatif })
+        assertEquals("-11", carnet[0].rapportRecu)
+        assertTrue(sauts().toString(), sauts().isEmpty())
+    }
+    @Test fun s36a_partenaire_compose_repond_avec_son_indicatif_de_base_ft8_terrestre() = composeIndicatifDeBase(false, false)
+    @Test fun s36b_partenaire_compose_repond_avec_son_indicatif_de_base_ft4_satellite() = composeIndicatifDeBase(true, true)
+
+    @Test fun s36c_un_autre_prefixe_ne_prend_pas_le_contact() {
+        val c = coeur()
+        entend(1, "SM/R1CR", "CQ SM/R1CR", -8)
+        // EA8/R1CR is another station (another compound form of the same home call): its report is not our partner's.
+        entend(3, "EA8/R1CR", "F4IOZ <EA8/R1CR> -03", -5)
+        entend(5, "SM/R1CR", "F4IOZ <SM/R1CR> -11", -9)
+        entend(7, "SM/R1CR", "<F4IOZ> SM/R1CR RR73", -9)
+        pas(c, at(2, 600)); assertNull(c.repond(ligne(1, "SM/R1CR", "CQ SM/R1CR", -8)))
+        pas(c, at(10))
+        assertEquals(listOf("2:<SM/R1CR> F4IOZ JN18", "4:<SM/R1CR> F4IOZ JN18", "6:<SM/R1CR> F4IOZ R-09", "8:SM/R1CR <F4IOZ> 73"), vus())
+        assertEquals(listOf("SM/R1CR"), carnet.map { it.indicatif })
+        assertEquals("-11", carnet[0].rapportRecu)
+    }
+
+    @Test fun s36d_meme_station_les_regles() {
+        assertTrue(Ft8Qso.memeStation("SM/R1CR", "R1CR"))
+        assertTrue(Ft8Qso.memeStation("SM/R1CR", "<SM/R1CR>"))
+        assertTrue(Ft8Qso.memeStation("F5ABC/P", "F5ABC"))
+        assertTrue(Ft8Qso.memeStation("F5ABC", "EA8/F5ABC"))
+        assertFalse(Ft8Qso.memeStation("SM/R1CR", "EA8/R1CR"))
+        assertFalse(Ft8Qso.memeStation("F5ABC/P", "F5ABC/M"))
+        assertFalse(Ft8Qso.memeStation("SM/R1CR", "R1CX"))
+        assertFalse(Ft8Qso.memeStation("SM/R1CR", null))
+        assertFalse(Ft8Qso.memeStation("SM/R1CR", "<...>"))
+    }
+
+    // ======================================================================= 37. a free-text « 73 » is no callsign
+
+    @Test fun s37a_un_73_en_texte_libre_n_est_jamais_appele() {
+        val c = coeur()
+        c.autoCqPays = true; c.autoCqCarre = true
+        // A free text: the decoder names no station in it.
+        entend(1, null, "LY1R 73", -6, 900)
+        entend(1, null, "LY1R RR73", -6, 1500)
+        pas(c, at(4))
+        assertTrue(vus().toString(), envoyes.isEmpty())
+        assertTrue(c.file(t).toString(), c.file(t).isEmpty())
+    }
+
+    @Test fun s37b_relu_du_journal_le_73_n_est_pas_un_indicatif() {
+        val j = fr.f4ioz.satcombo.domain.JournalFt
+        assertEquals(Triple("LY1R", null, null), j.analyse("LY1R 73"))
+        assertEquals(Triple("LY1R", null, null), j.analyse("LY1R RR73"))
+        assertEquals(Triple("LY1R", null, null), j.analyse("LY1R RRR"))
+        assertEquals(Triple("MM9SQL", null, null), j.analyse("MM9SQL +05"))
+        // The standard messages are read as before.
+        assertEquals(Triple("F5ABC", "F4IOZ", null), j.analyse("F4IOZ F5ABC RR73"))
+        assertEquals(Triple("F5ABC", null, "JN03"), j.analyse("CQ F5ABC JN03"))
+        // A line written by the live decoder (free text: no caller column) read back later.
+        val d = j.lit("$T0\tFT8\t-6\t0.4\t900\tLY1R RR73\t\t\t\t0\t0")!!
+        assertEquals("LY1R", d.appelant); assertNull(d.appele)
+        val r = fr.f4ioz.satcombo.demo.ApiRadio.decoupe("LY1R 73")
+        assertEquals(Triple("LY1R", null, null), r)
+    }
+
+    @Test fun s37c_la_page_ne_marque_pas_un_73_comme_nouveau() {
+        val l = listOf(fr.f4ioz.satcombo.demo.ApiRadio.Ligne(T0, "LY1R RR73", "RR73", "LY1R", null, 900, -6, 0.4, "FT8"))
+        val o = fr.f4ioz.satcombo.demo.ApiRadio.ft8(true, "FT8", 0f, 0.3f, 1, true, 200, 3000, emptyList(), FloatArray(0), l, "F4IOZ", null, emptySet(),
+            paysFaits = setOf("France"), carresFaits = setOf("JN18"), maintenant = T0 + 15_000L)
+        val e = o.getJSONArray("entendus").getJSONObject(0)
+        assertEquals("", e.getString("de"))
+        assertFalse(e.getBoolean("nouveauPays"))
+        assertEquals(0, e.getInt("vu"))
+        for (x in listOf("73", "RR73", "RRR", "-05", "R+03", "CQ", "HELLO")) assertFalse(x, Ft8Qso.estIndicatif(x))
+        for (x in listOf("LY1R", "G4ABC", "SM/R1CR", "<F4IOZ>", "F5ABC/P")) assertTrue(x, Ft8Qso.estIndicatif(x))
+    }
 }

@@ -94,7 +94,7 @@ object PageJournal {
 
     /** The page in the app's language (keys without their prefix in the page). */
     fun html(): String = HTML
-        .replace("/*T*/", CLES.joinToString(",") { "\"${it.substring(3)}\":\"${js(t(it))}\"" })
+        .replace("/*T*/", (CLES + PageJournalAudio.CLES).joinToString(",") { "\"${it.substring(3)}\":\"${js(t(it))}\"" })
         .replace("lang=\"fr\"", "lang=\"${if (I18n.current() == fr.f4ioz.satcombo.i18n.Lang.EN) "en" else "fr"}\"")
 
     private val HTML = """
@@ -357,6 +357,7 @@ object PageJournal {
   #porte input { font-size:28px; letter-spacing:6px; width:100%; text-align:center; }
   .cache { display:none !important; }
 ${PageJournalFt.CSS}
+${PageJournalAudio.CSS}
 ${MoteursIaJs.CSS}${MessagesJs.STYLE}
 </style>
 <body>
@@ -958,7 +959,8 @@ function panneauMoments(p) {
     p.appendChild(el('div', { class: 'aide', text: T.sons, style: 'margin-top:8px' }));
     P.sons.forEach(s => p.appendChild(el('div', { class: 'rangee' }, [
       el('a', { href: url('/son', { id: P.id, n: s.n }), download: s.nom, text: '⤓ ' + s.nom }),
-      el('span', { class: 'aide', text: hms(s.o + s.an) + ' · ' + duree(s.du - s.an) })])));
+      el('span', { class: 'aide', text: hms(s.o + s.an) + ' · ' + duree(s.du - s.an) }),
+      window.SATME_PC ? el('button', { class: 'discret', text: '〰 ' + T.ae_ouvrir, onclick: () => aeOuvre(s) }) : el('span')])));
   }
   // SatMe-PC: what a GENESIS satellite sent (telemetry, SSDV picture, voice): all of it in « Données du passage ».
   if (aDonnees()) p.appendChild(el('button', { class: 'primaire', style: 'margin-top:8px;width:100%', text: '📡 ' + T.g_voir + ' — ' + texteCompteurs(),
@@ -3476,6 +3478,7 @@ async function siteVideo(zone, nom) {
   zone.appendChild(el('div', { class: 'rangee', style: 'margin-top:6px' }, [b, dit]));
 }
 ${PageJournalFt.JS}
+${PageJournalAudio.JS}
 g('tPorte').textContent = T.titre; g('tCode').textContent = T.code; g('entrer').textContent = T.entrer;
 g('tTitre').textContent = 'SatMe · ' + T.titre; g('tSous').textContent = T.sous; g('tChoisir').textContent = T.choisir;
 g('lienPupitre').textContent = T.pupitre; g('lienPupitre').href = base + '/';

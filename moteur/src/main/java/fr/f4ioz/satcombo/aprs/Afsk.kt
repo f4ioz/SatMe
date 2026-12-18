@@ -114,11 +114,16 @@ data class ReglagesAfsk(
      * nominal pair's, so that each covers the tones some ±125 Hz either side of its own (for a little more noise).
      */
     val margeDecalages: Double = 0.25,
+    /**
+     * One more pair on the nominal tones, its band-pass tilted up some 6 dB an octave (the treble a radio's
+     * de-emphasis took away, given back across each tone's sidebands, not only between the two tones).
+     */
+    val preaccentuation: Boolean = false,
 ) {
     companion object {
         /** APRS and the ISS: the nominal tones and six pairs up to ±500 Hz, discriminator, firm clocks, audio at some 22 kHz. */
         val APRS = ReglagesAfsk(decalages = listOf(0.0, -160.0, 160.0, -330.0, 330.0, -500.0, 500.0),
-            discriminateur = true, horlogeLente = true, decimation = true)
+            discriminateur = true, horlogeLente = true, decimation = true, preaccentuation = true)
         /** The 1200-baud receiver as it was up to 2026.12 (one tone pair, amplitude slicers only): for comparisons. */
         val APRS_SIMPLE = ReglagesAfsk()
         val HF_300 = ReglagesAfsk(marque = 1600.0, espace = 1800.0, baud = 300,
@@ -191,7 +196,9 @@ data class StatsAfsk(
  * than the mark, by an amount that depends on the rig. So several slicers run side by side, each
  * weighing space against mark differently (or reading the discriminator against its own threshold),
  * each with its own clock and HDLC decoder; a few hold their clock more firmly ([ReglagesAfsk.horlogeLente],
- * a small gain deep in the noise). A frame any of them gets right counts once.
+ * a small gain deep in the noise). Weighing the two tones does not undo the slope inside each tone's
+ * sidebands, so one more pair on the nominal tones ([ReglagesAfsk.preaccentuation]) has its band-pass
+ * tilted up some 6 dB an octave, with its own slicers and discriminator. A frame any of them gets right counts once.
  *
  * Beyond plain AX.25 ([reglages]): a frame no slicer got right is mended when one or two tones were
  * heard wrong ([CorrecteurHdlc], before NRZI, using how sure each slicer was of each tone; the guesses
@@ -270,7 +277,7 @@ class AfskDemodulateur(
      * One tone pair, [decalage] Hz off the nominal one: its band-pass, its mark and space detectors,
      * and its phase discriminator ([ecart]: +1 on the mark, -1 on the space).
      */
-    private inner class Canal(val decalage: Double, val discriminateur: Boolean) {
+    private inner class Canal(val decalage: Double, val discriminateur: Boolean, val preaccentue: Boolean = false) {
         private val m0 = reglages.marque + decalage
         private val e0 = reglages.espace + decalage
         // Band-pass around the tones (1014–2386 Hz for APRS): sinc low-pass minus low-pass.
@@ -281,12 +288,18 @@ class AfskDemodulateur(
             val m = (parBit * reglages.longueurFiltreBits).roundToInt()
                 .let { if (it % 2 == 0) it + 1 else it }.coerceAtLeast(15)
             val c = (m - 1) / 2.0
-            FloatArray(m) { k ->
+            val h = DoubleArray(m) { k ->
                 val x = k - c
                 fun sinc(fc: Double) = if (x == 0.0) 2 * fc else sin(2 * PI * fc * x) / (PI * x)
                 val h = sinc(haut / fi) - sinc(bas / fi)
-                (if (reglages.fenetreBlackman) h * blackman(k, m) else h).toFloat()
+                if (reglages.fenetreBlackman) h * blackman(k, m) else h
             }
+            if (preaccentue) {
+                // y[n] = x[n] - a·x[n-1], a corner near 300 Hz (some +5 dB from mark to space), folded into the taps.
+                val a = kotlin.math.exp(-2 * PI * 300.0 / fi)
+                for (k in m - 1 downTo 1) h[k] -= a * h[k - 1]
+            }
+            FloatArray(m) { h[it].toFloat() }
         }
         // The audio twice over, so that each filter reads its taps in one run (no wrap inside the loop).
         private val historique = FloatArray(2 * filtre.size)
@@ -361,7 +374,8 @@ class AfskDemodulateur(
     }
 
     private val canaux: List<Canal> = (listOf(0.0) + reglages.decalages.filter { it != 0.0 }).distinct()
-        .map { Canal(it, reglages.discriminateur) }
+        .map { Canal(it, reglages.discriminateur) } +
+        (if (reglages.preaccentuation) listOf(Canal(0.0, reglages.discriminateur, preaccentue = true)) else emptyList())
     private val centre = canaux[0]
 
     /**
@@ -378,7 +392,8 @@ class AfskDemodulateur(
         val aLHeure = BooleanArray(FENETRE_PORTEUSE)
         var rang = 0
         var bonnes = 0
-        val hdlc = HdlcDecodeur(surEchec = if (reglages.correction != CorrectionBits.AUCUNE) ({ s -> candidat(s) }) else null) { octets ->
+        // The pre-emphasized pair's failed frames are not mended: on the bench they crowded out better guesses (one frame in a hundred lost).
+        val hdlc = HdlcDecodeur(surEchec = if (reglages.correction != CorrectionBits.AUCUNE && !canal.preaccentue) ({ s -> candidat(s) }) else null) { octets ->
             recu(octets, OrigineTrame.AX25)
         }
         val fx25 = if (principale && reglages.fx25) Fx25Decodeur { o, c -> recu(o, OrigineTrame.FX25, octetsRs = c) } else null
@@ -392,7 +407,9 @@ class AfskDemodulateur(
         for (i in 0..8) add(Tranche(centre, false, poidsNo(i), principale = true))
         if (reglages.horlogeLente) for (i in listOf(2, 4, 6)) add(Tranche(centre, false, poidsNo(i), ferme = 0.85f, chasse = 0.55f))
         for (c in canaux) {
-            if (c !== centre) for (i in listOf(2, 4, 6)) add(Tranche(c, false, poidsNo(i)))
+            // The pre-emphasized pair's space comes some 5 dB up: weighed lighter.
+            if (c.preaccentue) for (i in listOf(0, 2, 4)) add(Tranche(c, false, poidsNo(i)))
+            else if (c !== centre) for (i in listOf(2, 4, 6)) add(Tranche(c, false, poidsNo(i)))
             if (c.discriminateur) for (s in SEUILS_PHASE) add(Tranche(c, true, 1f, seuil = s))
         }
     }

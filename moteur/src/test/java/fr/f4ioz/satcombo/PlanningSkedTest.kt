@@ -87,11 +87,11 @@ class PlanningSkedTest {
         val manque = tout.filter { w -> l.none { it.catnum == w.catnum && kotlin.math.abs(it.deMs - w.deMs) < 5_000L } }
         assertTrue(manque.joinToString { "${it.catnum} ${(it.deMs - de) / 60000} ${(it.aMs - it.deMs) / 1000} moi ${(it.moi.aosEpochMs - de) / 60000} lui ${(it.lui.aosEpochMs - de) / 60000}" } + " / " +
             l.joinToString { "${it.catnum} ${(it.deMs - de) / 60000} ${(it.aMs - it.deMs) / 1000}" }, manque.isEmpty())
-        // Beyond 48 h when asked (the Planning's bound: 30 days at most).
+        // Beyond 48 h when asked (90 days at most).
         val loin = PlanningSked.fenetresPeriode(p, listOf(fo29), paris, lui.obs, 0.0, 0.0, t0 + 60 * h, t0 + 80 * h)
         assertTrue(loin.isNotEmpty() && loin.all { it.deMs >= t0 + 59 * h })
         val trop = PlanningSked.fenetresPeriode(p, listOf(fo29), paris, lui.obs, 0.0, 0.0, t0, t0 + 60 * 24 * h)
-        assertTrue(trop.all { it.deMs < PlanningDemo.finEffective(t0, t0 + 60 * 24 * h) })
+        assertTrue(trop.all { it.deMs < PlanningSked.finRecherche(t0, t0 + 60 * 24 * h) })
         assertTrue(PlanningSked.fenetresPeriode(p, listOf(fo29), paris, lui.obs, 0.0, 0.0, a, de).isEmpty())
         // Through the page's call too.
         val j = ApiCalculs.skeds(p, listOf(iss, fo29), paris, "IN80", 0.0, 0.0, t0, de, a)!!

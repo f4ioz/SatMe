@@ -640,6 +640,9 @@ fun main(args: Array<String>) {
         { simulation -> if (simulation) CwEmissionPc.CleSimulee() else CwEmissionPc.ClePoste(station) { emissionPoste.refus() ?: (if (emissionPoste.poste.etat.emet) "le poste émet déjà (PTT tenu)" else null) } },
         { station.etat.value.locator }, { station.stationCat.etat.value.monteeHz?.let { station.posteTxCat(it) } ?: station.stationCat.etat.value.descenteHz },
         poste = CwEmissionPc.PosteStation(station))
+    // The keyer's speed goes to the rig at the connection and when the operator changes it or the keyer's box, never otherwise.
+    station.cwManipActif = { cwTx.manipPoste }; station.cwVitesseVoulue = { cwTx.wpm }
+    cwTx.apresReglageManip = { kotlin.concurrent.thread(isDaemon = true, name = "satme-cw-vitesse") { runCatching { kotlinx.coroutines.runBlocking { station.poseVitesseCwAuPoste() } } } }
     cwTx.demarre()
     serveur.cwTx = cwTx
     val manipCw = ManipCwPc(station.stockage)
@@ -867,7 +870,7 @@ fun main(args: Array<String>) {
             else if (emissionPoste.poste.etat.emet) "l'IC-9700 émet : relâcher son PTT d'abord"
             else if (ft8Tx.arme) "FT8/FT4 en émission par l'IC-9700 (onglet FT8/FT4) : l'arrêter d'abord" else null
         },
-        gainMaxDb = { emission.gainMaxDb }, reseauAutorise = { station.txReseauAutorise },
+        gainMaxDb = { emission.gainMaxDb }, reseauAutorise = { station.txReseauEffectif },
         descenteCockpit = { station.qo100.etat.value.descenteHz },
         signauxQo100 = { qo100.signaux.recents() }, leila = { qo100.leilaEntendue() },
         cartes = { son.son.appareils().map { it.nom } },
@@ -899,7 +902,7 @@ fun main(args: Array<String>) {
     // VARA SAT (module, off unless ticked): the modem under Wine fed by the QO-100 receiver's sound; lot 1, reception only.
     val varaSat = fr.f4ioz.satcombo.pc.vara.VaraSatPc(java.io.File(dossier, "vara"), station.stockage, { station.settings.callsign }, diffusion,
         simule = { ModeDemo.actif || System.getProperty("satme.varaSimule") == "1" }, demo = { ModeDemo.actif },
-        chaine = fr.f4ioz.satcombo.pc.vara.ChaineBePluto(emissionBe), reseauAutorise = { station.txReseauAutorise }, pont = pontVara,
+        chaine = fr.f4ioz.satcombo.pc.vara.ChaineBePluto(emissionBe), reseauAutorise = { station.txReseauEffectif }, pont = pontVara,
         recus = java.io.File(dossier, "vara-sat/recus"), winlink = java.io.File(dossier, "vara-sat/winlink"))
     serveur.varaSat = varaSat
     Runtime.getRuntime().addShutdownHook(Thread { runCatching { varaSat.arrete() } })

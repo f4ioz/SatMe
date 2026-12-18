@@ -13,9 +13,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.BufferedReader
 import java.io.InputStreamReader
+import java.io.IOException
 import java.io.OutputStreamWriter
 import java.io.Writer
 import java.net.InetSocketAddress
+import java.net.SocketTimeoutException
 import java.net.Socket
 import java.util.Locale
 
@@ -81,19 +83,36 @@ class RotctldRotor(
     override val isOpen: Boolean get() = socket?.isConnected == true && socket?.isClosed == false
 
     /** Opens the socket to [host]:[port]. */
-    suspend fun open(host: String, port: Int, timeoutMs: Int = 2000): Boolean =
+    suspend fun open(host: String, port: Int, timeoutMs: Int = 2000, readTimeoutMs: Int = READ_TIMEOUT_MS): Boolean =
         withContext(Dispatchers.IO) {
             close()
             runCatching {
                 val s = Socket()
                 s.connect(InetSocketAddress(host, port), timeoutMs)
-                s.soTimeout = 1500
+                s.soTimeout = readTimeoutMs
                 socket = s
                 reader = BufferedReader(InputStreamReader(s.getInputStream(), Charsets.US_ASCII))
                 writer = OutputStreamWriter(s.getOutputStream(), Charsets.US_ASCII)
                 true
             }.getOrDefault(false)
         }
+
+    /**
+     * Stops the mast, then closes: a Hamlib adaptor left with a move under
+     * way keeps slewing after the operator has gone. The stop is bounded
+     * ([STOP_ON_CLOSE_MS]) so a silent server cannot hold the disconnection.
+     * Never throws; the socket is closed whatever the stop did.
+     */
+    suspend fun stopAndClose(): Boolean = withContext(Dispatchers.IO) {
+        var stopped = false
+        if (isOpen) {
+            val s = socket
+            runCatching { s?.soTimeout = STOP_ON_CLOSE_MS }
+            stopped = runCatching { stopBlocking() }.getOrDefault(false)
+        }
+        close()
+        stopped
+    }
 
     override fun close() {
         runCatching { writer?.close() }
@@ -114,6 +133,19 @@ class RotctldRotor(
         runCatching { while (r.ready() && guard++ < 32) { if (r.readLine() == null) break } }
     }
 
+    /**
+     * One line, or null. A timeout keeps the link (the server is slow, not
+     * gone); the end of the stream or an I/O error closes it, so [isOpen]
+     * tells the truth at once instead of the next read timing out forever.
+     */
+    private fun ligne(r: BufferedReader): String? = try {
+        r.readLine() ?: run { close(); null }
+    } catch (e: SocketTimeoutException) {
+        null
+    } catch (e: IOException) {
+        close(); null
+    }
+
     private fun send(s: String): Boolean {
         val w = writer ?: return false
         val r = reader ?: return false
@@ -122,7 +154,7 @@ class RotctldRotor(
             w.write(s); w.flush()
             CatJournal.log(true, s.toByteArray(Charsets.US_ASCII), "rotctld → " + s.trim())
             true
-        }.getOrDefault(false)
+        }.getOrElse { close(); false }
     }
 
     /** Waits for the report of a write command. True on `RPRT 0`. */
@@ -130,7 +162,7 @@ class RotctldRotor(
         val r = reader ?: return false
         var guard = 0
         while (guard++ < 8) {
-            val line = runCatching { r.readLine() }.getOrNull() ?: return false
+            val line = ligne(r) ?: return false
             val t = line.trim()
             if (t.isEmpty()) continue
             CatJournal.log(false, t.toByteArray(Charsets.US_ASCII), "rotctld ← $t")
@@ -153,7 +185,7 @@ class RotctldRotor(
         var extended = false
         var guard = 0
         while (guard++ < 10) {
-            val line = runCatching { r.readLine() }.getOrNull() ?: return null
+            val line = ligne(r) ?: return null
             val t = line.trim()
             if (t.isEmpty()) continue
             CatJournal.log(false, t.toByteArray(Charsets.US_ASCII), "rotctld ← $t")
@@ -185,18 +217,20 @@ class RotctldRotor(
         readPositionReply()
     }
 
-    override suspend fun stop(): Boolean = withContext(Dispatchers.IO) {
-        if (!isOpen) return@withContext false
+    override suspend fun stop(): Boolean = withContext(Dispatchers.IO) { stopBlocking() }
+
+    private fun stopBlocking(): Boolean {
+        if (!isOpen) return false
         if (sat) {
             // No `S` for a S.A.T.: it is aimed where it stands (the mast stops there).
-            if (!send(RotctldCodec.QUERY)) return@withContext false
-            val p = readPositionReply() ?: return@withContext false
-            val cmd = RotctldCodec.moveCommand(p.azDeg, p.elDeg) ?: return@withContext false
-            if (!send(cmd)) return@withContext false
-            return@withContext readRprtOuRien()
+            if (!send(RotctldCodec.QUERY)) return false
+            val p = readPositionReply() ?: return false
+            val cmd = RotctldCodec.moveCommand(p.azDeg, p.elDeg) ?: return false
+            if (!send(cmd)) return false
+            return readRprtOuRien()
         }
-        if (!send(RotctldCodec.STOP)) return@withContext false
-        readRprt()
+        if (!send(RotctldCodec.STOP)) return false
+        return readRprt()
     }
 
     /** A S.A.T.'s answer to a move: `RPRT 0` or nothing within half a second is a yes; a report with an error is a no. */
@@ -208,7 +242,7 @@ class RotctldRotor(
             val r = reader ?: return false
             var guard = 0
             while (guard++ < 4) {
-                val line = try { r.readLine() } catch (e: java.net.SocketTimeoutException) { return true } catch (e: Exception) { return false } ?: return false
+                val line = try { r.readLine() } catch (e: SocketTimeoutException) { return true } catch (e: Exception) { close(); return false } ?: run { close(); return false }
                 val t = line.trim(); if (t.isEmpty()) continue
                 CatJournal.log(false, t.toByteArray(Charsets.US_ASCII), "rotctld ← $t")
                 if (t.startsWith("RPRT", ignoreCase = true)) return t.substring(4).trim().toIntOrNull() == 0
@@ -216,4 +250,73 @@ class RotctldRotor(
             return true
         } finally { runCatching { s.soTimeout = avant } }
     }
+
+    companion object {
+        /** Wait for a reply, ms. */
+        const val READ_TIMEOUT_MS = 1500
+
+        /** Wait for the reply to the stop sent when closing, ms. */
+        const val STOP_ON_CLOSE_MS = 700
+    }
+}
+
+/**
+ * What a read-only link test found. [ok] only with a real position.
+ * [cause] says why not, for the operator: nothing listens, the server hung up
+ * (a second client refused, a wrong port), it said nothing, or it refused.
+ */
+data class SondeRotctld(val ok: Boolean, val pos: RotorPos? = null, val cause: Cause = Cause.AUCUNE, val rprt: Int? = null) {
+    enum class Cause { AUCUNE, INJOIGNABLE, FIN_DE_FLUX, MUET, REFUS }
+}
+
+/**
+ * The link test of a `rotctld`: a fresh connection, one `p`, a read, and
+ * the connection closed. It never sends a move or a stop — pressing « Test »
+ * must not turn a mast — and it never reuses an open driver's last reading:
+ * each call asks the server again, so a mast that has since moved, or a
+ * server that has since gone, shows.
+ */
+object RotctldSonde {
+
+    suspend fun lit(host: String, port: Int, connectMs: Int = 2000, readMs: Int = RotctldRotor.READ_TIMEOUT_MS): SondeRotctld =
+        withContext(Dispatchers.IO) {
+            val s = Socket()
+            try {
+                try { s.connect(InetSocketAddress(host, port), connectMs) } catch (e: IOException) {
+                    return@withContext SondeRotctld(false, cause = SondeRotctld.Cause.INJOIGNABLE)
+                }
+                s.soTimeout = readMs
+                val w = OutputStreamWriter(s.getOutputStream(), Charsets.US_ASCII)
+                val r = BufferedReader(InputStreamReader(s.getInputStream(), Charsets.US_ASCII))
+                try { w.write(RotctldCodec.QUERY); w.flush() } catch (e: IOException) {
+                    return@withContext SondeRotctld(false, cause = SondeRotctld.Cause.FIN_DE_FLUX)
+                }
+                val vals = ArrayList<Double>()
+                var guard = 0
+                while (guard++ < 10) {
+                    val l = try { r.readLine() } catch (e: SocketTimeoutException) {
+                        return@withContext SondeRotctld(false, cause = SondeRotctld.Cause.MUET)
+                    } catch (e: IOException) {
+                        return@withContext SondeRotctld(false, cause = SondeRotctld.Cause.FIN_DE_FLUX)
+                    } ?: return@withContext SondeRotctld(false, cause = SondeRotctld.Cause.FIN_DE_FLUX)
+                    val t = l.trim()
+                    if (t.isEmpty()) continue
+                    if (t.startsWith("RPRT", ignoreCase = true)) {
+                        val code = t.substring(4).trim().toIntOrNull()
+                        return@withContext if (code == 0 && vals.size >= 2)
+                            SondeRotctld(true, RotorPos(vals[0], vals[1]))
+                        else SondeRotctld(false, cause = SondeRotctld.Cause.REFUS, rprt = code)
+                    }
+                    val body = if (t.contains(':')) t.substringAfter(':').trim() else t
+                    if (body.isEmpty()) continue
+                    val d = body.toDoubleOrNull() ?: continue
+                    vals += d
+                    // Simple mode ends after two numbers; extended mode goes on to RPRT 0
+                    // (the connection is closed right after, no leftover to shift anything).
+                    if (vals.size == 2 && !t.contains(':')) return@withContext SondeRotctld(true, RotorPos(vals[0], vals[1]))
+                }
+                if (vals.size >= 2) SondeRotctld(true, RotorPos(vals[0], vals[1]))
+                else SondeRotctld(false, cause = SondeRotctld.Cause.MUET)
+            } finally { runCatching { s.close() } }
+        }
 }

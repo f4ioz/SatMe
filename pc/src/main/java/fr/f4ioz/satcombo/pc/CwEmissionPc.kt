@@ -151,7 +151,24 @@ class CwEmissionPc(
         set(v) { stockage.edit().putBoolean("pc_cw_tx_simulation", v).apply(); if (v != cleCourante.simulee) arreteTout("voie changée") }
     var wpm: Int
         get() = RegleCw.wpm(stockage.getInt("pc_cw_tx_wpm", RegleCw.WPM_DEFAUT))
-        set(v) { stockage.edit().putInt("pc_cw_tx_wpm", RegleCw.wpm(v)).apply() }
+        set(v) {
+            val avant = wpm
+            stockage.edit().putInt("pc_cw_tx_wpm", RegleCw.wpm(v)).apply()
+            if (wpm != avant) apresReglageManip?.invoke()
+        }
+    /**
+     * The rig's own keyer enabled here (default: yes, as before). Off: the speed is never written to the rig, whose own setting
+     * rules; [wpm] then only sizes the duration and the side tone.
+     */
+    var manipPoste: Boolean
+        get() = stockage.getBoolean("pc_cw_manip_poste", true)
+        set(v) {
+            val avant = manipPoste
+            stockage.edit().putBoolean("pc_cw_manip_poste", v).apply()
+            if (v != avant) apresReglageManip?.invoke()
+        }
+    /** Called when the operator changes the speed or the keyer's box (never otherwise): the speed is brought to the rig then. */
+    @Volatile var apresReglageManip: (() -> Unit)? = null
     /** The longest message, seconds. */
     var dureeMaxS: Int
         get() = stockage.getInt("pc_cw_tx_duree_max", RegleCw.DUREE_DEFAUT_S).coerceIn(5, RegleCw.DUREE_BORNE_S)
@@ -184,6 +201,20 @@ class CwEmissionPc(
     var poidsSon: Int
         get() = poidsSon(stockage)
         set(v) { stockage.edit().putInt(CLE_POIDS, fr.f4ioz.satcombo.cw.emission.FormeCw.poids(v)).apply() }
+
+    /**
+     * The paddles from the page (the tone ways only: the rig's keyer takes text, not edges): iambic « A » or « B », or « pioche »
+     * (one straight key); swapped or not; the break-in's hold after the last mark (ms). This PC's, read by every tone keyer.
+     */
+    var palettes: String
+        get() = palettes(stockage)
+        set(v) { stockage.edit().putString(CLE_PALETTES, if (v in MODES_PALETTES) v else "B").apply() }
+    var palettesInverse: Boolean
+        get() = stockage.getBoolean(CLE_INVERSE, false)
+        set(v) { stockage.edit().putBoolean(CLE_INVERSE, v).apply() }
+    var maintienMs: Int
+        get() = maintien(stockage)
+        set(v) { stockage.edit().putInt(CLE_MAINTIEN, v.coerceIn(MAINTIEN_MIN_MS, fr.f4ioz.satcombo.cw.emission.Manipulateur.MAINTIEN_MAX_MS)).apply() }
 
     /** « Break-in pour la CW »: what a break-in found off is set to for the time of a message — 1 semi (default), 2 full, 0 « ne pas toucher ». */
     var breakInCw: Int
@@ -538,11 +569,13 @@ class CwEmissionPc(
             .put("indicatif", armement.indicatif ?: JSONObject.NULL)
             .put("simulation", simulation).put("voie", cle.nom).put("voieSimulee", cle.simulee)
             .put("pourquoiPas", cle.refus() ?: "")
-            .put("wpm", wpm).put("wpmMin", RegleCw.WPM_MIN).put("wpmMax", RegleCw.WPM_MAX).put("dureeMaxS", dureeMaxS).put("dureeBorneS", RegleCw.DUREE_BORNE_S)
+            .put("wpm", wpm).put("manipPoste", manipPoste).put("wpmMin", RegleCw.WPM_MIN).put("wpmMax", RegleCw.WPM_MAX).put("dureeMaxS", dureeMaxS).put("dureeBorneS", RegleCw.DUREE_BORNE_S)
             .put("ton", tonHz).put("sidetone", sidetone)
             .put("son", JSONObject().put("rampe", rampeSonMs).put("rampeMin", fr.f4ioz.satcombo.cw.emission.FormeCw.RAMPE_MIN_MS).put("rampeMax", fr.f4ioz.satcombo.cw.emission.FormeCw.RAMPE_MAX_MS)
                 .put("poids", poidsSon).put("poidsMin", fr.f4ioz.satcombo.cw.emission.FormeCw.POIDS_MIN).put("poidsMax", fr.f4ioz.satcombo.cw.emission.FormeCw.POIDS_MAX)
                 .put("rapport", Math.round(fr.f4ioz.satcombo.cw.emission.FormeCw.rapport(poidsSon) * 100) / 100.0)).put("lui", lui).put("rst", rst)
+            .put("palettes", JSONObject().put("mode", palettes).put("inverse", palettesInverse).put("maintien", maintienMs)
+                .put("maintienMin", MAINTIEN_MIN_MS).put("maintienMax", fr.f4ioz.satcombo.cw.emission.Manipulateur.MAINTIEN_MAX_MS))
             .put("nom", nom).put("qth", qth).put("nr", nr).put("nrTexte", MacrosCw.numero(nr)).put("locator", locator())
             .put("champs", JSONArray(MacrosCw.CHAMPS_AIDE.map { JSONObject().put("nom", it.first).put("aide", it.second) }))
             .put("modeles", JSONArray(MacrosCw.MODELES.map { JSONObject().put("nom", it.nom).put("texte", it.texte).put("aide", it.aide) }))
@@ -580,6 +613,21 @@ class CwEmissionPc(
         const val CLE_POIDS = "pc_cw_son_poids"
         fun rampeSon(s: Stockage): Double = fr.f4ioz.satcombo.cw.emission.FormeCw.rampe(s.getFloat(CLE_RAMPE, fr.f4ioz.satcombo.cw.emission.FormeCw.RAMPE_DEFAUT_MS.toFloat()).toDouble())
         fun poidsSon(s: Stockage): Int = fr.f4ioz.satcombo.cw.emission.FormeCw.poids(s.getInt(CLE_POIDS, fr.f4ioz.satcombo.cw.emission.FormeCw.POIDS_DEFAUT))
+        const val CLE_PALETTES = "pc_cw_palettes"
+        const val CLE_INVERSE = "pc_cw_palettes_inverse"
+        const val CLE_MAINTIEN = "pc_cw_palettes_maintien"
+        val MODES_PALETTES = setOf("A", "B", "pioche")
+        const val MAINTIEN_MIN_MS = 50
+        fun palettes(s: Stockage): String = s.getString(CLE_PALETTES, "B").takeIf { it in MODES_PALETTES } ?: "B"
+        fun maintien(s: Stockage): Int = s.getInt(CLE_MAINTIEN, fr.f4ioz.satcombo.cw.emission.Manipulateur.MAINTIEN_DEFAUT_MS)
+            .coerceIn(MAINTIEN_MIN_MS, fr.f4ioz.satcombo.cw.emission.Manipulateur.MAINTIEN_MAX_MS)
+        /** This PC's keyer settings (shape, paddles, break-in) given to a tone keyer [m]: taken at once. */
+        fun regle(m: fr.f4ioz.satcombo.cw.emission.Manipulateur, s: Stockage) {
+            m.rampeMs = rampeSon(s); m.poids = poidsSon(s)
+            m.iambique = fr.f4ioz.satcombo.cw.emission.Manipulateur.Iambique.de(palettes(s))
+            m.inverse = s.getBoolean(CLE_INVERSE, false)
+            m.maintienMs = maintien(s)
+        }
         /** The break-in's three values, as the operator reads them. */
         val NOMS_BREAK_IN = listOf("coupé", "semi", "full")
         /** The rig is read again so often while the panel is shown (each reading selects the transmit band for an instant). */

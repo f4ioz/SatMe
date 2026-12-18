@@ -222,7 +222,8 @@ class EmissionBandeEtroitePc(
 
     // ------------------------------------------------------------ the transmission
 
-    private val cw = ManipulateurCw(AUDIO, wpm, MonteeQo100.TON_CW_HZ)
+    /** The shared keyer ([fr.f4ioz.satcombo.cw.emission.Manipulateur]) as a tone: text, the keyboard keyer, the straight key, the paddles. */
+    private val cw = ManipulateurCw(AUDIO, wpm, MonteeQo100.TON_CW_HZ, horloge = horloge)
     /** The keyboard keyer's buffer: what is typed waits here, the keyer takes it letter by letter (gone: grey; waiting: may be corrected). */
     val frappe = fr.f4ioz.satcombo.cw.emission.TamponFrappeCw().also { t -> cw.alimentation = { t.prend() } }
     private val tampon = TamponAudio(AUDIO)
@@ -341,7 +342,7 @@ class EmissionBandeEtroitePc(
         tx?.let { runCatching { it.arrete(raison) } }
         tx = null; nco = null
         fermeCarte?.let { runCatching { it() } }; fermeCarte = null
-        cw.touche(false)
+        cw.touche(false); cw.palettes(false, false)
         // The PTT given back (STOP, Escape, the guards): nothing typed or queued waits for the next over.
         if (raison != "relancé") { frappe.vide(); cw.annule() }
     }
@@ -440,11 +441,16 @@ class EmissionBandeEtroitePc(
 
     // ------------------------------------------------------------ CW, the microphone
 
-    /** CW from the page: text queued, the key down or up; only by the client holding the PTT (the text: anyone may queue it). */
-    fun cw(client: String, q: Map<String, String>): JSONObject {
+    /**
+     * CW from the page: text queued, the straight key or the paddles down or up. The key and the paddles go down only by the client
+     * holding the PTT **and** by a gesture of this PC's own page ([geste]): from afar, no direct keying — the CW goes as text or a
+     * memory, keyed here. Up is always accepted. Held keys must be said again within [fr.f4ioz.satcombo.cw.emission.Manipulateur.CHIEN_MS]
+     * (the dead man), else released.
+     */
+    fun cw(client: String, q: Map<String, String>, geste: Boolean = false): JSONObject {
         q["wpm"]?.toIntOrNull()?.let { wpm = it }
-        // The shape set in the CW tab (edges, weight), taken for what is queued from now on.
-        cw.rampeMs = CwEmissionPc.rampeSon(stockage); cw.poids = CwEmissionPc.poidsSon(stockage)
+        // The keyer set in the CW tab (edges, weight, paddles, break-in), taken at once.
+        CwEmissionPc.regle(cw.manip, stockage)
         q["annule"]?.let { cw.annule(); frappe.vide() }
         // The keyboard keyer's buffer: Escape empties it (with the STOP), Backspace takes back what has not gone.
         if (q["vide"] != null) { frappe.vide(); cw.annule() }
@@ -464,13 +470,30 @@ class EmissionBandeEtroitePc(
             }
         }
         q["touche"]?.let { v ->
-            if (v == "1" && !poste.tenuPar(client)) return JSONObject().put("ok", false).put("erreur", "PTT non tenu par ce client")
+            if (v == "1") refusManip(client, geste)?.let { return refusJ(it) }
             cw.touche(v == "1")
             if (v == "1") poste.vie(client)
         }
-        return JSONObject().put("ok", true).put("enAttente", cw.enAttente + frappe.restants.length).put("occupe", cw.occupe || !frappe.fini)
+        if ("dit" in q || "dah" in q) {
+            val dit = q["dit"] == "1"; val dah = q["dah"] == "1"
+            if (dit || dah) refusManip(client, geste)?.let { cw.palettes(false, false); return refusJ(it) }
+            cw.palettes(dit, dah)
+            if (dit || dah) poste.vie(client)
+        }
+        return JSONObject().put("ok", true).put("enAttente", cw.enAttente + frappe.restants.length).put("occupe", cwOccupe())
             .put("tampon", frappe.json()).apply { if (retour != null) put("retour", retour) }
     }
+
+    /** Why [client] may not key directly (straight key, paddles) now, or null. */
+    private fun refusManip(client: String, geste: Boolean): String? = when {
+        !geste -> "à distance, pas de manipulateur : la CW part en texte ou en mémoire, manipulée par SatMe"
+        mode != Mode.CW -> "manipulateur : en mode CW seulement"
+        !poste.tenuPar(client) -> "PTT non tenu par ce client"
+        else -> null
+    }
+
+    /** Text, keys or the break-in's hold under way: the page keeps the PTT it took for them. */
+    private fun cwOccupe(): Boolean = cw.occupe || !frappe.fini || cw.manip.tenu || (poste.etat.emet && cw.manip.actif)
 
     /** A frame of microphone from [client]: to the transmitter while it holds the PTT, else dropped. */
     fun micro(client: String, l: SonDistant.Lue) {
@@ -596,7 +619,8 @@ class EmissionBandeEtroitePc(
             .put("simulation", simulation).put("simulationSeule", simulationSeule()).put("destination", destination)
             .put("source", source).put("carte", carte).put("cartes", JSONArray(runCatching { cartes() }.getOrDefault(emptyList())))
             .put("carteErreur", carteErreur)
-            .put("wpm", wpm).put("cwAttente", cw.enAttente + frappe.restants.length).put("cwOccupe", cw.occupe || !frappe.fini).put("tampon", frappe.json()).put("ton", MonteeQo100.TON_CW_HZ)
+            .put("wpm", wpm).put("cwAttente", cw.enAttente + frappe.restants.length).put("cwOccupe", cwOccupe()).put("tampon", frappe.json()).put("ton", MonteeQo100.TON_CW_HZ)
+            .put("palettes", JSONObject().put("mode", CwEmissionPc.palettes(stockage)).put("cle", cw.manip.cle))
             .put("correction", correctionHz).put("ppm", Math.round(CorrectionPluto.ppm(correctionHz) * 1000) / 1000.0)
             .put("pluto", plutoHote() + ":" + plutoPort()).put("plutoVu", vu ?: JSONObject.NULL)
             .put("indicatif", indicatif().trim().uppercase()).put("reseauAutorise", reseauAutorise())
@@ -640,13 +664,16 @@ class EmissionBandeEtroitePc(
     private fun r1(v: Double) = Math.round(v * 10) / 10.0
 
     /**
-     * The page's settings. [local]: asked from this PC — only it may change
-     * the guards (the cap, the time-out) or leave the dummy load. Nothing
-     * here ever keys the transmitter.
+     * The page's settings. [local]: asked from this PC (or from afar under
+     * « Prise en main complète à distance ») — only it may change the guards
+     * (the cap, the time-out) or leave the dummy load. [distant]: from
+     * another machine. Nothing here ever keys the transmitter.
      */
-    fun reglage(q: Map<String, String>, local: Boolean): JSONObject {
+    fun reglage(q: Map<String, String>, local: Boolean, distant: Boolean = false): JSONObject {
         if (!local && listOf("plafond", "tot", "charge", "carte", "simulation", "garde", "gardeSeuil", "journalEfface").any { it in q })
             return refusJ("ce réglage se change seulement sur le PC de la station")
+        // From afar under « Prise en main complète à distance »: the level guard is never switched off (the cap and the time-out stay clamped).
+        if (distant) PriseEnMainPc.refusGardeFou(q, sansArret = listOf("garde"))?.let { return refusJ(it) }
         val emet = poste.etat.emet
         if (emet && listOf("mode", "source", "carte", "charge", "correction", "simulation", "profil", "profilJson").any { it in q }) return refusJ("relâcher le PTT d'abord")
         q["mode"]?.let { Mode.de(it)?.let { m -> if (m != mode) { mode = m; if (!lie) cadranManuelHz = MonteeQo100.cadranParDefaut(m) } } }

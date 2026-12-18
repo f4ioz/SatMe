@@ -8,8 +8,8 @@
  */
 package fr.f4ioz.satcombo.sdr
 
-import fr.f4ioz.satcombo.cw.DecodeurCw
 import fr.f4ioz.satcombo.cw.emission.FormeCw
+import fr.f4ioz.satcombo.cw.emission.Manipulateur
 import fr.f4ioz.satcombo.phonie.Reechantillonneur
 import kotlin.math.PI
 import kotlin.math.cos
@@ -90,98 +90,65 @@ class TamponAudio(
 }
 
 /**
- * CW as audio: a tone of [tonHz], keyed with raised-cosine edges of
- * [rampeMs] (2 to 10 ms; no clicks: the spectrum stays narrow) and the
- * weight [poids] ([FormeCw]), by text queued ([envoie], at [wpm]) or by a
- * straight key ([touche]). Silence between.
+ * CW as audio: a tone of [tonHz], keyed by the shared keyer ([Manipulateur]: raised-cosine edges of [rampeMs], the weight
+ * [poids], text queued at [wpm], the straight key [touche], the paddles [palettes]). Silence between.
  * Never ends by itself: the transmitter's own guards stop it.
  */
 class ManipulateurCw(
     val debit: Int = 48_000,
-    @Volatile var wpm: Int = 20,
+    wpm: Int = 20,
     val tonHz: Double = 700.0,
     private val niveau: Double = 0.9,
     rampeMs: Double = FormeCw.RAMPE_DEFAUT_MS,
     poids: Int = FormeCw.POIDS_DEFAUT,
+    horloge: () -> Long = System::currentTimeMillis,
 ) : (ShortArray) -> Int {
-    private val elements = ArrayDeque<Pair<Boolean, Int>>()
-    private var restant = 0
-    private var bas = false
-    @Volatile private var cle = false
-    private val enveloppe = FormeCw.Enveloppe(debit, rampeMs)
+    /** The keyer itself: iambic paddles, straight key, text, break-in, dead man. */
+    val manip = Manipulateur(debit, horloge).also { it.wpm = wpm; it.rampeMs = rampeMs; it.poids = poids }
+    var wpm: Int
+        get() = manip.wpm
+        set(v) { manip.wpm = v }
     /** The edges' raised cosine (ms, 2 to 10): taken at once, even in the middle of a text. */
     var rampeMs: Double
-        get() = enveloppe.rampeMs
-        set(v) { enveloppe.rampeMs = v }
-    /** The weight (30 to 70, 50 standard): for the text queued from now on. */
-    @Volatile var poids: Int = FormeCw.poids(poids)
-        set(v) { field = FormeCw.poids(v) }
+        get() = manip.rampeMs
+        set(v) { manip.rampeMs = v }
+    /** The weight (30 to 70, 50 standard): for what is keyed from now on. */
+    var poids: Int
+        get() = manip.poids
+        set(v) { manip.poids = v }
     private var phase = 0.0
 
     /** Text still to send (characters queued, roughly). */
-    @Volatile var enAttente = 0; private set
+    val enAttente: Int get() = manip.enAttente
 
-    /**
-     * The keyboard keyer's feed: asked for the next character only when everything queued is out (null: nothing waits), so that a
-     * buffer ([fr.f4ioz.satcombo.cw.emission.TamponFrappeCw]) knows what is gone and what may still be taken back.
-     */
-    @Volatile var alimentation: (() -> Char?)? = null
+    /** The keyboard keyer's feed ([Manipulateur.alimentation]). */
+    var alimentation: (() -> Char?)?
+        get() = manip.alimentation
+        set(v) { manip.alimentation = v }
 
-    /** One character from the feed, after the previous one's letter gap: a space is the rest of the word gap (4 units). */
-    private fun ajouteFrappe(c: Char) {
-        val v = wpm.coerceIn(5, 50)
-        val u = 1200.0 / v * debit / 1000
-        if (c == ' ') { elements.addLast(false to (4 * u).roundToInt()); return }
-        val m = DecodeurCw.manipulation(c.toString(), v)
-        if (m.isEmpty()) return
-        for ((b, ms) in FormeCw.pondere(m + (false to 3 * 1200.0 / v), v, poids)) elements.addLast(b to (ms * debit / 1000).roundToInt())
-    }
-
-    /**
-     * Queues [texte] at the current speed; a word gap before it when
-     * something is already queued — unless [enchaine] (typed one key at a
-     * time: the letters run on, a space alone is the word gap).
-     */
-    @Synchronized
-    fun envoie(texte: String, enchaine: Boolean = false) {
-        val u = 1200.0 / wpm.coerceIn(5, 50) * debit / 1000
-        if (enchaine && texte.isBlank()) {
-            // Each character already ends with a letter gap (3): 4 more make the word gap (7).
-            if (elements.isNotEmpty() || restant > 0) { elements.addLast(false to (4 * u).roundToInt()); enAttente++ }
-            return
-        }
-        val v = wpm.coerceIn(5, 50)
-        val m = DecodeurCw.manipulation(texte, v)
-        if (m.isEmpty()) return
-        if (!enchaine && (elements.isNotEmpty() || restant > 0)) elements.addLast(false to (7 * 1200.0 / v * debit / 1000).roundToInt())
-        for ((b, ms) in FormeCw.pondere(m + (false to 3 * 1200.0 / v), v, poids)) elements.addLast(b to (ms * debit / 1000).roundToInt())
-        enAttente += texte.length
-    }
+    /** Queues [texte] ([Manipulateur.envoie]). */
+    fun envoie(texte: String, enchaine: Boolean = false) = manip.envoie(texte, enchaine)
 
     /** The straight key: down while [on]. */
-    fun touche(on: Boolean) { cle = on }
+    fun touche(on: Boolean) = manip.droite(on)
 
-    /** Everything queued dropped (the key released too). */
-    @Synchronized
-    fun annule() { elements.clear(); restant = 0; bas = false; cle = false; enAttente = 0 }
+    /** The paddles as held now. */
+    fun palettes(dit: Boolean, dah: Boolean) = manip.palettes(dit, dah)
 
-    /** True while text is being sent. */
-    val occupe: Boolean @Synchronized get() = restant > 0 || elements.isNotEmpty()
+    /** Everything queued dropped, paddles and key released. */
+    fun annule() = manip.stop()
 
-    @Synchronized
+    /** True while text is being sent (the break-in's hold not counted). */
+    val occupe: Boolean get() = manip.texteEnCours
+
     override fun invoke(dst: ShortArray): Int {
         val w = 2 * PI * tonHz / debit
-        for (i in dst.indices) {
-            if (restant <= 0) {
-                if (elements.isEmpty()) alimentation?.let { f -> runCatching { f() }.getOrNull()?.let { ajouteFrappe(it) } }
-                val e = elements.removeFirstOrNull()
-                if (e != null) { bas = e.first; restant = e.second } else { bas = false; enAttente = 0 }
+        synchronized(manip) {
+            for (i in dst.indices) {
+                val g = manip.echantillon()
+                phase += w; if (phase > 2 * PI) phase -= 2 * PI
+                dst[i] = (sin(phase) * g * niveau * 32767).roundToInt().toShort()
             }
-            if (restant > 0) restant--
-            // Raised cosine of the linear ramp: the edges' spectrum falls fast.
-            val g = enveloppe.suivant(bas || cle)
-            phase += w; if (phase > 2 * PI) phase -= 2 * PI
-            dst[i] = (sin(phase) * g * niveau * 32767).roundToInt().toShort()
         }
         return dst.size
     }

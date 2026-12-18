@@ -177,7 +177,7 @@ class EmissionPostePc(
             if (!e.catConnecte) return "poste non connecté (Réglages › Poste)"
             if (e.catModele != "IC9700") return "émission par SatMe : IC-9700 seulement"
             if (perteLien) return "le poste ne répond plus"
-            if (reseau && !e.catSimule && !station.txReseauAutorise)
+            if (reseau && !e.catSimule && !station.txReseauEffectif)
                 return "émission par le réseau non autorisée (Réglages › Émission, sur le PC de la station)"
             // The power: over the limit (or unverifiable with the box ticked) → refused, and released while keyed (aCouper asks again).
             return station.refusPuissance() ?: refusQo100() ?: runCatching { gardeTrafic() }.getOrNull() ?: gardeBande(noter = true)
@@ -550,18 +550,21 @@ class EmissionPostePc(
         val ee = station.etat.value
         if (!ee.catConnecte) return "poste non connecté (Réglages › Poste)"
         if (ee.catModele != "IC9700") return "émission par SatMe : IC-9700 seulement"
-        if (reseau && !ee.catSimule && !station.txReseauAutorise) return "émission par le réseau non autorisée (Réglages › Émission, sur le PC de la station)"
+        if (reseau && !ee.catSimule && !station.txReseauEffectif) return "émission par le réseau non autorisée (Réglages › Émission, sur le PC de la station)"
         return station.refusPuissance() ?: refusQo100() ?: runCatching { gardeTrafic() }.getOrNull() ?: gardeBande(noter = false)
     }
 
     /**
-     * The page's settings and power. [local]: asked from this PC — only it
-     * may allow transmitting over the network.
+     * The page's settings and power. [local]: asked from this PC, or from afar under « Prise en main complète à distance »
+     * ([PriseEnMainPc]) — only then may the guards change. [distant]: from another machine: a guard is never switched off
+     * from there (the level guard, the power limit, the « inverifiable » lock); the time-out and the cap stay clamped above zero.
      */
-    fun reglage(q: Map<String, String>, local: Boolean): JSONObject {
+    fun reglage(q: Map<String, String>, local: Boolean, distant: Boolean = false): JSONObject {
         // The guards (network allowed, time-out, cap) and the rig's card: from this PC only; the power, from anyone.
         if (!local && listOf("reseau", "tot", "plafond", "carte", "garde", "gardeSeuil", "pwmax", "pwposte", "pwbloque", "pwramene").any { it in q })
             return JSONObject().put("ok", false).put("erreur", "ce réglage se change seulement sur le PC de la station")
+        if (distant) PriseEnMainPc.refusGardeFou(q, sansZero = listOf("pwmax", "pwposte"), sansArret = listOf("garde", "pwbloque"))
+            ?.let { return JSONObject().put("ok", false).put("erreur", it) }
         q["reseau"]?.let { v ->
             station.txReseauAutorise = v == "1"
             // Withdrawn: whatever is keyed is released at once.

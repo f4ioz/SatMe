@@ -111,11 +111,44 @@ class PortsSeriePc : PortsSerie {
         /** Set by `SATME_SANS_SERIE=1` (environment) or `-Dsatme.sansSerie=true`: this instance never opens a serial port. */
         fun sansSerie(): Boolean = System.getenv("SATME_SANS_SERIE") == "1" || System.getProperty("satme.sansSerie") == "true"
 
+        /** What the system says of a USB serial port: vendor, product, serial number, product name. */
+        data class IdSysteme(val vid: Int, val pid: Int, val serie: String?, val produit: String?)
+
+        /**
+         * Linux: the port's adapter as /sys tells it now. jSerialComm keeps what it first saw for a path:
+         * on 16 Dec. 2026 the IC-9700 was switched off and on, its ports A and B came back as ttyUSB0 and
+         * ttyUSB1 — the RigExpert that had been ttyUSB0 was gone — and jSerialComm went on naming ttyUSB1
+         * « IC-9700 A » and ttyUSB0 « RigExpert »: the CAT reopened port B, and stayed silent.
+         * Null when /sys has nothing (not Linux, not USB): jSerialComm's words then stand.
+         */
+        fun idSysteme(chemin: String, racine: java.io.File = java.io.File("/sys/class/tty")): IdSysteme? = runCatching {
+            val nom = java.io.File(chemin).name
+            var d: java.io.File? = java.io.File(racine, "$nom/device").canonicalFile
+            // From the port up to the USB device: the first folder that holds idVendor.
+            repeat(5) {
+                val dd = d ?: return@runCatching null
+                val v = java.io.File(dd, "idVendor")
+                if (v.isFile) {
+                    fun lit(n: String) = java.io.File(dd, n).takeIf { it.isFile }?.readText()?.trim()?.takeIf { it.isNotBlank() }
+                    return@runCatching IdSysteme(v.readText().trim().toInt(16), (lit("idProduct") ?: "0").toInt(16), lit("serial"), lit("product"))
+                }
+                d = dd.parentFile
+            }
+            null
+        }.getOrNull()
+
+        private fun linux() = System.getProperty("os.name").orEmpty().startsWith("Linux")
+        private fun idDe(p: SerialPort): IdSysteme? = if (linux()) idSysteme(p.systemPortPath) else null
+        private fun serieJsc(p: SerialPort) = runCatching { p.serialNumber }.getOrNull()?.takeIf { it.isNotBlank() && it != "Unknown" }
+
         /** The port's lasting name: its serial number when it has one, else its path. */
-        fun cle(p: SerialPort): String {
-            val serie = runCatching { p.serialNumber }.getOrNull()?.takeIf { it.isNotBlank() && it != "Unknown" }
-            return if (serie != null) IdentiteUsb.cle(serie, p.vendorID.coerceAtLeast(0), p.productID.coerceAtLeast(0), p.systemPortPath)
-            else p.systemPortPath
+        fun cle(p: SerialPort): String = cle(p, idDe(p))
+
+        private fun cle(p: SerialPort, id: IdSysteme?): String {
+            val serie = if (id != null) id.serie else serieJsc(p)
+            val vid = id?.vid ?: p.vendorID.coerceAtLeast(0)
+            val pid = id?.pid ?: p.productID.coerceAtLeast(0)
+            return if (serie != null) IdentiteUsb.cle(serie, vid, pid, p.systemPortPath) else p.systemPortPath
         }
 
         /**
@@ -123,16 +156,18 @@ class PortsSeriePc : PortsSerie {
          * two ports with one serial number), then port by port within it.
          */
         fun decrit(ports: List<SerialPort>): List<Pair<PortSerie, SerialPort>> {
-            val cles = ports.map { cle(it) }
+            val ids = ports.map { idDe(it) }
+            val cles = ports.mapIndexed { i, p -> cle(p, ids[i]) }
             val appareils = cles.distinct()
             return ports.mapIndexed { i, p ->
-                val desc = runCatching { p.portDescription }.getOrNull().orEmpty()
+                val id = ids[i]
+                val desc = (if (id != null) id.produit else runCatching { p.portDescription }.getOrNull()).orEmpty()
                 val c = cles[i]
                 val freres = cles.withIndex().filter { it.value == c }.map { it.index }
                 PortSerie(index = i, appareil = appareils.indexOf(c), port = freres.indexOf(i), nbPorts = freres.size,
                     libelle = (if (OutilsPc.windows) p.systemPortName else p.systemPortPath) + (if (desc.isNotBlank()) " — $desc" else ""),
-                    cle = c, vendorId = p.vendorID, produit = desc.ifBlank { null },
-                    serie = runCatching { p.serialNumber }.getOrNull()?.takeIf { it.isNotBlank() && it != "Unknown" },
+                    cle = c, vendorId = id?.vid ?: p.vendorID, produit = desc.ifBlank { null },
+                    serie = if (id != null) id.serie else serieJsc(p),
                     chemin = p.systemPortPath) to p
             }
         }

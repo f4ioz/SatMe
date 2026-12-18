@@ -136,14 +136,15 @@ class ServiceFonctions(
 
     /**
      * Writes [f]'s [valeur]. [emission]: the route asked is the transmit one (a function that acts on the transmit side goes by it, and only it).
-     * [local]: the operator on this PC (a remote operator's session otherwise, [qui] says who). Answers the value read back.
+     * [local]: the operator on this PC (a remote operator's session otherwise, [qui] says who). [surPlacePermis]: the functions
+     * kept for the operator on site allowed too (this PC, or a remote one given the full control). Answers the value read back.
      */
-    fun ecris(id: String?, valeur: String?, emission: Boolean, local: Boolean, qui: String): JSONObject {
+    fun ecris(id: String?, valeur: String?, emission: Boolean, local: Boolean, qui: String, surPlacePermis: Boolean = local): JSONObject {
         val c = capacites()
         val f = c.parId[id ?: ""] ?: return non("ce poste n'a pas cette fonction par CAT (non piloté pour ce poste)")
         if (!f.ecriture) return non("fonction en lecture seule", f)
         if (f.emission != emission) return non(if (f.emission) "cette fonction touche l'émission : elle passe par sa route à part (jeton TX à distance)" else "cette fonction ne touche pas l'émission : route ordinaire", f)
-        if (!local && f.surPlace) return non("réglage du matériel qui peut faire émettre seul : sur place seulement", f)
+        if (!surPlacePermis && f.surPlace) return non("réglage du matériel qui peut faire émettre seul : sur place seulement", f)
         val v = valeur?.trim()?.toIntOrNull() ?: return non("valeur illisible", f)
         if (!f.accepte(v)) return non("valeur hors de la plage permise par le poste", f)
         indisponible()?.let { return non(it, f) }

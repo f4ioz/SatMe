@@ -80,6 +80,7 @@ object NomSatellite {
         "JAS-1" to "FO-12",
         "UVSQ-SAT" to "UVSQ",
         "INSPIRESAT-7" to "INSPR7",
+        "QMR-KWT-2" to "RS95S",
     )
 
     /**
@@ -93,6 +94,9 @@ object NomSatellite {
         val p = propre(nom).uppercase()
         if (p == "ISS" || p.startsWith("ISS ")) return "ARISS"
         ALIAS_LOTW[p]?.let { return it }
+        // « AO-07 » is LoTW's « AO-7 »: no leading zero in its designators.
+        val sansZero = p.replace(Regex("-0+(?=\\d)"), "-")
+        if (sansZero != p && sansZero in LOTW) return sansZero
         return nom
     }
 

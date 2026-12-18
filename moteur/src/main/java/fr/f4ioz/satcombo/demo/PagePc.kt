@@ -2621,6 +2621,11 @@ ${rail()}<script id="rail-groupes">${RailPagePc.SCRIPT}</script>
           <button onclick="repos(-100)">−100</button><button onclick="repos(100)">+100</button>
           <button onclick="repos(1000)">+1 k</button><button onclick="repos(5000)">+5 k</button>
         </div>
+        <label class="petit" style="margin-left:auto" title="Affiche un curseur dans le transpondeur (même réglage que les boutons : la montée suit, normal ou inverseur). Rien n'est émis."><input type="checkbox" id="pb-actif" onchange="pbActive(this.checked)"> curseur</label>
+      </div>
+      <div class="ligne" id="pb-ligne" hidden>
+        <input type="range" id="pb-curseur" min="0" max="1" step="10" value="0" style="flex:1" aria-label="Fréquence d'écoute dans le transpondeur" oninput="pbGlisse(this.value)" onchange="pbGlisse(this.value, true)">
+        <span class="petit" id="pb-val" style="min-width:150px;text-align:right"></span>
       </div>
     </div>
 
@@ -4077,6 +4082,9 @@ ${VaraSatJs.CARTE}      <div id="ptx-slot-qo"></div>
           <input id="btx-cw-t" style="flex:1;min-width:120px" placeholder="CQ CQ DE F4IOZ K" aria-label="Texte CW" onkeydown="if (event.key === 'Enter') bxCwEnvoie()">
           <button type="button" onclick="bxCwEnvoie()" title="Émet le texte (le PTT pris et rendu tout seul) à la vitesse choisie">Envoyer</button>
           <button type="button" id="btx-cle" title="Manipulateur droit : maintenir pour une porteuse (aussi pour mesurer la correction du Pluto)">Touche</button>
+          <button type="button" id="btx-dit" title="Palette des points (Ctrl gauche avec « palettes au clavier ») : iambique ou pioche selon l’onglet CW">·</button>
+          <button type="button" id="btx-dah" title="Palette des traits (Ctrl droit avec « palettes au clavier »)">−</button>
+          <label class="petit" title="Ctrl gauche : points, Ctrl droit : traits (en pioche : l’un ou l’autre). Sur le PC de la station seulement ; le PTT est pris à la première palette et rendu après le maintien réglé dans l’onglet CW."><input type="checkbox" id="btx-pal-k"> palettes au clavier</label>
           <input type="number" id="btx-wpm" min="5" max="40" style="width:52px" aria-label="Vitesse (mots par minute)" title="Vitesse (mots par minute)" onchange="bxRegle('wpm=' + this.value)"><span class="petit">mots/min</span></div>
         <div id="btx-cwm" hidden>
           <div class="ptx-l2" style="margin-top:2px"><span class="petit">Lui</span><input id="btx-lui" style="width:90px" placeholder="DL1ABC" aria-label="Indicatif du correspondant ({LUI})" title="L’indicatif du correspondant, mis à la place de {LUI} dans les mémoires" onchange="bxRegle('lui=' + enc(this.value))">
@@ -5386,6 +5394,14 @@ ${ApparencePagePc.CARTE}${GuidePagePc.CARTE}    <div class="carte" id="af-carte"
       <div class="petit aide">Le mot de passe n’est gardé qu’haché (PBKDF2) dans acces-distant.properties, jamais dans la sauvegarde. Le changer ferme les autres sessions. Une émission lancée à distance demande les mêmes confirmations qu’ici.</div>
       <div class="petit aide">Sans HTTPS, le mot de passe et la page passent en clair sur le réseau local : à réserver à un réseau de confiance (ou à un tunnel chiffré).</div>
     </div>
+    <div class="carte" id="pem-carte" hidden>
+      <div class="t">Prise en main complète à distance</div>
+      <div class="petit" id="pem-etat"></div>
+      <div class="ligne"><button id="pem-bouton" class="primaire" style="font-size:var(--fs-l);padding:8px 16px" onclick="pemBascule()">Activer la prise en main complète à distance</button></div>
+      <div class="etat" id="pem-msg"></div>
+      <div class="petit aide">Activée, une page ouverte à distance et connectée par le mot de passe d’accès à distance fait tout ce que fait la page de ce PC : réglages d’émission, émission par le réseau, automatismes (FT8, CQ, APRS), test du son, calage, manipulateur et palettes du Pluto, bande LED, horloge, lieux, chemins, boîtier de touches.</div>
+      <div class="petit aide">Elle s’active seulement d’ici, sur le PC de la station, et se coupe de partout (ce bouton, ou « Couper » sur le bandeau rouge affiché sur toutes les pages). Les garde-fous restent : STOP de partout, minuterie, plafonds de puissance, durée maximale, un seul appareil tient l’émission, et une liaison distante perdue plus de 2 s coupe l’émission. À distance, un garde-fou ne se désactive pas.</div>
+    </div>
     <div class="carte" id="https-carte" hidden>
       <div class="t">HTTPS</div>
       <label class="petit" style="display:block"><input type="checkbox" id="https-on" onchange="httpsRegle('on=' + (this.checked ? 1 : 0))"> Page aussi en HTTPS (certificat de ce PC)</label>
@@ -5664,6 +5680,7 @@ ${PuissancePosteJs.HTML}
       <div class="t">Émission du poste (IC-9700)</div>
       <label class="petit" style="display:block"><input type="checkbox" id="ptxr-reseau" onchange="pxRegle('reseau=' + (this.checked ? 1 : 0))"> Émission par le réseau autorisée</label>
       <div class="petit" id="ptxr-reseau-etat"></div>
+      <div class="petit"><button type="button" onclick="vue('reglages'); montreReglages('acces')">Prise en main complète à distance…</button> <span id="ptxr-pem"></span></div>
       <div class="ligne"><span class="petit" style="min-width:150px">Minuterie d’émission</span><select id="ptxr-tot" style="flex:none" onchange="pxRegle('tot=' + this.value)">
         <option value="1">1 min</option><option value="2">2 min</option><option value="3">3 min</option><option value="5">5 min</option><option value="10">10 min</option></select></div>
       <div class="ligne"><span class="petit" style="min-width:150px">Puissance au plus</span><input id="ptxr-plafond" type="number" min="1" max="100" style="max-width:80px"><span class="petit">%</span>
@@ -6628,7 +6645,7 @@ const CATS_REG = [
   { id: 'accord', nom: 'Accord fin', ico: 'tune', desc: 'Loupe, vernier, calage sur la voix (clé SDR)', cartes: ['Accord fin'] },
   { id: 'emission', nom: 'Émission', ico: 'cloud_upload', desc: 'IC-9700 (PTT, minuterie, puissance), coupure si la page se tait, correction I/Q des émetteurs', cartes: ['Puissance maximale', 'Émission du poste', 'Liaison pendant', 'Correction I/Q'] },
   { id: 'demarrage', nom: 'Démarrage', ico: 'history', desc: 'Réseau, port, dossier des données, mises à jour, configuration rapide', cartes: ['Options de démarrage', 'Mise à jour', 'Configuration rapide'] },
-  { id: 'acces', nom: 'Accès à distance', ico: 'lock', desc: 'Mot de passe des autres machines, HTTPS, mode distant, application, écran allumé', cartes: ['Accès à distance', 'HTTPS', 'Mode distant', 'Sur cet appareil'] },
+  { id: 'acces', nom: 'Accès à distance', ico: 'lock', desc: 'Mot de passe des autres machines, prise en main complète, HTTPS, mode distant, application, écran allumé', cartes: ['Accès à distance', 'Prise en main', 'HTTPS', 'Mode distant', 'Sur cet appareil'] },
   { id: 'aide', nom: 'Aide et affichage', ico: 'tune', desc: 'Apparence (simple ou complète, thèmes, tuiles), visites guidées, assistant', cartes: ['Apparence', 'Aide et affichage'] },
   { id: 'sauvegarde', nom: 'Sauvegarde', ico: 'save', desc: 'Toute la station dans un fichier, et la restaurer ; le déploiement sur un autre PC', cartes: ['Sauvegarde', 'Déploiement'] },
 ];
@@ -6692,9 +6709,9 @@ function montreReglages(id) {
   catReg = id; try { localStorage.setItem('reglages', id); } catch (x) {}
   document.querySelectorAll('#reg-corps .reg-sec').forEach(s => s.hidden = s.dataset.cat !== id);
   document.querySelectorAll('#reg-nav button').forEach(b => b.classList.toggle('actif', b.dataset.cat === id));
-  if (id === 'emission') { chargeIq(); pxLit(); pxCartes(); }
+  if (id === 'emission') { chargeIq(); pxLit(); pxCartes(); pemMaj(); }
   if (id === 'materiel') { pxLit(); pxCartes(); spRend(); }
-  if (id === 'acces') { majAcces(); eveilMaj(); apMaj(); majHttps(); }
+  if (id === 'acces') { majAcces(); pemMaj(); eveilMaj(); apMaj(); majHttps(); }
   if (id === 'demarrage' || id === 'sauvegarde') demCharge();
   if (id === 'materiel') { polPorts(); polCharge(); polStats(); cvCharge(); psRend(); }
   regApres(id);
@@ -6738,6 +6755,32 @@ async function adRetire() {
   const j = await adPost('api/acces/retire');
   txt('ad-msg', j && j.ok ? 'Mot de passe supprimé.' : 'Refusé : ' + (j && j.erreur || 'pas de réponse'));
   majAcces();
+}
+// Réglages › Prise en main complète à distance: switched on from this PC's page only (a click), switched off from anywhere.
+var PEM = null;
+async function pemMaj() {
+  try { const r = await fetch('api/prise-en-main'); PEM = r.ok ? await r.json() : null; } catch (x) { PEM = null; }
+  const ok = !!(PEM && PEM.ok);
+  g('pem-carte').hidden = !ok;
+  const p = g('ptxr-pem'); if (p) txt('ptxr-pem', ok && PEM.active ? 'Active : l’émission par le réseau est autorisée tant qu’elle dure.' : '');
+  if (!ok) return;
+  const d = PEM.distants || [];
+  txt('pem-etat', PEM.demo ? 'Démonstration : pas de prise en main à distance.' :
+    PEM.active ? 'Active. ' + (d.length ? 'Connecté' + (d.length > 1 ? 's' : '') + ' à distance : ' + d.join(', ') + '.' : 'Aucun appareil distant en ce moment.')
+    : !PEM.motDePasse ? 'Désactivée. Définis d’abord le mot de passe d’accès à distance (carte ci-dessus).'
+    : PEM.ici ? 'Désactivée : les autres appareils voient tout mais ne règlent ni n’émettent comme ici.' : 'Désactivée. Elle s’active seulement sur le PC de la station.');
+  const b = g('pem-bouton');
+  b.textContent = PEM.active ? 'Couper la prise en main à distance' : 'Activer la prise en main complète à distance';
+  b.classList.toggle('primaire', !PEM.active);
+  b.disabled = !PEM.active && (!PEM.ici || !PEM.motDePasse || !!PEM.demo);
+}
+async function pemBascule() {
+  const on = !(PEM && PEM.active);
+  if (on && !(await msgDemande('Activer la prise en main complète à distance ? Un appareil connecté par le mot de passe pourra tout régler et émettre comme cette page. Les garde-fous restent actifs.'))) return;
+  let j = null;
+  try { j = await (await fetch('api/prise-en-main?actif=' + (on ? 1 : 0), { method: 'POST', headers: { 'X-SatMe-Geste': 'clic' } })).json(); } catch (x) { j = null; }
+  txt('pem-msg', j && j.ok ? (on ? 'Prise en main à distance activée.' : 'Prise en main à distance coupée.') : 'Refusé : ' + (j && j.erreur || 'pas de réponse'));
+  pemMaj();
 }
 async function adDeconnecte() {
   await adPost('deconnexion');
@@ -7018,6 +7061,31 @@ function choisitParNom() {
 }
 g('cherche').addEventListener('keydown', e => { if (e.key === 'Enter') choisitParNom(); });
 async function repos(d) { await post('api/repos?d=' + d); }
+/**
+ * The optional passband slider (off by default, per browser): the same call as the buttons, but absolute (api/repos?hz=), so a
+ * drag never stacks shifts; the engine moves the uplink with the downlink, normal or inverting. Frequencies only, never a key-down.
+ */
+const PB = { actif: false, envoiMs: 0, cible: null, cibleMs: 0 };
+try { PB.actif = localStorage.getItem('satme.passebande') === '1'; } catch (x) {}
+function pbActive(on) { PB.actif = !!on; try { localStorage.setItem('satme.passebande', on ? '1' : '0'); } catch (x) {} pbRend(); }
+function pbGlisse(v, fin) {
+  const hzSat = Math.round(+v); PB.cible = hzSat; PB.cibleMs = Date.now();
+  txt('pb-val', (hzSat / 1e6).toFixed(4) + ' MHz');
+  if (fin || Date.now() - PB.envoiMs > 200) { PB.envoiMs = Date.now(); const q = post('api/repos?hz=' + hzSat); if (q && q.catch) q.catch(() => {}); }
+}
+function pbRend() {
+  const t = E && E.emetteurs ? E.emetteurs[E.emetteur] : null;
+  const lin = !!(t && t.lineaire && t.dlBas && t.dlHaut && t.dlHaut > t.dlBas);
+  g('pb-actif').checked = PB.actif;
+  g('pb-ligne').hidden = !(PB.actif && lin);
+  if (!PB.actif || !lin) return;
+  const c = g('pb-curseur');
+  if (c.min !== String(t.dlBas) || c.max !== String(t.dlHaut)) { c.min = t.dlBas; c.max = t.dlHaut; }
+  // While the hand is on it (or just left it), what it holds is shown; else where the rest is.
+  const main = PB.cible != null && Date.now() - PB.cibleMs < 1800, rest = main ? PB.cible : (E.repos != null ? E.repos : (t.dlBas + t.dlHaut) / 2);
+  if (document.activeElement !== c) c.value = rest;
+  txt('pb-val', (rest / 1e6).toFixed(4) + ' MHz' + (t.inverse ? ' · inverseur' : ''));
+}
 
 /**
  * A pass's arc in the sky, small, as beside each pass on the phone: zenith in
@@ -7260,6 +7328,7 @@ function dessine() {
   g('emetteur-modif').hidden = !(E.emetteurs[E.emetteur] && E.emetteurs[E.emetteur].prereglage);
   const t = E.emetteurs[E.emetteur];
   g('repos-ligne').style.display = t && t.lineaire ? '' : 'none';
+  pbRend();
   // No satellite's frequencies: the rig's dial as the CAT reads it (terrestrial SSB, the wheel tunes it).
   const cadran = E.ciel.dl == null && E.cat && E.cat.connecte && E.cat.dl ? E.cat.dl : null;
   txt('dl', cadran != null ? (cadran / 1e6).toFixed(5) : mhz(E.ciel.dl)); txt('ul', mhz(E.ciel.ul));
@@ -21047,6 +21116,7 @@ async function bxAppuie(maintenu, voix, cw) {
 }
 function bxRelache() {
   const etait = bxTenu; bxTenu = false; bxVerrouille = false; bxCwAuto = false; bxVoixEnCours = 0; bxCwAttente = 1500;
+  { bxPal = { dit: 0, dah: 0 }; clearInterval(bxPalR); bxPalR = 0; for (const id of ['btx-dit', 'btx-dah']) { const b = g(id); if (b) b.classList.remove('on'); } }
   const b = g('btx-ptt'); if (b) b.classList.remove('on');
   bxVie(false);
   if (etait) fetch('api/be/emission/arrete?client=' + TX_CLIENT, { method: 'POST' }).then(r => r.json())
@@ -21104,15 +21174,71 @@ function bxVie(on) {
     const pris = !bxTenu && await bxAppuie(true, false, true);
     if (!bxTenu || !bxCleTient) { if (pris) bxRelache(); return; }
     k.dataset.pris = pris ? '1' : '';
-    fetch('api/be/cw?client=' + TX_CLIENT + '&touche=1', { method: 'POST' }).catch(() => {});
+    bxManip('touche=1');
+    // Said again while held: the keyer's dead man releases a key nobody holds any more.
+    clearInterval(bxCleR); bxCleR = setInterval(() => { if (bxCleTient) bxManip('touche=1'); }, 400);
   });
   ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(t => k.addEventListener(t, () => {
     if (!bxCleTient) return; bxCleTient = false;
-    fetch('api/be/cw?client=' + TX_CLIENT + '&touche=0', { method: 'POST' }).catch(() => {});
+    clearInterval(bxCleR); bxCleR = 0;
+    bxManip('touche=0');
     if (k.dataset.pris === '1') { k.dataset.pris = ''; bxRelache(); }
   }));
+  // The paddles: on screen (held like the key) and on the keyboard (Ctrl left / right), this PC's page only.
+  for (const [id, cote] of [['btx-dit', 'dit'], ['btx-dah', 'dah']]) {
+    const b2 = g(id);
+    b2.addEventListener('pointerdown', ev => { if (ev.button !== 0) return; ev.preventDefault(); try { b2.setPointerCapture(ev.pointerId); } catch (x) {} bxPalette(cote, true); });
+    ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(t => b2.addEventListener(t, () => bxPalette(cote, false)));
+    b2.addEventListener('contextmenu', ev => ev.preventDefault());
+  }
+  const palK = ev => ev.code === 'ControlLeft' ? 'dit' : ev.code === 'ControlRight' ? 'dah' : '';
+  document.addEventListener('keydown', ev => {
+    const c = palK(ev); if (!c || !g('btx-pal-k').checked || !BX || BX.mode !== 'cw' || !p.offsetParent) return;
+    ev.preventDefault(); if (!ev.repeat) bxPalette(c, true);
+  });
+  document.addEventListener('keyup', ev => { const c = palK(ev); if (c && bxPal[c]) { ev.preventDefault(); bxPalette(c, false); } });
+  window.addEventListener('blur', () => { if (bxPal.dit || bxPal.dah) bxPalLache(); });
   g('btx-mgain').value = pxCle('be-gain', '100');
 })();
+/** Direct keying (key, paddles): a gesture of this page (the server refuses it from afar). */
+function bxManip(q) {
+  return fetch('api/be/cw?client=' + TX_CLIENT + '&' + q, { method: 'POST', headers: { 'X-SatMe-Geste': 'clic' } }).then(r => r.json()).then(j => {
+    if (j && j.ok === false) { txt('btx-info', 'CW : ' + (j.erreur || '?')); g('btx-info').classList.add('avert'); if (q.indexOf('=1') >= 0) bxPalLache(); }
+    return j;
+  }).catch(() => null);
+}
+var bxPal = { dit: 0, dah: 0 }, bxPalR = 0, bxPalPrise = false, bxCleR = 0;
+/** What the paddles say now: dit/dah, or the straight key when the CW tab chose « pioche ». */
+function bxPalQ() {
+  const tenu = bxPal.dit || bxPal.dah;
+  return BX && BX.palettes && BX.palettes.mode === 'pioche' ? 'touche=' + (tenu ? 1 : 0) : 'dit=' + bxPal.dit + '&dah=' + bxPal.dah;
+}
+/** A paddle down or up: the PTT taken at the first one (given back once the keyer's break-in hold is over), the state said again while held. */
+async function bxPalette(cote, on) {
+  if (!BX || BX.mode !== 'cw') return;
+  const v = on ? 1 : 0; if (bxPal[cote] === v) return;
+  bxPal[cote] = v; g('btx-' + cote).classList.toggle('on', !!v);
+  bxCwMs = Date.now(); bxCwAttente = 300;
+  const tenu = bxPal.dit || bxPal.dah;
+  if (tenu && !bxTenu) {
+    if (bxPalPrise) return;
+    bxPalPrise = true; const pris = await bxAppuie(true, false, true); bxPalPrise = false;
+    if (!pris) { bxPalLache(); return; }
+    bxCwAuto = true; bxCwMs = Date.now();
+    if (!(bxPal.dit || bxPal.dah)) return;
+  }
+  if (!bxTenu) return;
+  bxManip(bxPalQ());
+  clearInterval(bxPalR); bxPalR = 0;
+  if (bxPal.dit || bxPal.dah) bxPalR = setInterval(() => { if (bxPal.dit || bxPal.dah) { bxCwMs = Date.now(); bxManip(bxPalQ()); } }, 400);
+}
+/** Both paddles up (blur, a refusal, the PTT given back). */
+function bxPalLache() {
+  const etait = bxPal.dit || bxPal.dah;
+  bxPal = { dit: 0, dah: 0 }; clearInterval(bxPalR); bxPalR = 0;
+  for (const id of ['btx-dit', 'btx-dah']) { const b = g(id); if (b) b.classList.remove('on'); }
+  if (etait) fetch('api/be/cw?client=' + TX_CLIENT + '&dit=0&dah=0&touche=0', { method: 'POST' }).catch(() => {});
+}
 async function bxCwEnvoie() {
   const t = v('btx-cw-t'); if (!t) return;
   bxCwMs = Date.now();

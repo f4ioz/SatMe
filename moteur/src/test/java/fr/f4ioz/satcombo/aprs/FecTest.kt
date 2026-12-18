@@ -158,6 +158,41 @@ class FecTest {
         }
     }
 
+    /** The decoded bits of a whole FX.25 transmission (after NRZI), as [Fx25Decodeur] takes them. */
+    private fun bitsFx25(o: ByteArray, code: Fx25.Code, erreurs: (ByteArray) -> Unit): BooleanArray {
+        val tons = EncodeursFec.tonsFx25(o, code, erreurs)
+        var dernier = true
+        return BooleanArray(tons.size) { k -> (tons[k] == dernier).also { dernier = tons[k] } }
+    }
+
+    @Test
+    fun fx25_etiquette_abimee_et_octets_corriges() {
+        // RS(255, 239): 8 bytes spoiled and 8 tag bits turned over — the tag found, the block mended.
+        val o = Ax25.encode(trame)
+        val code = Fx25.CODES.first { it.numero == 0x01 }
+        val rnd = Random(11)
+        val bits = bitsFx25(o, code) { b -> for (k in 0 until 8) { val i = 20 + 29 * k; b[i] = (b[i].toInt() xor (1 + rnd.nextInt(255))).toByte() } }
+        val debutEtiquette = 32 * 8
+        for (k in listOf(0, 9, 17, 25, 33, 41, 50, 63)) bits[debutEtiquette + k] = !bits[debutEtiquette + k]
+        val l = ArrayList<Pair<ByteArray, Int>>()
+        Fx25Decodeur { t, c -> l += t to c }.also { d -> bits.forEach { d.bit(it) } }
+        assertArrayEquals(o, l.single().first)
+        assertEquals(8, l.single().second)
+
+        // Nine bytes are beyond what 16 check bytes can mend: no wrong frame comes out.
+        val trop = bitsFx25(o, code) { b -> for (k in 0 until 9) b[3 + 25 * k] = (b[3 + 25 * k].toInt() xor 0x5A).toByte() }
+        val l2 = ArrayList<ByteArray>()
+        Fx25Decodeur { t, _ -> l2 += t }.also { d -> trop.forEach { d.bit(it) } }
+        assertTrue(l2.all { it.contentEquals(o) })
+
+        // A tag with nine bits wrong is not taken for one.
+        val loin = bitsFx25(o, code) { b -> b[20] = (b[20].toInt() xor 0xFF).toByte() }
+        for (k in 0 until 9) loin[debutEtiquette + 7 * k] = !loin[debutEtiquette + 7 * k]
+        val l3 = ArrayList<ByteArray>()
+        Fx25Decodeur { t, _ -> l3 += t }.also { d -> loin.forEach { d.bit(it) } }
+        assertTrue(l3.isEmpty())
+    }
+
     @Test
     fun fx25_et_il2p_a_travers_le_demodulateur_afsk() {
         val f = 22050

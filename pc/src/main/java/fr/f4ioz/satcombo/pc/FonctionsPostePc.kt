@@ -120,5 +120,6 @@ class FonctionsPostePc(private val station: StationPc, private val horloge: () -
     fun journalJson(): JSONObject = JSONObject().put("ok", true).put("journal", JSONArray(journal))
 
     /** `POST /api/poste/fonction[/emission]`. [local]: this PC's own page (the VOX and break-in stay on this PC). [qui]: for the journal. */
-    fun ecris(id: String?, v: String?, emission: Boolean, local: Boolean, qui: String): JSONObject = service.ecris(id, v, emission, local, qui)
+    fun ecris(id: String?, v: String?, emission: Boolean, local: Boolean, qui: String, surPlacePermis: Boolean = local): JSONObject =
+        service.ecris(id, v, emission, local, qui, surPlacePermis)
 }

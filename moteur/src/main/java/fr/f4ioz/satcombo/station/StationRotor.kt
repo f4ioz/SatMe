@@ -24,6 +24,7 @@ import fr.f4ioz.satcombo.rotor.RotorChemin
 import fr.f4ioz.satcombo.rotor.RotorCorrige
 import fr.f4ioz.satcombo.rotor.RotorDeroule
 import fr.f4ioz.satcombo.rotor.RotorDriver
+import fr.f4ioz.satcombo.rotor.RotorGardeButee
 import fr.f4ioz.satcombo.rotor.RotorMath
 import fr.f4ioz.satcombo.rotor.RotorPas
 import fr.f4ioz.satcombo.rotor.RotorPlanPassage
@@ -206,6 +207,12 @@ class StationRotor(
     private var rotorBougeMs = 0L
     /** The last command the controller holds (true azimuth), null when unknown: see RotorPas. */
     private var rotorDerniereCmd: RotorPos? = null
+
+    /** How many times the same command has been sent again to a mast that stays put ([RotorPas.RELANCES_MAX]). */
+    private var rotorRelances = 0
+
+    /** The open rotctld link, to be stopped properly when it goes. */
+    private var rotorTcp: RotctldRotor? = null
 
     /** The adapter the GS-232 is open on (its key): a rig search must not ask it questions. */
     val cleUsb: String? get() = rotorSerial?.takeIf { it.isOpen }?.cleUsb
@@ -460,7 +467,7 @@ class StationRotor(
             d.pacingMs = 0L
             d.attach(sim)
             rotorSimLink = sim
-            rotorDriver = corrige(d)
+            rotorDriver = gardeButee(d)
             rotorSerial = d
             rotorAt = RotorPos(l.azMinReach, 0.0)
             rotorWasFlipped = false
@@ -471,7 +478,8 @@ class StationRotor(
         if (u.rotorLink == "ROTCTLD") {
             val d = RotctldRotor(sat = u.rotorSat, garde = { rotorGarde?.invoke() })
             val ok = d.open(u.rotorHost, u.rotorPort)
-            rotorDriver = if (ok) corrige(d) else null
+            rotorTcp = if (ok) d else null
+            rotorDriver = if (ok) gardeButee(d) else null
             change { copy(rotorConnected = ok,
                 rotorStatus = if (ok) tf("rotor_connected", u.rotorHost + ":" + u.rotorPort)
                 else tf("rotor_error", u.rotorHost + ":" + u.rotorPort)) }
@@ -537,7 +545,7 @@ class StationRotor(
             settings.rotorUsbIndex = gagnant
         }
         if (ok) d.identitePort(gagnant)?.first?.let { settings.rotorUsbCle = it }
-        rotorDriver = if (ok) corrige(d) else null
+        rotorDriver = if (ok) gardeButee(d) else null
         rotorSerial = if (ok) d else null
         change { copy(rotorConnected = ok,
             rotorDevices = refs.map { it.label }, rotorDiag = trace,
@@ -590,6 +598,7 @@ class StationRotor(
     private suspend fun envoieManuel(u: EtatRotor, limits: RotorMath.Limits, aim: RotorMath.Aim, pause: Boolean) {
         val cmdAz = RotorMath.commandAz(aim.azDeg, limits, u.rotorAzFromStop)
         val parti = rotorDriver?.moveTo(cmdAz, aim.elDeg) ?: false
+        rotorRelances = 0
         rotorAt = RotorPos(aim.azDeg, aim.elDeg)
         rotorDerniereCmd = if (parti) rotorAt else null
         rotorCmd = rotorAt
@@ -710,7 +719,12 @@ class StationRotor(
 
     fun disconnectRotor() {
         rotorLoopJob?.cancel(); rotorLoopJob = null
-        runCatching { rotorDriver?.close() }
+        val tcp = rotorTcp
+        rotorTcp = null
+        if (tcp != null) {
+            // A rotctld mast is told to stop before the socket goes: the adaptor would keep slewing.
+            portee.launch(kotlinx.coroutines.Dispatchers.IO) { runCatching { tcp.stopAndClose() } }
+        } else runCatching { rotorDriver?.close() }
         rotorDriver = null
         rotorCorrige = null
         rotorSimLink = null
@@ -718,7 +732,7 @@ class StationRotor(
         // A disconnected mast has no position to hold: forget the last read,
         // or it would outlive the disconnection by four seconds.
         rotorLu = null; rotorLuMs = 0L
-        rotorDerniereCmd = null; rotorBougeRef = null; rotorBougeMs = 0L
+        rotorDerniereCmd = null; rotorRelances = 0; rotorBougeRef = null; rotorBougeMs = 0L
         change { copy(rotorConnected = false, rotorStatus = t("rotor_offline"),
             rotorTargetAz = null, rotorTargetEl = null,
             rotorActualAz = null, rotorActualEl = null, rotorOutOfRange = false,
@@ -728,6 +742,10 @@ class StationRotor(
     /** [d] seen through the software correction, in real degrees. */
     private fun corrige(d: RotorDriver): RotorCorrige =
         RotorCorrige(d, { correction }, { bornesControleur(_etat.value) }).also { rotorCorrige = it }
+
+    /** The driver the station talks to: the correction, then the end-stop guard as the last word. */
+    private fun gardeButee(d: RotorDriver): RotorDriver =
+        RotorGardeButee(corrige(d)) { bornesControleur(_etat.value) }
 
     /** The controller's range on the wire, for the mast's settings. */
     private fun bornesControleur(u: EtatRotor) = BornesControleur.de(rotorLimits(u), u.rotorAzFromStop)
@@ -770,6 +788,7 @@ class StationRotor(
                         val parti = rotorDriver?.moveTo(
                             RotorMath.commandAz(aim.azDeg, rotorLimits(u), u.rotorAzFromStop),
                             aim.elDeg) ?: false
+                        rotorRelances = 0
                         rotorAt = RotorPos(aim.azDeg, aim.elDeg)
                         rotorDerniereCmd = if (parti) rotorAt else null
                         rotorCmd = rotorAt
@@ -1140,13 +1159,16 @@ class StationRotor(
             if (garage && !avance) 0.0 else rotorVitesseAz, if (garage && !avance) 0.0 else rotorVitesseEl,
             u.rotorDeadband.toDouble(), limits, ici, rotorDernierEnvoiMs, u.rotorAzOnly,
             derniere = rotorDerniereCmd,
-            matImmobileMs = ici - maxOf(rotorBougeMs, rotorDernierEnvoiMs)) ?: return
+            matImmobileMs = ici - maxOf(rotorBougeMs, rotorDernierEnvoiMs), relances = rotorRelances) ?: return
         rotorWasFlipped = aim.flipped
         val cmd = RotorMath.commandAz(c.azDeg, limits, u.rotorAzFromStop)
         // `lu` may be a held position three seconds old — not a reading.
         // Without a real read, assume the mast went where it was told.
         if (d.moveTo(cmd, c.elDeg)) {
             rotorDernierEnvoiMs = ici
+            val memeQuAvant = rotorDerniereCmd?.let {
+                Math.round(it.azDeg) == Math.round(c.azDeg) && Math.round(it.elDeg) == Math.round(c.elDeg) } ?: false
+            rotorRelances = if (memeQuAvant) rotorRelances + 1 else 0
             rotorDerniereCmd = c
             if (frais == null) rotorAt = c
         }

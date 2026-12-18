@@ -62,8 +62,23 @@ object RotorPas {
     /** The same, when the mast has not moved at all since the command: it was not taken, ms. */
     const val RELANCE_IMMOBILE_MS = 10_000L
 
+    /**
+     * How many times the same command is sent again to a mast that does not
+     * seem to have taken it. A mast that really cannot get there (a hand on
+     * the stop, a controller that rounds its north to 359) must not be asked
+     * every ten seconds for ever, relays clicking: after this many, it is left
+     * alone until the command changes or the operator asks again.
+     */
+    const val RELANCES_MAX = 3
+
     /** Least move of the reading that counts as the mast moving (it wanders by one), degrees. */
     const val BOUGE_DEG = 2.0
+
+    /** Distance between two azimuths on the compass, 0..180 degrees. */
+    fun ecartCompas(a: Double, b: Double): Double {
+        val d = abs(RotorMath.norm360(a) - RotorMath.norm360(b))
+        return if (d > 180.0) 360.0 - d else d
+    }
 
     /** The command for one axis: to [vise] plus a lead in its direction of travel, or null (stays). */
     fun axe(vise: Double, actuel: Double, vitesseDegS: Double, marge: Double): Double? {
@@ -81,24 +96,27 @@ object RotorPas {
      * to move. [vitesseAz]/[vitesseEl]: how fast the aim moves, °/s.
      * [dernierEnvoiMs]: when the last command left; [derniere]: that command
      * (null before the first one, or once it is no longer known);
-     * [matImmobileMs]: how long the mast has not moved since that command (0: unknown).
+     * [matImmobileMs]: how long the mast has not moved since that command (0: unknown);
+     * [relances]: how many times that same command has already been sent again.
      */
     fun commande(
         vise: RotorPos, actuel: RotorPos, vitesseAz: Double, vitesseEl: Double, marge: Double,
         limits: RotorMath.Limits, maintenantMs: Long, dernierEnvoiMs: Long, azSeul: Boolean = false,
-        derniere: RotorPos? = null, matImmobileMs: Long = 0L
+        derniere: RotorPos? = null, matImmobileMs: Long = 0L, relances: Int = 0
     ): RotorPos? {
         val ref = derniere ?: actuel
         val ecartAz = abs(vise.azDeg - ref.azDeg)
         val ecartEl = if (azSeul) 0.0 else abs(vise.elDeg - ref.elDeg)
         if (ecartAz < marge && ecartEl < marge) {
             if (derniere == null) return null
-            val loin = { lim: Double -> abs(actuel.azDeg - derniere.azDeg) > lim ||
+            // Compared on the compass: 359 read for a command of 0 is one degree off, not 359 (a
+            // controller that rounds the north to the other side of the stop looped here for ever).
+            val loin = { lim: Double -> ecartCompas(actuel.azDeg, derniere.azDeg) > lim ||
                 (!azSeul && abs(actuel.elDeg - derniere.elDeg) > lim) }
             val depuis = maintenantMs - dernierEnvoiMs
             val pasPrise = loin(2 * marge) && matImmobileMs >= RELANCE_IMMOBILE_MS / 2 && depuis >= RELANCE_IMMOBILE_MS
             val perdu = loin(PERDU_DEG) && depuis >= RELANCE_MS
-            return if (pasPrise || perdu) derniere else null
+            return if ((pasPrise || perdu) && relances < RELANCES_MAX) derniere else null
         }
         val urgent = ecartAz >= 2 * marge || ecartEl >= 2 * marge
         if (!urgent && maintenantMs - dernierEnvoiMs < INTERVALLE_MS) return null

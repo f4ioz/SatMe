@@ -37,6 +37,16 @@ object PlanningSked {
     const val MIN_MS = 60_000L
     /** The most satellites asked in one go. */
     const val SATS_MAX = 40
+    /** The longest search over a chosen period (days): longer than the Planning's, the elements' age at the far end makes it less sure. */
+    const val JOURS_MAX_RECHERCHE = 90
+    /** Beyond this many days the page warns that the elements age and the search is slow. */
+    const val JOURS_AVERTIS = 30
+
+    /** The end really searched for [deMs]..[aMs]. */
+    fun finRecherche(deMs: Long, aMs: Long): Long = minOf(aMs, deMs + JOURS_MAX_RECHERCHE * 86_400_000L)
+
+    /** True when the period is long enough for the elements' ageing to matter. */
+    fun periodeLongue(deMs: Long, aMs: Long): Boolean = finRecherche(deMs, aMs) - deMs > JOURS_AVERTIS * 86_400_000L
 
     /** The other station: its square (the centre of it) and its callsign, when given. */
     class Correspondant(val locator: String, val indicatif: String, val obs: Observer) {
@@ -69,9 +79,11 @@ object PlanningSked {
      * minute at least; every satellite's together, in time order.
      */
     fun fenetres(p: PassPredictor, sats: List<TleEntry>, moi: Observer, lui: Observer, minElMoi: Double, minElLui: Double,
-                 debut: Long, heures: Int = HEURES): List<Fenetre> {
+                 debut: Long, heures: Int = HEURES, annule: () -> Boolean = { false }): List<Fenetre> {
         val out = ArrayList<Fenetre>()
         for (sat in sats.distinctBy { it.catalogNumber }.take(SATS_MAX)) {
+            // Cancelled from the page: stop between two satellites.
+            if (annule()) throw java.util.concurrent.CancellationException("recherche annulée")
             val pa = runCatching { p.upcomingPasses(sat, moi, debut, heures, minElMoi) }.getOrDefault(emptyList())
             if (pa.isEmpty()) continue
             val pb = runCatching { p.upcomingPasses(sat, lui, debut, heures, minElLui) }.getOrDefault(emptyList())
@@ -89,16 +101,16 @@ object PlanningSked {
 
     /**
      * The windows of the period [deMs]..[aMs] (the Planning's: cut at
-     * [PlanningDemo.JOURS_MAX] days, [PlanningDemo.finEffective]): those
+     * [JOURS_MAX_RECHERCHE] days, [finRecherche]): those
      * overlapping it, for every satellite of [sats].
      */
     fun fenetresPeriode(p: PassPredictor, sats: List<TleEntry>, moi: Observer, lui: Observer, minElMoi: Double, minElLui: Double,
-                        deMs: Long, aMs: Long): List<Fenetre> {
+                        deMs: Long, aMs: Long, annule: () -> Boolean = { false }): List<Fenetre> {
         if (aMs <= deMs) return emptyList()
-        val fin = PlanningDemo.finEffective(deMs, aMs)
+        val fin = finRecherche(deMs, aMs)
         // Three hours more: a pass that starts before the end but sets after it is only found by a scan that covers its set.
         val heures = ((fin - deMs + 3_599_999L) / 3_600_000L).toInt().coerceAtLeast(1) + 3
-        return fenetres(p, sats, moi, lui, minElMoi, minElLui, deMs, heures).filter { it.aMs > deMs && it.deMs < fin }
+        return fenetres(p, sats, moi, lui, minElMoi, minElLui, deMs, heures, annule).filter { it.aMs > deMs && it.deMs < fin }
     }
 
     /** One window chosen in the page: its satellite and the times it was shown with. */

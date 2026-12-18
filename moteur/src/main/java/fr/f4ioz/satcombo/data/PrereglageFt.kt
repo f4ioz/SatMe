@@ -35,7 +35,7 @@ object PrereglageFt {
     /** What is delivered. RS-44's FT4 downlink was confirmed by the operator (15 Nov. 2026); nothing else is guessed. */
     val LIVRES = listOf(
         Prereglage("rs44-ft4", 44909, "RS-44", "FT4", 435_611_000L, null, "USB-D",
-            "Descente FT4 de l'usage (435,611 MHz, celle d'autre logiciel) depuis le 20/11/2026 ; la montée se déduit du transpondeur inverseur.", livre = true))
+            "Descente FT4 d'usage (435,611 MHz) depuis le 20/11/2026 ; la montée se déduit du transpondeur inverseur.", livre = true))
 
     /** What is kept: the presets added, those delivered and changed (by id), those delivered and removed. */
     data class Fichier(val ajoutes: List<Prereglage> = emptyList(), val modifies: Map<String, Prereglage> = emptyMap(), val supprimes: Set<String> = emptySet())

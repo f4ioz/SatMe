@@ -70,7 +70,8 @@ class ControleAdifTest {
         assertTrue(fr.f4ioz.satcombo.data.Adif.enregistrement(bon(sat = "ISS")).contains("<SAT_NAME:5>ARISS"))
         val long = ControleAdif.controle(listOf(bon(sat = "RS-44 & BREEZE-KM R/B")), maintenant).single()
         assertTrue(long.message, long.message.contains("« RS-44 »"))
-        assertTrue(ControleAdif.controle(listOf(bon(sat = "AO-07")), maintenant).single().message.contains("« AO-7 »"))
+        // « AO-07 » goes out as « AO-7 » (LoTW's name): nothing to say.
+        assertTrue(ControleAdif.controle(listOf(bon(sat = "AO-07")), maintenant).isEmpty())
         // Terrestrial DATV has no satellite at all: nothing to say.
         assertEquals(emptyList<String>(), codes(bon(sat = "DATV terrestre")))
     }

@@ -461,7 +461,7 @@ object Ft8Decodeur {
      * Where a guessed (a priori) message may start, in the slot's own time: from [AVANT_FT4_SAT_S] before the slot (the earliest
      * copy through a satellite, RS-44 at the start of a pass) to 1.5 s into it. Nominal start 0.5 s; the copies heard on RS-44 sit
      * at 0.5-1.1 s (an own echo up to 1.1 s). Beyond 1.5 s a satellite cannot be (a moon echo is at 2.5 s): it is noise
-     * that looks like the guess. The bound is the same as autre logiciel's upper one, its lower one is ours.
+     * that looks like the guess. The upper bound is the usual one for satellite FT4.
      */
     const val AP_INSTANT_MIN_S = -AVANT_FT4_SAT_S
     const val AP_INSTANT_MAX_S = 1.5

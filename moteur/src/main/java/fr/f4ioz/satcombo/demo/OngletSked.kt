@@ -44,9 +44,9 @@ object OngletSked {
       <div class="ligne" id="k-de-l" hidden><label for="k-de" class="petit" style="min-width:42px">Début</label><input type="datetime-local" id="k-de"><span class="petit" id="k-de-u"></span></div>
       <div class="ligne" id="k-a-l" hidden><label for="k-a" class="petit" style="min-width:42px">Fin</label><input type="datetime-local" id="k-a"><span class="petit" id="k-a-u"></span></div>
       <div class="ligne"><span class="petit">Il voit au-dessus de</span><input id="k-min" value="0" style="max-width:60px"><span class="petit">°</span>
-        <button class="primaire" onclick="calculeSked()">Chercher</button></div>
+        <button class="primaire" id="k-go" onclick="calculeSked()">Chercher</button><button id="k-annule" onclick="annuleSked()" hidden>Annuler</button></div>
       <div class="petit aide" style="margin-top:6px">Les fenêtres des 48 h où vous voyez tous deux le satellite (une minute au moins), avec l'élévation maximale de chaque côté. ▶ les rejoue sur la carte.</div>
-      <div class="petit aide" id="k-aide-plus" hidden>Avec Début et Fin (jusqu'à <span id="k-jmax">30</span> jours, comme le Planning), la recherche couvre cette période pour tous les satellites cochés. Un clic sur une fenêtre ouvre ses informations ; cochez-en pour les planifier ou les exporter.</div>
+      <div class="petit aide" id="k-aide-plus" hidden>Avec Début et Fin (jusqu'à <span id="k-jmax">90</span> jours ; au-delà de 30, les éléments orbitaux vieillissent et le calcul est plus long), la recherche couvre cette période pour tous les satellites cochés. Un clic sur une fenêtre ouvre ses informations ; cochez-en pour les planifier ou les exporter.</div>
       <div class="etat" id="k-etat"></div>
     </div>
     <div class="carte k-sats-c" id="k-sats-c" hidden>
@@ -225,9 +225,13 @@ async function preparePlus() {
 // A saved field's value as an instant (the Planning's reading of its fields).
 function plInstant0(val) { const n = Date.parse(val + ':00Z'); return isNaN(n) ? NaN : n - plOff(n - plOff(n)); }
 function kUtc() { [['k-de', 'k-de-u'], ['k-a', 'k-a-u']].forEach(([i, u]) => { const t = plInstant(i); txt(u, isNaN(t) ? '' : plJourU(t) + ' ' + plHu(t) + ' UTC'); }); }
+// The satellites ticked first, then the ★ favourites, then by name. Ticking a box does not move its row: the order is taken when the list is drawn.
+function triSats(l, coches) {
+  return l.slice().sort((a, b) => (coches.has(b.catnum) - coches.has(a.catnum)) || (b.fav - a.fav) || a.nom.localeCompare(b.nom));
+}
 function kListe() {
   const q = v('k-cherche').toUpperCase().replace(/[^A-Z0-9]/g, '');
-  const l = kSats.slice().sort((a, b) => (b.fav - a.fav) || a.nom.localeCompare(b.nom)).filter(s => !q || s.nom.toUpperCase().replace(/[^A-Z0-9]/g, '').includes(q));
+  const l = triSats(kSats, kCoches).filter(s => !q || s.nom.toUpperCase().replace(/[^A-Z0-9]/g, '').includes(q));
   g('k-sats').innerHTML = l.map(s => '<label title="' + esc(s.nom) + '"><input type="checkbox" ' + (kCoches.has(s.catnum) ? 'checked ' : '') + 'onchange="kBascule(' + s.catnum + ',this.checked)">' +
     (s.fav ? '★ ' : '') + esc(s.nom) + '</label>').join('') || '<span class="petit">aucun satellite</span>';
   kNb();
@@ -247,7 +251,15 @@ function kChoix(k) {
 }
 /* « My » station when the page says it (the web site: any locator, its own field), else the station's own. */
 const skedIci = () => typeof skedMoi === 'function' ? skedMoi() : '';
+let kRecherche = '';   // id of the search under way (the server stops it on Cancel)
+function kOccupe(oui) { g('k-go').hidden = oui; g('k-annule').hidden = !oui; g('k-annule').disabled = false; }
+async function annuleSked() {
+  if (!kRecherche) return;
+  g('k-annule').disabled = true; txt('k-etat', 'annulation…');
+  try { await fetch('api/skeds/annule?id=' + kRecherche); } catch (x) {}
+}
 async function calculeSked() {
+  if (kRecherche) return;
   const loc = v('k-loc').toUpperCase(); if (!loc) return;
   try { localStorage.setItem('sked-loc', loc); } catch (x) {}
   const plus = kPlus();
@@ -261,17 +273,22 @@ async function calculeSked() {
     try { localStorage.setItem('sked-sats', JSON.stringify([...kCoches])); localStorage.setItem('sked-ind', v('k-ind').toUpperCase()); localStorage.setItem('sked-de', g('k-de').value); localStorage.setItem('sked-a', g('k-a').value); } catch (x) {}
     kPeriode = [de, a]; qp = '&de=' + de + '&a=' + a;
   }
-  txt('k-etat', 'calcul…');
+  const longue = plus && kPeriode && kPeriode[1] - kPeriode[0] > 30 * 86400000;
+  txt('k-etat', longue ? 'calcul d’une longue période, cela peut prendre un moment…' : 'calcul…');
   let j = null;
-  if (plus) { try { j = await (await fetch('api/skeds?catnums=' + [...kCoches].join(',') + '&loc=' + enc(loc) + '&minEl=' + enc(v('k-min')) + qp)).json(); } catch (x) {} }
+  kRecherche = plus ? Date.now().toString(36) + Math.random().toString(36).slice(2, 8) : '';
+  if (plus) kOccupe(true);
+  if (plus) { try { j = await (await fetch('api/skeds?id=' + kRecherche + '&catnums=' + [...kCoches].join(',') + '&loc=' + enc(loc) + '&minEl=' + enc(v('k-min')) + qp)).json(); } catch (x) {} }
   else try { j = await (await fetch('api/sked?catnum=' + g('k-sat').value + '&loc=' + enc(loc) + '&minEl=' + enc(v('k-min')) + skedIci())).json(); } catch (x) {}
+  if (plus) { kRecherche = ''; kOccupe(false); }
+  if (j && j.annule) { txt('k-etat', 'recherche annulée'); return; }
   if (!j || !j.ok) { txt('k-etat', j && j.erreur ? j.erreur : 'échec'); return; }
   K = j.fenetres;
   // One satellite asked: each window carries it, as when several are.
   const o = g('k-sat').selectedOptions[0];
   K.forEach(w => { if (!w.catnum) { w.catnum = +g('k-sat').value; w.sat = o ? o.textContent : ''; } });
   kLoc = loc; kSel = new Set();
-  txt('k-etat', K.length + ' fenêtre(s) commune(s)');
+  txt('k-etat', K.length + ' fenêtre(s) commune(s)' + (j.avertissement ? ' · ' + j.avertissement : ''));
   kRendListe();
   if (K.length) rejoueSked(0); else { g('k-anim').hidden = true; g('k-vide').hidden = false; KT = null; }
 }

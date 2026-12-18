@@ -85,7 +85,7 @@ class EmissionBandeEtroiteOptionsPcTest {
         k.b.reglage(mapOf("mode" to "cw", "lie" to "0"), local = true)
         k.b.cadranManuelHz = MonteeQo100.cadranParDefaut(MonteeQo100.Mode.CW)
         assertNull(k.b.appuie("page", false, "", false))
-        k.b.cw("page", mapOf("touche" to "1"))
+        k.b.cw("page", mapOf("touche" to "1"), true)
         val s = k.simules.last()
         repeat(4) { s.tire(ShortArray(2 * 4_096)) }
         assertTrue(s.rmsDbfs!! > -20.0)

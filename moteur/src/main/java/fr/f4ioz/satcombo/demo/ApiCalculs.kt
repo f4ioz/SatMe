@@ -62,13 +62,13 @@ object ApiCalculs {
 
     /**
      * The same for several satellites at once ([fr.f4ioz.satcombo.domain.PlanningSked]), all in time order;
-     * over the period [deMs]..[aMs] when given (the Planning's, 30 days at most), else the next 48 hours.
+     * over the period [deMs]..[aMs] when given (90 days at most, a warning past 30), else the next 48 hours.
      */
     fun skeds(p: PassPredictor, sats: List<TleEntry>, moi: Observer, locator: String, minElMoi: Double, minElAutre: Double, maintenant: Long,
-              deMs: Long = 0L, aMs: Long = 0L): List<FenetreSked>? {
+              deMs: Long = 0L, aMs: Long = 0L, annule: () -> Boolean = { false }): List<FenetreSked>? {
         val lui = fr.f4ioz.satcombo.domain.PlanningSked.correspondant(locator) ?: return null
         val ps = fr.f4ioz.satcombo.domain.PlanningSked
-        val l = if (deMs > 0L && aMs > deMs) ps.fenetresPeriode(p, sats, moi, lui.obs, minElMoi, minElAutre, deMs, aMs)
+        val l = if (deMs > 0L && aMs > deMs) ps.fenetresPeriode(p, sats, moi, lui.obs, minElMoi, minElAutre, deMs, aMs, annule)
             else ps.fenetres(p, sats, moi, lui.obs, minElMoi, minElAutre, maintenant)
         return l.map { f ->
             FenetreSked(f.deMs, f.aMs, f.moi.maxElevationDeg.toInt(), f.lui.maxElevationDeg.toInt(), f.azMoi, f.azLui, f.debutTrace, f.finTrace, f.catnum, f.satName)

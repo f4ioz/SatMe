@@ -1785,6 +1785,14 @@
    "fr": "Si le break-in du poste est coupé au moment d’envoyer : SatMe le met ainsi pour le message, puis le remet comme avant.",
    "en": "If the rig's break-in is off when sending: SatMe sets it so for the message, then puts it back as it was."
   },
+  "cw_manip_poste": {
+   "fr": "manipulateur interne du poste",
+   "en": "rig's internal keyer"
+  },
+  "cw_t_manip_poste": {
+   "fr": "Coché : la vitesse est envoyée au manipulateur du poste à la connexion et quand tu la changes (jamais en boucle). Décoché : le poste garde sa propre vitesse, SatMe n'y touche pas.",
+   "en": "Ticked: the speed is sent to the rig's keyer at connection and when you change it (never in a loop). Unticked: the rig keeps its own speed, SatMe does not touch it."
+  },
   "cw_t_bk_laisse": {
    "fr": "Coché : le break-in activé pour un message n’est pas remis comme avant à la fin.",
    "en": "Ticked: the break-in switched on for a message is not put back afterwards."
@@ -2312,6 +2320,42 @@
   "ap_avis_d": {
    "fr": "quand SatMe-PC change la fréquence ou le mode du poste (FT4, CW…) ; 0 : jamais ; un avertissement reste plus longtemps",
    "en": "when SatMe-PC changes the rig's frequency or mode (FT4, CW…); 0: never; a warning stays longer"
+  },
+  "cw_pal": {
+   "fr": "Palettes",
+   "en": "Paddles"
+  },
+  "cw_pal_b": {
+   "fr": "iambique B",
+   "en": "iambic B"
+  },
+  "cw_pal_a": {
+   "fr": "iambique A",
+   "en": "iambic A"
+  },
+  "cw_pal_pioche": {
+   "fr": "pioche",
+   "en": "straight key"
+  },
+  "cw_pal_inv": {
+   "fr": "inversées",
+   "en": "swapped"
+  },
+  "cw_t_pal_inv": {
+   "fr": "Points et traits échangés (gaucher, ou palettes montées à l’envers)",
+   "en": "Dots and dashes swapped (left-handed, or paddles wired the other way)"
+  },
+  "cw_pal_maintien": {
+   "fr": "Maintien",
+   "en": "Hold"
+  },
+  "cw_t_pal_maintien": {
+   "fr": "Break-in : l’émission reste tenue ce temps après la dernière marque, puis le PTT est rendu",
+   "en": "Break-in: transmission is held this long after the last mark, then the PTT is released"
+  },
+  "cw_pal_aide": {
+   "fr": "Palettes et pioche depuis la page (boutons · − Touche, ou Ctrl gauche / Ctrl droit) : par le Pluto (QO-100, mode CW), sur le PC de la station seulement. Avec l’IC-9700, la CW part en texte par son manipulateur interne : la clé se branche sur le poste.",
+   "en": "Paddles and straight key from the page (· − Key buttons, or left / right Ctrl): through the Pluto (QO-100, CW mode), on the station PC only. With the IC-9700, CW goes as text through its internal keyer: plug the key into the rig."
   }
  }
 }

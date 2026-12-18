@@ -161,8 +161,14 @@ class StationPc(
         get() = stockage.getBoolean(CLE_TX_RESEAU, false)
         set(v) { stockage.edit().putBoolean(CLE_TX_RESEAU, v).apply() }
 
+    /** « Prise en main complète à distance » (Réglages › Accès à distance): a logged-in remote page does what this PC's page does. */
+    val priseEnMain = PriseEnMainPc(stockage)
+
+    /** Transmitting over the network allowed now: the box, or the full remote control switched on. */
+    val txReseauEffectif: Boolean get() = txReseauAutorise || priseEnMain.active
+
     /** The IC-9700 on the network (Réglages › Poste › Liaison « Réseau »): the CAT's CI-V and a sound source. */
-    val icomReseau = fr.f4ioz.satcombo.cat.icomreseau.PosteIcomReseau(settings, emissionAutorisee = { txReseauAutorise })
+    val icomReseau = fr.f4ioz.satcombo.cat.icomreseau.PosteIcomReseau(settings, emissionAutorisee = { txReseauEffectif })
     /** The rigs driven as a pair, the phone's drivers: FT-817 / IC-705 (one each side), TS-2000, TH-D72. */
     private val paire = fr.f4ioz.satcombo.cat.Ft817Pair(ports)
     private val postePaire = fr.f4ioz.satcombo.cat.PosteCatPaire(paire)
@@ -1156,11 +1162,11 @@ class StationPc(
     }
 
     /** The windows of the next 48 hours both stations see any of [catnums] (the engine's [fr.f4ioz.satcombo.domain.PlanningSked]); null: not a square. */
-    suspend fun skeds(catnums: List<Int>, locator: String, minElAutre: Double, deMs: Long = 0L, aMs: Long = 0L): List<fr.f4ioz.satcombo.demo.ApiCalculs.FenetreSked>? = withContext(Dispatchers.Default) {
+    suspend fun skeds(catnums: List<Int>, locator: String, minElAutre: Double, deMs: Long = 0L, aMs: Long = 0L, annule: () -> Boolean = { false }): List<fr.f4ioz.satcombo.demo.ApiCalculs.FenetreSked>? = withContext(Dispatchers.Default) {
         val e = _etat.value
         val sats = catnums.distinct().mapNotNull { n -> e.satellites.firstOrNull { it.catalogNumber == n } }
         val a = e.observateur ?: return@withContext emptyList()
-        fr.f4ioz.satcombo.demo.ApiCalculs.skeds(predicteur, sats, a, locator, settings.minElevDeg.toDouble(), minElAutre, horloge(), deMs, aMs)
+        fr.f4ioz.satcombo.demo.ApiCalculs.skeds(predicteur, sats, a, locator, settings.minElevDeg.toDouble(), minElAutre, horloge(), deMs, aMs, annule)
     }
 
     private fun emetteursSked(): Map<Int, List<fr.f4ioz.satcombo.data.Transmitter>> = runCatching { catalogue.emetteursConnus(horloge()) }.getOrDefault(emptyMap())
@@ -1502,8 +1508,18 @@ class StationPc(
         val t = emetteurChoisi() ?: return
         val lo = t.downlinkLowHz ?: return
         val hi = t.downlinkHighHz ?: lo
-        val ici = _etat.value.repos ?: (lo + hi) / 2
-        change { copy(repos = (ici + dHz).coerceIn(minOf(lo, hi), maxOf(lo, hi))) }
+        change { copy(repos = fr.f4ioz.satcombo.domain.ReposPasseBande.deplace(lo, hi, repos, dHz)) }
+    }
+
+    /**
+     * The rest set at [hzSat] (the satellite's frame) in the passband: the on-screen slider's absolute tune, which cannot stack on a
+     * shift still on its way. The uplink follows through the Doppler loop (normal or inverting transponder), as for the dial.
+     */
+    fun accordeRepos(hzSat: Long) {
+        val t = emetteurChoisi() ?: return
+        val lo = t.downlinkLowHz ?: return
+        val hi = t.downlinkHighHz ?: lo
+        change { copy(repos = fr.f4ioz.satcombo.domain.ReposPasseBande.vers(lo, hi, hzSat)) }
     }
 
     fun maintien(on: Boolean) { if (!on && _etat.value.direct) quitteDirect() else change { copy(maintienDoppler = on) } }
@@ -2205,6 +2221,8 @@ class StationPc(
                 pauseCat(100, tourne)
             }
         }
+        // The keyer's speed brought to the rig once, now that the line is up (nothing when the keyer is not enabled here).
+        portee.launch { runCatching { poseVitesseCwAuPoste() } }
     }
 
     /** Woken when a sequence is queued ([entreDeuxTours]): the loop's pause does not hold it back. */
@@ -2895,18 +2913,38 @@ class StationPc(
     /** The frames of [cwPosteEnvoie], its guards passed: only it calls this (and the tests, on a simulated rig). */
     internal suspend fun texteCwEntreDeuxTours(texte: String, wpm: Int?): Boolean =
         entreDeuxTours(DELAI_TEXTE_CW_MS) {
-            // The speed only when it changed: the same value written by us less than [VITESSE_CW_FRAICHE_MS] ago on this
-            // connection is still the rig's (counted from the write itself, never prolonged by the messages that skip it).
-            if (wpm != null) {
-                val v = vitesseCwEcrite; val t = horlogeCat()
-                if (v == null || v.first != wpm || t - v.second > VITESSE_CW_FRAICHE_MS)
-                    vitesseCwEcrite = if (civ.reglevitesseCw(wpm)) wpm to t else null
-            }
+            // The speed only when the rig's keyer is enabled here and it is not the one already written on this connection
+            // ([VitesseManipPoste]): never refreshed by the clock, so the rig's own knob is not overruled between two messages.
+            if (wpm != null && fr.f4ioz.satcombo.cw.emission.VitesseManipPoste.aEcrire(cwManipActif(), wpm, vitesseCwEcrite))
+                vitesseCwEcrite = if (civ.reglevitesseCw(wpm)) fr.f4ioz.satcombo.cw.emission.RegleCw.wpm(wpm) else null
             civ.envoieMessageCw(texte)
         } == true
 
-    /** The CW speed SatMe wrote last ([texteCwEntreDeuxTours]) and when; forgotten on each connection. */
-    @Volatile private var vitesseCwEcrite: Pair<Int, Long>? = null
+    /** The CW speed SatMe wrote last ([texteCwEntreDeuxTours], [poseVitesseCwAuPoste]); forgotten on each connection. */
+    @Volatile private var vitesseCwEcrite: Int? = null
+
+    /** Whether the rig's own keyer is enabled here (the CW tab's box), and the speed chosen (WPM): set by the CW emission. */
+    @Volatile var cwManipActif: () -> Boolean = { true }
+    @Volatile var cwVitesseVoulue: () -> Int = { fr.f4ioz.satcombo.cw.emission.RegleCw.WPM_DEFAUT }
+
+    /**
+     * The keyer's speed brought to the rig, between two rounds: at the connection, and when the operator changes the speed or
+     * enables the keyer — and only then ([VitesseManipPoste]). Nothing when the keyer is not enabled, the speed is already the
+     * rig's, the rig cannot be keyed from here ([refusCwPoste]) or a text is going out. A setting: it keys nothing.
+     */
+    suspend fun poseVitesseCwAuPoste(): Boolean {
+        if (refusCwPoste() != null || texteCwTenu()) return false
+        return vitesseCwAuPosteDedans()
+    }
+
+    /** The write of [poseVitesseCwAuPoste], its guards passed (the tests, on a simulated rig, come here). */
+    internal suspend fun vitesseCwAuPosteDedans(): Boolean {
+        val v = cwVitesseVoulue()
+        if (!fr.f4ioz.satcombo.cw.emission.VitesseManipPoste.aEcrire(cwManipActif(), v, vitesseCwEcrite)) return false
+        return entreDeuxTours(DELAI_TEXTE_CW_MS) {
+            if (civ.reglevitesseCw(v)) { vitesseCwEcrite = fr.f4ioz.satcombo.cw.emission.RegleCw.wpm(v); true } else false
+        } == true
+    }
 
     /** STOP: the rig's CW message cut, then the PTT released. Always tried, never refused. */
     suspend fun cwPosteArrete() {
@@ -3616,8 +3654,6 @@ class StationPc(
         const val ECOUTE_GENESIS_HZ = -300L
         /** How long a piece of CW text waits for its turn between two Doppler rounds before it is refused ([cwPosteEnvoie]). */
         const val DELAI_TEXTE_CW_MS = 2_000L
-        /** The CW speed SatMe wrote is taken as the rig's this long (ms): a knob turned meanwhile is caught at the next write. */
-        const val VITESSE_CW_FRAICHE_MS = 30_000L
         /** The rigs the PC drives: the Icom family on CI-V, the pairs (TS-2000, FT-817 / IC-705, TH-D72), and simulators. */
         val MODELES = listOf("IC9700", "IC9100", "IC910", "TS2000", "PAIRE", "THD72", "SIM", "TS2000SIM")
         /** Driven as a pair: each leg its own rig or VFO. */

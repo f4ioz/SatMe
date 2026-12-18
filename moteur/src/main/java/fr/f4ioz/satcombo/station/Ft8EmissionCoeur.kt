@@ -262,7 +262,7 @@ open class Ft8EmissionCoeur(
 
     /** [indicatif] is the station of the contact under way or just ended (not yet replaced by another). */
     private fun partenaireDuContact(indicatif: String): Boolean =
-        qso.etape != Ft8Qso.Etape.REPOS && qso.partenaire?.let { Pileup.base(it) == Pileup.base(indicatif) } == true
+        qso.etape != Ft8Qso.Etape.REPOS && Ft8Qso.memeStation(qso.partenaire, indicatif)
 
     /**
      * An automation (the answer to a caller) left [indicatif] alone because it was already worked on this pass: one journal line and a
@@ -297,7 +297,7 @@ open class Ft8EmissionCoeur(
         val lignes = recus(t, pilePurge + 2)
         // In a contact or a CQ, our own slots hold our own signal coming back: only the other slots count.
         return Pileup.appelants(lignes, moi()) { enQso && it.pair == qso.pair }
-            .filter { a -> !enQso || qso.partenaire?.let { Pileup.base(it) != Pileup.base(a.indicatif) } != false }
+            .filter { a -> !enQso || qso.partenaire?.let { !Ft8Qso.memeStation(it, a.indicatif) } != false }
     }
 
     /** The stations calling now, best first (not the partner of the contact under way). */
@@ -964,7 +964,7 @@ open class Ft8EmissionCoeur(
         val lui = r.appelant
         if (lui != null && !sansAttente && !qso.pourMoi(r) && Ft8Qso.base(lui) != Ft8Qso.base(qso.moi) &&
             attente?.let { Pileup.base(it.indicatif) == Pileup.base(lui) } != true &&
-            !(qso.partenaire?.let { Pileup.base(it) == Pileup.base(lui) } == true && qso.etape != Ft8Qso.Etape.REPOS)) {
+            !(Ft8Qso.memeStation(qso.partenaire, lui) && qso.etape != Ft8Qso.Etape.REPOS)) {
             occupation(lui, t)?.let { c ->
                 attente = Attente(lui, r.locator?.take(4)?.takeIf { LocatorPartenaire.valide(it) }, c.avec, t, r.snrDb, r.frequenceHz, r.tranche, r.pair, ft8.mode)
                 dit(t, "$lui est en contact avec ${c.avec} : appel en attente de la fin de son contact")

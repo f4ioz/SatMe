@@ -135,6 +135,9 @@ object ApiRadio {
         val t = texte.trim().split(Regex("\\s+")).map { it.removePrefix("<").removeSuffix(">") }.filter { it.isNotEmpty() }
         if (t.isEmpty()) return Triple(null, null, null)
         val carre = t.last().takeIf { t.size >= 3 && CARRE.matches(it) && it != "RR73" }
+        // « LY1R 73 » (a free text): LY1R signs off to nobody; « 73 » is no caller.
+        if (t.size == 2 && t[0] != "CQ" && fr.f4ioz.satcombo.domain.Ft8Qso.estFinLibre(t[1]))
+            return Triple(t[0].takeIf { fr.f4ioz.satcombo.domain.Ft8Qso.estIndicatif(it) }, null, null)
         return if (t[0] == "CQ") {
             // "CQ DX F4IOZ JN18": the word after CQ is a direction when a callsign follows it.
             val reste = t.drop(1).let { r -> if (r.size >= 2 && (r[0].length <= 4 && r[0].all { it.isLetter() } || r[0].all { it.isDigit() })) r.drop(1) else r }
@@ -175,7 +178,10 @@ object ApiRadio {
             .put("basse", basseHz).put("haute", hauteHz)
             .put("cascade", JSONArray(cascade.map { java.util.Base64.getEncoder().encodeToString(it) }))
             .put("spectre", JSONArray(spectre.map { Math.round(it * 100) / 100.0 }))
-            .put("entendus", JSONArray(entendus.take(400).map { e ->
+            .put("entendus", JSONArray(entendus.take(400).map { e0 ->
+                // A sign-off taken for a callsign (« 73 » of a free text) is no station: neither new nor worked.
+                val e = if (e0.appelant == null || fr.f4ioz.satcombo.domain.Ft8Qso.estIndicatif(e0.appelant)) e0
+                    else Ligne(e0.tranche, e0.texte, null, e0.appele, e0.locator, e0.frequenceHz, e0.rapportDb, e0.decalageS, e0.mode)
                 val ll = e.locator?.let { fr.f4ioz.satcombo.location.Maidenhead.centre(it) }
                 JSONObject().put("t", e.tranche).put("texte", e.texte).put("de", e.appelant ?: "").put("a", e.appele ?: "")
                     .put("loc", e.locator ?: "").put("hz", e.frequenceHz).put("db", e.rapportDb).put("dt", Math.round(e.decalageS * 10) / 10.0)

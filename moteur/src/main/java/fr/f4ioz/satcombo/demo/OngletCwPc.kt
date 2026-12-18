@@ -240,7 +240,8 @@ object OngletCwPc {
             <label class="petit" style="margin-left:auto"><input type="checkbox" id="cw2-side" onchange="cw2Regle('sidetone=' + (this.checked ? 1 : 0))" checked> <span data-apt="cw_sidetone">écoute de contrôle</span></label>
             <label class="petit" title="Décale la note de contrôle du PC : positif = plus tard, négatif = plus tôt (0 par défaut). Pour la caler sur ce que tu entends du poste." data-aptt="cw_t_note_ms"><span data-apt="cw_note_ms">retard de la note (ms)</span> <input id="cw2-note-ms" type="number" min="-500" max="500" step="10" style="max-width:64px" onchange="cw2NoteRegle(this.value)"></label></div>
           <div class="ligne"><span class="petit" data-apt="cw_vitesse">Vitesse</span><input type="range" id="cw2-v" min="5" max="50" value="18" style="flex:1" oninput="g('cw2-vv').textContent = this.value" onchange="cw2Regle('wpm=' + this.value)"><span class="petit"><b id="cw2-vv">18</b> WPM</span>
-            <button type="button" id="cw2-meme-v" hidden onclick="cw2MemeVitesse()" title="Reprend la vitesse mesurée de la station choisie pour ma vitesse d’émission (un réglage, rien n’est émis)" data-aptt="cw_t_meme_v"></button></div>
+            <button type="button" id="cw2-meme-v" hidden onclick="cw2MemeVitesse()" title="Reprend la vitesse mesurée de la station choisie pour ma vitesse d’émission (un réglage, rien n’est émis)" data-aptt="cw_t_meme_v"></button>
+            <label class="petit" style="margin-left:auto" title="Coché : la vitesse est envoyée au manipulateur du poste à la connexion et quand tu la changes (jamais en boucle). Décoché : le poste garde sa propre vitesse, SatMe n'y touche pas." data-aptt="cw_t_manip_poste"><input type="checkbox" id="cw2-manip" onchange="cw2Regle('manip=' + (this.checked ? 1 : 0))" checked> <span data-apt="cw_manip_poste">manipulateur interne du poste</span></label></div>
           <div class="ligne"><span class="petit" data-apt="cw_duree_max">Durée max. par message</span>
             <select id="cw2-dmax" style="flex:none" onchange="cw2Regle('duree=' + this.value)"><option value="15">15 s</option><option value="30">30 s</option><option value="60">60 s</option><option value="120">120 s</option><option value="180">180 s</option></select>
             <label class="petit" style="margin-left:auto" title="Simulation : aucun octet n’est envoyé au poste ; la manipulation est seulement comptée et entendue dans la page." data-aptt="cw_t_sim"><input type="checkbox" id="cw2-sim" onchange="cw2Sim(this.checked)" checked> <span data-apt="cw_simulation">simulation</span></label></div>
@@ -252,6 +253,10 @@ object OngletCwPc {
             <div class="petit aide" data-apt="cw_son_aide">Pour la CW envoyée en tonalité (son du poste en BLU, Pluto QO-100) : des fronts adoucis contre les claquements, et le poids des signes. Le manipulateur du poste (CI-V) garde ses propres réglages.</div>
             <div class="ligne"><span class="petit" data-apt="cw_son_rampe">Fronts</span><input type="range" id="cw2-son-r" min="2" max="10" step="0.5" value="5" style="flex:1" oninput="txt('cw2-son-rv', this.value + ' ms')" onchange="cw2Regle('rampe=' + this.value)"><b class="petit" id="cw2-son-rv" style="min-width:48px">5 ms</b></div>
             <div class="ligne"><span class="petit" data-apt="cw_son_poids">Poids</span><input type="range" id="cw2-son-p" min="30" max="70" step="1" value="50" style="flex:1" oninput="txt('cw2-son-pv', this.value + ' %')" onchange="cw2Regle('poids=' + this.value)"><b class="petit" id="cw2-son-pv" style="min-width:48px">50 %</b></div>
+            <div class="ligne"><span class="petit" data-apt="cw_pal">Palettes</span><select id="cw2-pal" style="flex:none" onchange="cw2Regle('palettes=' + this.value)"><option value="B" data-apt="cw_pal_b">iambique B</option><option value="A" data-apt="cw_pal_a">iambique A</option><option value="pioche" data-apt="cw_pal_pioche">pioche</option></select>
+              <label class="petit" title="Points et traits échangés (gaucher, ou palettes montées à l’envers)" data-aptt="cw_t_pal_inv"><input type="checkbox" id="cw2-pal-inv" onchange="cw2Regle('inverse=' + (this.checked ? 1 : 0))"> <span data-apt="cw_pal_inv">inversées</span></label></div>
+            <div class="ligne"><span class="petit" data-apt="cw_pal_maintien" title="Break-in : l’émission reste tenue ce temps après la dernière marque, puis le PTT est rendu" data-aptt="cw_t_pal_maintien">Maintien</span><input type="range" id="cw2-pal-m" min="50" max="2000" step="50" value="600" style="flex:1" oninput="txt('cw2-pal-mv', this.value + ' ms')" onchange="cw2Regle('maintien=' + this.value)"><b class="petit" id="cw2-pal-mv" style="min-width:48px">600 ms</b></div>
+            <div class="petit aide" data-apt="cw_pal_aide">Palettes et pioche depuis la page (boutons · − Touche, ou Ctrl gauche / Ctrl droit) : par le Pluto (QO-100, mode CW), sur le PC de la station seulement. Avec l’IC-9700, la CW part en texte par son manipulateur interne : la clé se branche sur le poste.</div>
             <div class="ligne"><span class="petit" id="cw2-son-info"></span><button type="button" style="margin-left:auto" onclick="f8sonOuvre()" title="Le niveau envoyé, l’ALC et la puissance du poste, et « Pourquoi pas de modulation ? »" data-aptt="cw_t_son_reglage" data-apt="cw_son_reglage">🎚 Réglage du son d’émission…</button></div>
           </details>
           <div class="cwp-barre" id="cw2-barre" hidden><i id="cw2-bar"></i></div>
@@ -577,6 +582,7 @@ function cw2RendTx() {
   if (document.activeElement !== g('cw2-v')) { g('cw2-v').value = t.wpm; txt('cw2-vv', String(t.wpm)); }
   if (document.activeElement !== g('cw2-dmax')) g('cw2-dmax').value = String(t.dureeMaxS);
   g('cw2-sim').checked = !!t.simulation; g('cw2-side').checked = !!t.sidetone;
+  g('cw2-manip').checked = t.manipPoste !== false;
   const lui = g('cw2-call');
   // The memories F1..F8 (the key of the same name when this tab is shown).
   const mac = g('cw2-macros'), cle = t.memoires.map(m => m.nom + '|' + m.texte).join('~') + e;
@@ -619,6 +625,12 @@ function cw2RendSon(t) {
   if (document.activeElement !== r) { r.value = s.rampe; txt('cw2-son-rv', s.rampe + ' ms'); }
   if (document.activeElement !== p) { p.value = s.poids; txt('cw2-son-pv', s.poids + ' %'); }
   txt('cw2-son-info', cw2T('son_rapport', 'point/espace') + ' ' + s.rapport);
+  // The paddles from the page (the tone ways): iambic A/B or a straight key, swapped, the break-in's hold.
+  const pl = t.palettes; if (!pl) return;
+  const ps = g('cw2-pal'), pi = g('cw2-pal-inv'), pm = g('cw2-pal-m');
+  if (document.activeElement !== ps) ps.value = pl.mode;
+  pi.checked = !!pl.inverse;
+  if (document.activeElement !== pm) { pm.value = pl.maintien; txt('cw2-pal-mv', pl.maintien + ' ms'); }
 }
 /** « Écho de soi »: the verdict of the last message (provisional while it goes out) and the pass's count. Listening only. */
 function cw2RendEcho() {

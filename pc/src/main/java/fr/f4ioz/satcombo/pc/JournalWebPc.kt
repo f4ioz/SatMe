@@ -16,6 +16,7 @@ import fr.f4ioz.satcombo.demo.PageJournal
 import fr.f4ioz.satcombo.demo.ReponseWeb
 import fr.f4ioz.satcombo.domain.CadreSstv
 import fr.f4ioz.satcombo.domain.Doppler
+import fr.f4ioz.satcombo.domain.EnveloppeAudio
 import fr.f4ioz.satcombo.domain.JournalFt
 import fr.f4ioz.satcombo.domain.JournalPassage
 import fr.f4ioz.satcombo.domain.LiaisonsFt
@@ -524,6 +525,13 @@ class JournalWebPc(private val j: JournalPc, private val station: StationPc, pri
                 val e = j.passage(p("id")) ?: return NON
                 val m = j.morceaux(e).getOrNull(p("n").toIntOrNull() ?: -1) ?: return NON
                 ReponseWeb("200 OK", "audio/wav", fichier = m.f)
+            }
+            // The audio explorer: a recording's shape (min/max pairs, never the WAV) and what is known of the pass, in one answer.
+            // « de » / « a » (ms from the recording's start): a zoom asks the same recording again, finer.
+            "/audio/explore" -> {
+                val e = j.passage(p("id")) ?: return NON
+                val m = j.morceaux(e).getOrNull(p("n").toIntOrNull() ?: -1) ?: return NON
+                json(explorationAudio(e, m, p("de").toLongOrNull() ?: 0L, p("a").toLongOrNull() ?: m.dureeMs, p("b").toIntOrNull() ?: 1600))
             }
             // With the pass (id): the version its pictures show (as received, corrected, fused).
             "/image" -> {
@@ -1069,6 +1077,53 @@ class JournalWebPc(private val j: JournalPc, private val station: StationPc, pri
 
     /** The SSTV picture's place sent with a request ("auto": by itself), else the one kept. */
     private fun cadreSstv(v: String): CadreSstv? = if (v.isBlank()) CadreSstv.lit(s.journalCadreSstv) else CadreSstv.lit(v)
+
+    /** The shapes already worked out for the whole of a recording (kept in memory only: nothing is written beside the sound). */
+    private val formes = object : LinkedHashMap<String, EnveloppeAudio.Resultat>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, EnveloppeAudio.Resultat>?) = size > 12
+    }
+
+    /** The recording's envelope over [deMs, aMs) in [cases] cases, as the audio explorer's answer, with the pass's markers. */
+    private fun explorationAudio(e: JournalPassage.Entree, m: fr.f4ioz.satcombo.domain.SonPassage.Morceau, deMs: Long, aMs: Long, cases: Int): String {
+        val nb = cases.coerceIn(100, 4000)
+        val de = deMs.coerceIn(0L, m.dureeMs); val a = aMs.coerceIn(de + 1L, maxOf(m.dureeMs, de + 1L))
+        val cle = "${m.f.path}|${m.f.length()}|${m.f.lastModified()}|$de|$a|$nb"
+        val forme = synchronized(formes) { formes[cle] } ?: run {
+            var mesure: EnveloppeAudio.Mesure? = null
+            JournalPc.decodeur.decode(m.f) { pcm, n, rate -> (mesure ?: EnveloppeAudio.Mesure(rate, de, a, nb).also { mesure = it }).ajoute(pcm, n) }
+            (mesure?.resultat() ?: EnveloppeAudio.Mesure(1000, 0, 1, nb).resultat()).also { synchronized(formes) { formes[cle] = it } }
+        }
+        return "{\"ok\":true,\"o\":${m.origine},\"du\":${m.dureeMs},\"de\":$de,\"a\":$a,${EnveloppeAudio.json(forme)},\"marques\":" +
+            marquesAudio(e, m.origine, m.origine + m.dureeMs).joinToString(",", "[", "]") + "}"
+    }
+
+    /**
+     * What is already known of the pass and falls inside [debut, fin) (absolute ms), as { k, de, a, l }: the pass's AOS, closest
+     * point and LOS, the digital zones and the FT4/FT8 messages, the contacts, APRS frames, SSTV pictures and bookmarks, the
+     * moments the station transmitted, and where a voice was heard.
+     */
+    private fun marquesAudio(e: JournalPassage.Entree, debut: Long, fin: Long): List<String> {
+        val l = ArrayList<Pair<Long, String>>()
+        fun ajoute(k: String, de: Long, a: Long, texte: String) {
+            if (a < debut || de > fin) return
+            l += de to "{\"k\":\"$k\",\"de\":$de,\"a\":$a,\"l\":\"${js(texte.take(60))}\"}"
+        }
+        ajoute("aos", e.debutMs, e.debutMs, "AOS")
+        e.points.maxByOrNull { it.el }?.takeIf { it.el > 0.0 }?.let { ajoute("tca", it.tMs, it.tMs, "TCA " + Math.round(it.el) + "°") }
+        ajoute("los", e.finMs, e.finMs, "LOS")
+        runCatching { j.marques(j.liens(e)) }.getOrDefault(emptyList()).forEach { mq ->
+            ajoute(mq.type.name.lowercase(), mq.debutMs, maxOf(mq.finMs, mq.debutMs), mq.texte)
+        }
+        runCatching { j.zones(e) }.getOrDefault(emptyList()).forEach { z ->
+            if (z.mode == "PHONIE") ajoute("phonie", z.debutMs, z.finMs, z.libelle) else ajoute("num", z.debutMs, z.finMs, z.libelle)
+        }
+        runCatching { j.ft.duPassage(e) }.getOrDefault(emptyList()).take(600).forEach { d ->
+            ajoute("ft", d.tMs, d.tMs + 13_000L, d.mode + " " + (d.appelant ?: d.message))
+        }
+        e.emissions.forEach { ajoute("tx", it.deMs, it.aMs, "TX") }
+        runCatching { zonesParole(listOf(e)) }.getOrDefault(emptyList()).forEach { ajoute("parole", it.first, it.last, "") }
+        return l.sortedBy { it.first }.map { it.second }
+    }
 
     private fun idsDe(p: (String) -> String) = p("ids").split(',').map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(150)
         .mapNotNull { j.passage(it) }.sortedBy { it.debutMs }

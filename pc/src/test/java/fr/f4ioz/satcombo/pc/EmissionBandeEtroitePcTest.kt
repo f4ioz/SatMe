@@ -227,8 +227,8 @@ class EmissionBandeEtroitePcTest {
         k.b.charge = false
         assertNull(k.b.appuie("page", false, "", true))
         // The key, by the holder only.
-        assertFalse(k.b.cw("autre", mapOf("touche" to "1")).getBoolean("ok"))
-        assertTrue(k.b.cw("page", mapOf("touche" to "1")).getBoolean("ok"))
+        assertFalse(k.b.cw("autre", mapOf("touche" to "1"), true).getBoolean("ok"))
+        assertTrue(k.b.cw("page", mapOf("touche" to "1"), true).getBoolean("ok"))
         // Our carrier heard 2.4 kHz high on the downlink: about 1 ppm.
         val attendu = Qo100.descenteDepuisMontee(2_400_025_700L)
         k.signaux = listOf(SignalQo100(1, attendu + 2_400, 50, ClasseQo100.CW, 0.9, 0, 100, 20.0, ""),

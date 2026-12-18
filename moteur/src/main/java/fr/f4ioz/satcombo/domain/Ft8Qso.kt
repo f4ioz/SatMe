@@ -190,7 +190,7 @@ class Ft8Qso(moi: String = "", carre: String = "") {
         // reports are kept. Starting afresh here wiped the report received and replaced ours by its RR73's SNR (KB2M, 16/11).
         // Same for its sign-off (RR73, RRR, 73) once the contact is over and not yet logged: the click must not wipe the contact offered to the
         // log with both reports (a click on the partner's 73 started afresh and lost them). Its RR73 repeated asks for our 73 again.
-        val memePartenaire = partenaire?.let { base(it) == base(lui) } == true && etape != Etape.REPOS
+        val memePartenaire = memeStation(partenaire, lui) && etape != Etape.REPOS
         val cloture = bout(r.texte) is Bout.Accuse
         // Its R-report again after our RR73 (it did not hear it): the same contact, our RR73 proposed again, never a new contact noted twice (DÉFAUT 3).
         val rRapportRepete = bout(r.texte) is Bout.RRapport && rr73Envoye && !fin73 && etape == Etape.FINI
@@ -262,7 +262,8 @@ class Ft8Qso(moi: String = "", carre: String = "") {
         // Only the other slots: ours hold, on a satellite, our own signal coming back.
         val pourMoi = nouvelles.filter { pourMoi(it) && it.pair != pair }
         val p = partenaire
-        val r = if (p != null) pourMoi.firstOrNull { it.appelant != null && base(it.appelant) == base(p) }
+        // The partner's home call alone counts as the partner (its full call stays for our messages and the log); another compound form does not.
+        val r = if (p != null) pourMoi.firstOrNull { memeStation(p, it.appelant) }
             else if (etape == Etape.CQ) pourMoi.filter { it.appelant != null }.let { c -> departage?.let { d -> d(c) } ?: if (departage == null) c.firstOrNull() else null } else null
         r ?: return false
         if (p == null) {
@@ -443,6 +444,38 @@ class Ft8Qso(moi: String = "", carre: String = "") {
         fun borne(db: Int): Int = db.coerceIn(Ft8Pliage.RAPPORT_MIN, Ft8Pliage.RAPPORT_MAX)
 
         fun base(c: String): String = Ft8Veille.base(c.removePrefix("<").removeSuffix(">"))
+
+        private fun nu(c: String?): String = c.orEmpty().trim().removePrefix("<").removeSuffix(">").uppercase()
+
+        /**
+         * [entendu] is the station worked as [partenaire]: the same callsign, or one of the two is the other's home call alone. A station
+         * on a compound callsign often answers with its home call only (« F4IOZ R1CR -11 » while worked as SM/R1CR), and the log keeps the
+         * full one. Two different compound forms are two stations: EA8/R1CR does not take a contact with SM/R1CR, nor F5ABC/M one with F5ABC/P.
+         */
+        fun memeStation(partenaire: String?, entendu: String?): Boolean {
+            val a = nu(partenaire); val b = nu(entendu)
+            if (a.isEmpty() || b.isEmpty() || a == "..." || b == "...") return false
+            if (a == b) return true
+            if (base(a) != base(b)) return false
+            return '/' !in a || '/' !in b
+        }
+
+        private val SIGNATURES = setOf("73", "RR73", "RRR", "TNX", "TU", "GL", "CQ", "DE", "QRZ")
+        private val RAPPORT_MOT = Regex("R?[+-]\\d{1,2}")
+
+        /**
+         * [mot] can name a station on the air: letters and at least one digit, an optional '/', 3 to 13 characters; never a sign-off nor a
+         * report (« 73 », « RR73 », « RRR », « -05 », « R+03 »). A free text « LY1R 73 » must not make a station called « 73 » (nor « RR73 »).
+         */
+        fun estIndicatif(mot: String?): Boolean {
+            val c = nu(mot)
+            if (c.length !in 3..13 || c in SIGNATURES || RAPPORT_MOT.matches(c)) return false
+            if (c.any { !(it in 'A'..'Z' || it in '0'..'9' || it == '/') }) return false
+            return c.any { it in 'A'..'Z' } && c.any { it in '0'..'9' }
+        }
+
+        /** [mot] ends a two-word free text a station sends to nobody (« LY1R 73 », « LY1R RR73 », « LY1R -05 »): a sign-off or a report. */
+        fun estFinLibre(mot: String): Boolean = mot.trim().uppercase().let { it == "73" || it == "RR73" || it == "RRR" || RAPPORT_MOT.matches(it) }
 
         // ----------------------------------------------------------- slots and timing
 
