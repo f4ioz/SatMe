@@ -4,9 +4,13 @@
 
 SatMe-PC suit les satellites radioamateurs depuis votre ordinateur (Linux, Windows, Raspberry Pi) : passages, pointage, Doppler, carnet de trafic, décodage SSTV / SSDV / FT8 / APRS / télémesure / CW en réception, DATV QO-100. Il s'utilise dans le navigateur, sur ce PC ou sur votre réseau. Une application Android existe aussi : [Google Play](https://play.google.com/store/apps/details?id=fr.f4ioz.satcombo).
 
-## Dernière version : 2026.12.10
+## Dernière version : 2026.12.11
 
-- **Nouveau dans la 2026.12.10 : FT4/FT8 en émission automatique fiabilisé** : réponse au créneau suivant, 73 renvoyé si la station ne l'a pas reçu, CQ d'un nouveau pays ou locator appelé tout seul, pause visible avec « Reprendre l'auto ». La fiche QRZ.com du correspondant (photo, nom, QTH) s'affiche dans la fenêtre « QSO en cours ». SatMe-PC ne grossit plus en mémoire au fil des heures.
+- **Nouveau dans la 2026.12.11 : prise en main complète à distance** : un bouton dans Réglages › Accès à distance donne à une page connectée par mot de passe tout ce que fait la page du PC de la station (émission, automatismes, réglages), avec un bandeau rouge visible partout et les garde-fous conservés.
+- **Explorateur audio** dans le Journal : la forme d'onde d'un enregistrement de passage, avec lecture, zoom et des repères (AOS/LOS, QSO, décodages FT4/FT8, APRS, SSTV, phonie, émissions).
+- **CW** : palettes et pioche depuis la page (iambique A/B, poids, break-in), et la vitesse du manipulateur du poste envoyée seulement quand elle change.
+- **Suivi** : un curseur pour se déplacer dans le transpondeur. **Rotor** : arrêt propre d'un rotor réseau (rotctld) et garde de butée. **Carnet** : noms LoTW d'AO-7 et de QMR-KWT-2. **Skeds** : recherche jusqu'à 90 jours, annulable.
+- **Dans la 2026.12.10 : FT4/FT8 en émission automatique fiabilisé** : réponse au créneau suivant, 73 renvoyé si la station ne l'a pas reçu, CQ d'un nouveau pays ou locator appelé tout seul, pause visible avec « Reprendre l'auto ». La fiche QRZ.com du correspondant (photo, nom, QTH) s'affiche dans la fenêtre « QSO en cours ». SatMe-PC ne grossit plus en mémoire au fil des heures.
 - **Dans la 2026.12.9 : l’APRS se lance d’un bouton** en haut de son onglet, avec l’état du décodeur à côté ; le bouton du mode direct est aussi dans les onglets FT8/FT4 et APRS.
 - **Dans la 2026.12.8 : un mode « Direct (sans satellite) »** : pour trafiquer en terrestre avec le poste, en dépannage, sans suivre un satellite : CW avec son décodeur et le skimmer, FT4/FT8, et une trame APRS au clic.
 - **Le poste suit le module** : lancer l'écoute FT4 met le poste sur la fréquence FT4 du satellite (RS-44 par exemple), en USB-D / LSB-D ; l'arrêter revient au transpondeur en USB / LSB. Pareil pour la CW. Une petite fenêtre de 2 s (durée réglable) dit ce qui a été fait.
@@ -28,7 +32,7 @@ SatMe-PC suit les satellites radioamateurs depuis votre ordinateur (Linux, Windo
 - **Carnet** : saisie plus rapide au clavier et export Cabrillo.
 - Dans la 2026.12.4 : **la CW en émission**, le bilan FT4 / FT8 après chaque passage et la reprise d'un QSO interrompu.
 
-Le détail est dans la [page de la version](https://github.com/f4ioz/SatMe/releases/tag/satme-pc-2026.12.10).
+Le détail est dans la [page de la version](https://github.com/f4ioz/SatMe/releases/tag/satme-pc-2026.12.11).
 
 ### En images
 
@@ -99,9 +103,13 @@ Olivier Gouyen, **F4IOZ** : [f4ioz.fr](https://f4ioz.fr) · [Issues](https://git
 
 SatMe-PC tracks amateur radio satellites from your computer (Linux, Windows, Raspberry Pi): passes, pointing, Doppler, logbook, and receive-only decoding of SSTV / SSDV / FT8 / APRS / telemetry / CW, plus QO-100 DATV. It runs in your browser, on this PC or across your network. An Android app exists too: [Google Play](https://play.google.com/store/apps/details?id=fr.f4ioz.satcombo).
 
-### Latest version: 2026.12.10
+### Latest version: 2026.12.11
 
-- **New in 2026.12.10: more reliable automatic FT4/FT8 transmission**: answer in the next slot, 73 sent again when the station did not get it, a CQ from a new country or square called by itself, a visible pause with « Reprendre l'auto ». The partner's QRZ.com record (photo, name, town) shows in the « QSO en cours » window. SatMe-PC no longer grows in memory over the hours.
+- **New in 2026.12.11: full remote control**: a button in Settings › Remote access gives a password-protected remote page everything the station PC's page can do (transmitting, automations, settings), with a red banner shown everywhere and the safety limits kept.
+- **Audio explorer** in the Journal: the waveform of a pass recording, with playback, zoom and markers (AOS/LOS, QSOs, FT4/FT8 decodes, APRS, SSTV, voice, transmissions).
+- **CW**: paddles and straight key from the page (iambic A/B, weight, break-in), and the rig keyer's speed sent only when it changes.
+- **Track**: a slider to move through the transponder. **Rotator**: clean stop of a network rotator (rotctld) and an end-stop guard. **Log**: LoTW names for AO-7 and QMR-KWT-2. **Skeds**: searches up to 90 days, with cancel.
+- **In 2026.12.10: more reliable automatic FT4/FT8 transmission**: answer in the next slot, 73 sent again when the station did not get it, a CQ from a new country or square called by itself, a visible pause with « Reprendre l'auto ». The partner's QRZ.com record (photo, name, town) shows in the « QSO en cours » window. SatMe-PC no longer grows in memory over the hours.
 - **In 2026.12.9: APRS starts from one button** at the top of its tab, with the decoder's state beside it; the direct-mode button is also in the FT8/FT4 and APRS tabs.
 - **In 2026.12.8: a "Direct (no satellite)" mode**: work terrestrial stations with the rig, as a fallback, without following a satellite: CW with its decoder and the skimmer, FT4/FT8, and one APRS frame per click.
 - **The rig follows the module**: starting FT4 listening puts the rig on the satellite's FT4 frequency (RS-44 for instance), in USB-D / LSB-D; stopping it goes back to the transponder in USB / LSB. The same for CW. A small 2 s window (adjustable) says what was done.
@@ -123,7 +131,7 @@ SatMe-PC tracks amateur radio satellites from your computer (Linux, Windows, Ras
 - **Logbook**: faster keyboard entry and Cabrillo export.
 - In 2026.12.4: **CW transmit**, the FT4 / FT8 summary after each pass, and one click to resume an interrupted QSO.
 
-Details are on the [release page](https://github.com/f4ioz/SatMe/releases/tag/satme-pc-2026.12.10).
+Details are on the [release page](https://github.com/f4ioz/SatMe/releases/tag/satme-pc-2026.12.11).
 
 ### In pictures
 
