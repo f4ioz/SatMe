@@ -4,35 +4,18 @@
 
 SatMe-PC suit les satellites radioamateurs depuis votre ordinateur (Linux, Windows, Raspberry Pi) : passages, pointage, Doppler, carnet de trafic, décodage SSTV / SSDV / FT8 / APRS / télémesure / CW en réception, DATV QO-100. Il s'utilise dans le navigateur, sur ce PC ou sur votre réseau. Une application Android existe aussi : [Google Play](https://play.google.com/store/apps/details?id=fr.f4ioz.satcombo).
 
-## Dernière version : 2026.12.11
+## Dernière version
 
-- **Nouveau dans la 2026.12.11 : prise en main complète à distance** : un bouton dans Réglages › Accès à distance donne à une page connectée par mot de passe tout ce que fait la page du PC de la station (émission, automatismes, réglages), avec un bandeau rouge visible partout et les garde-fous conservés.
-- **Explorateur audio** dans le Journal : la forme d'onde d'un enregistrement de passage, avec lecture, zoom et des repères (AOS/LOS, QSO, décodages FT4/FT8, APRS, SSTV, phonie, émissions).
-- **CW** : palettes et pioche depuis la page (iambique A/B, poids, break-in), et la vitesse du manipulateur du poste envoyée seulement quand elle change.
-- **Suivi** : un curseur pour se déplacer dans le transpondeur. **Rotor** : arrêt propre d'un rotor réseau (rotctld) et garde de butée. **Carnet** : noms LoTW d'AO-7 et de QMR-KWT-2. **Skeds** : recherche jusqu'à 90 jours, annulable.
-- **Dans la 2026.12.10 : FT4/FT8 en émission automatique fiabilisé** : réponse au créneau suivant, 73 renvoyé si la station ne l'a pas reçu, CQ d'un nouveau pays ou locator appelé tout seul, pause visible avec « Reprendre l'auto ». La fiche QRZ.com du correspondant (photo, nom, QTH) s'affiche dans la fenêtre « QSO en cours ». SatMe-PC ne grossit plus en mémoire au fil des heures.
-- **Dans la 2026.12.9 : l’APRS se lance d’un bouton** en haut de son onglet, avec l’état du décodeur à côté ; le bouton du mode direct est aussi dans les onglets FT8/FT4 et APRS.
-- **Dans la 2026.12.8 : un mode « Direct (sans satellite) »** : pour trafiquer en terrestre avec le poste, en dépannage, sans suivre un satellite : CW avec son décodeur et le skimmer, FT4/FT8, et une trame APRS au clic.
-- **Le poste suit le module** : lancer l'écoute FT4 met le poste sur la fréquence FT4 du satellite (RS-44 par exemple), en USB-D / LSB-D ; l'arrêter revient au transpondeur en USB / LSB. Pareil pour la CW. Une petite fenêtre de 2 s (durée réglable) dit ce qui a été fait.
-- **Un seul module à la fois sur le poste** : démarrer la CW arrête l'écoute FT4/FT8, et inversement.
-- **FT4** : les CQ s'affichent plus tôt, une station en plein contact n'est plus appelée, et en option SatMe-PC appelle tout seul le CQ d'un nouveau pays ou d'un nouveau locator. Plus de faux « m'appelle » après un passage.
-- **CW** : plus de boîte de confirmation avant d'émettre, passage en émission presque immédiat, et la note du PC part quand le poste émet.
-- **Suivi** : les passages du satellite choisi sur les 3 prochains jours.
-- **Réglages** : le choix du poste, sa liaison CAT et son son sont réunis dans un seul bloc.
-- **Bande LED Yeelight** en lumière d'ambiance de la station (désactivée d'origine).
-- **Dans la 2026.12.7 : le FT4/FT8 décode au plus près du satellite** : quand le Doppler change vite, au milieu du passage, le poste est recalé plus finement et les sauts de fréquence sont retirés du son du décodeur. Mesuré sur un passage de RS-44 : 32 créneaux décodés sur 32 au plus fort du Doppler, contre 0 sur 28 avant.
-- **Avant d'émettre vers un satellite**, SatMe-PC vérifie que le poste est bien sur la montée, et refuse en disant pourquoi s'il est ailleurs.
-- **Dans la 2026.12.6 : Windows, le son d'émission part vers le poste** : SatMe-PC trouve tout seul la sortie de la carte du poste (plus de « Line unsupported »).
-- **Suivi** : clique sur un passage à venir pour voir son tracé polaire et ses informations.
-- **Poste** : un cadran pour régler la fréquence à la main, et sur l'IC-9700 le mode satellite et l'échange MAIN ⇄ SUB.
-- **Dans la 2026.12.5 : une interface plus simple** : le menu de gauche est rangé en groupes, les Réglages ont une recherche et des sous-onglets, le son du poste se pilote à un seul endroit et une tuile « À l'écoute » lance les décodeurs.
-- Aussi dans la 2026.12.5 : une liste de passages bien plus courte (6, 12 ou 24 h), le satellite au soleil ou en éclipse, et une fiche « prêt pour le passage ».
-- **SSTV** : la SSTV de QO-100 d'un geste, et l'identifiant de fin d'image (FSK ID) affiché sous l'image.
-- **SDR** : les satellites levés étiquetés sur la chute d'eau, et un bilan de réception après chaque passage.
-- **Carnet** : saisie plus rapide au clavier et export Cabrillo.
-- Dans la 2026.12.4 : **la CW en émission**, le bilan FT4 / FT8 après chaque passage et la reprise d'un QSO interrompu.
+La dernière version se télécharge sur la [page des versions](https://github.com/f4ioz/SatMe/releases/latest). Ce qui change d'une version à l'autre s'affiche dans SatMe-PC (« Quoi de neuf »).
 
-Le détail est dans la [page de la version](https://github.com/f4ioz/SatMe/releases/tag/satme-pc-2026.12.11).
+En bref, SatMe-PC fait :
+
+- **Suivi** : passages, pointage du rotor, Doppler du poste par CAT (IC-9700, IC-705, FT-817/818, TS-2000…).
+- **Décodage en réception** : SSTV, SSDV, FT4/FT8, APRS, télémesure, CW, et la DATV de QO-100.
+- **Trafic** : FT4/FT8 et CW en émission, toujours lancés par l'opérateur, avec leurs garde-fous.
+- **Carnet** : export ADIF et Cabrillo, LoTW, eQSL, Wavelog.
+- **Journal** : l'enregistrement de chaque passage, à réécouter, et des vidéos à partager.
+- **À distance** : tout dans le navigateur, sur le PC de la station ou sur votre réseau.
 
 ### En images
 
@@ -103,35 +86,18 @@ Olivier Gouyen, **F4IOZ** : [f4ioz.fr](https://f4ioz.fr) · [Issues](https://git
 
 SatMe-PC tracks amateur radio satellites from your computer (Linux, Windows, Raspberry Pi): passes, pointing, Doppler, logbook, and receive-only decoding of SSTV / SSDV / FT8 / APRS / telemetry / CW, plus QO-100 DATV. It runs in your browser, on this PC or across your network. An Android app exists too: [Google Play](https://play.google.com/store/apps/details?id=fr.f4ioz.satcombo).
 
-### Latest version: 2026.12.11
+### Latest version
 
-- **New in 2026.12.11: full remote control**: a button in Settings › Remote access gives a password-protected remote page everything the station PC's page can do (transmitting, automations, settings), with a red banner shown everywhere and the safety limits kept.
-- **Audio explorer** in the Journal: the waveform of a pass recording, with playback, zoom and markers (AOS/LOS, QSOs, FT4/FT8 decodes, APRS, SSTV, voice, transmissions).
-- **CW**: paddles and straight key from the page (iambic A/B, weight, break-in), and the rig keyer's speed sent only when it changes.
-- **Track**: a slider to move through the transponder. **Rotator**: clean stop of a network rotator (rotctld) and an end-stop guard. **Log**: LoTW names for AO-7 and QMR-KWT-2. **Skeds**: searches up to 90 days, with cancel.
-- **In 2026.12.10: more reliable automatic FT4/FT8 transmission**: answer in the next slot, 73 sent again when the station did not get it, a CQ from a new country or square called by itself, a visible pause with « Reprendre l'auto ». The partner's QRZ.com record (photo, name, town) shows in the « QSO en cours » window. SatMe-PC no longer grows in memory over the hours.
-- **In 2026.12.9: APRS starts from one button** at the top of its tab, with the decoder's state beside it; the direct-mode button is also in the FT8/FT4 and APRS tabs.
-- **In 2026.12.8: a "Direct (no satellite)" mode**: work terrestrial stations with the rig, as a fallback, without following a satellite: CW with its decoder and the skimmer, FT4/FT8, and one APRS frame per click.
-- **The rig follows the module**: starting FT4 listening puts the rig on the satellite's FT4 frequency (RS-44 for instance), in USB-D / LSB-D; stopping it goes back to the transponder in USB / LSB. The same for CW. A small 2 s window (adjustable) says what was done.
-- **One module at a time on the rig**: starting CW stops FT4/FT8 listening, and the other way round.
-- **FT4**: CQs show up sooner, a station in the middle of a contact is no longer called, and as an option SatMe-PC calls the CQ of a new country or a new locator by itself. No more false "calling me" after a pass.
-- **CW**: no confirmation box before sending, the rig keys almost at once, and the PC's side tone starts when the rig transmits.
-- **Tracking**: the chosen satellite's passes for the next 3 days.
-- **Settings**: the rig choice, its CAT link and its sound are now one block.
-- **Yeelight LED strip** as the station's mood light (off by default).
-- **In 2026.12.7: FT4/FT8 decodes at the closest point of a pass**: when the Doppler changes fast, mid-pass, the rig is retuned more finely and the frequency steps are taken out of the decoder's sound. Measured on an RS-44 pass: 32 slots decoded out of 32 at the fastest Doppler, against 0 out of 28 before.
-- **Before transmitting to a satellite**, SatMe-PC checks that the rig really is on the uplink, and refuses with the reason when it is elsewhere.
-- **In 2026.12.6: Windows, the transmit sound reaches the rig**: SatMe-PC finds the output of the rig's sound card by itself (no more "Line unsupported").
-- **Tracking**: click an upcoming pass to see its polar plot and details.
-- **Rig**: a dial to tune the frequency by hand, and on the IC-9700 satellite mode and the MAIN ⇄ SUB exchange.
-- **In 2026.12.5: a simpler interface**: the left menu is grouped, Settings have a search box and sub-tabs, the rig sound is driven from one place, and a "Listening" tile starts the decoders.
-- Also in 2026.12.5: a much shorter pass list (6, 12 or 24 h), sunlit or eclipsed satellite, and a "ready for the pass" checklist.
-- **SSTV**: QO-100 SSTV in one click, and the end-of-image identifier (FSK ID) shown under the picture.
-- **SDR**: satellites above the horizon labelled on the waterfall, and a reception summary after each pass.
-- **Logbook**: faster keyboard entry and Cabrillo export.
-- In 2026.12.4: **CW transmit**, the FT4 / FT8 summary after each pass, and one click to resume an interrupted QSO.
+Download the latest version from the [releases page](https://github.com/f4ioz/SatMe/releases/latest). What changes from one version to the next is shown inside SatMe-PC (« Quoi de neuf »).
 
-Details are on the [release page](https://github.com/f4ioz/SatMe/releases/tag/satme-pc-2026.12.11).
+In short, SatMe-PC does:
+
+- **Tracking**: passes, rotator pointing, rig Doppler over CAT (IC-9700, IC-705, FT-817/818, TS-2000…).
+- **Receive decoding**: SSTV, SSDV, FT4/FT8, APRS, telemetry, CW, and QO-100 DATV.
+- **Operating**: FT4/FT8 and CW transmit, always started by the operator, with their safety limits.
+- **Logbook**: ADIF and Cabrillo export, LoTW, eQSL, Wavelog.
+- **Journal**: every pass recorded, to listen again, and videos to share.
+- **Remote**: everything in the browser, on the station PC or across your network.
 
 ### In pictures
 

@@ -192,7 +192,7 @@ class LiaisonsFtTest {
         assertEquals(2, x.contacts.size)
     }
 
-    /** « F4IOZ AO50RQ »: a callsign shaped like a six-character grid is a call, not a locator (autre logiciel #316). */
+    /** « F4IOZ AO50RQ »: a callsign shaped like a six-character grid is a call, not a locator. */
     @Test fun `un indicatif a forme de locator de six caracteres n est pas un locator`() {
         fun d(m: String) = JournalFt.Decode(0L, "FT4", 0, 0.0, 1000, m)
         assertEquals("appel", LiaisonsFt.etape(d("F4IOZ AO50RQ")))

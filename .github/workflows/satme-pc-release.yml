@@ -107,15 +107,10 @@ jobs:
         run: |
           V="${GITHUB_REF_NAME#satme-pc-}"
           sha256sum satme-pc.tar "satme-pc-$V.tar" satme-pc-windows.msi satme-pc-windows.zip $(ls SatMe-manuel-*.pdf 2>/dev/null) > SHA256SUMS
-      # The release's text: the downloads (NOTES-RELEASE.md), then this version's section of pc/NOUVEAUTES.md
-      # (its « ### fr » and « ### en »), which SatMe-PC's « Nouvelle version » window shows.
+      # The release's text: the downloads only (NOTES-RELEASE.md), kept short on purpose. What changed is told
+      # inside SatMe-PC (« Quoi de neuf », from pc/NOUVEAUTES.md), not on the release page.
       - name: Release notes
-        run: |
-          V="${GITHUB_REF_NAME#satme-pc-}"
-          cp pc/NOTES-RELEASE.md notes.md
-          awk -v t="## $V" '$0 == t { p = 1; next } /^## / { p = 0 } p' pc/NOUVEAUTES.md > section.md
-          if [ -s section.md ] && grep -q '[^[:space:]]' section.md; then printf '\n' >> notes.md; cat section.md >> notes.md
-          else echo "::warning::pc/NOUVEAUTES.md has no section « ## $V »: rename « ## Prochaine version » before tagging"; fi
+        run: cp pc/NOTES-RELEASE.md notes.md
       # The source of this exact version (GPL-2.0 section 3(a)): attached to the public release.
       - name: Source archive
         run: |

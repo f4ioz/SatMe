@@ -11,90 +11,6 @@ Poursuite de satellites radioamateurs sur Android et sur PC — passages, pointa
 <a href="docs/API-v1.fr.md">API</a>
 </p>
 
-## Quoi de neuf
-
-SatMe-PC a beaucoup grandi cet automne. L'essentiel, en images — chaque point est détaillé dans le [guide intégré](docs/station-pc.fr.md) (**F1** dans SatMe-PC) et le [wiki](https://github.com/f4ioz/SatMe/wiki/SatMe-PC-fr).
-
-**Prochaine version** (déjà dans les sources, pas encore publiée)
-
-- **Carnet** : la **liste DXCC entière** — 340 entités, chacune avec son numéro ADIF, son continent et ses zones CQ et UIT ; l'export ADIF ajoute `DXCC`, `COUNTRY`, `CONT` (et `CQZ`, `ITUZ` quand l'entité n'a qu'une zone), le **Contrôle ADIF** signale un indicatif dont le préfixe ne mène à aucune entité, un nouveau profil **Wavelog** prend ton entité et tes zones.
-- **APRS › Partage** (tout coupé d'origine) : un **iGate APRS-IS en réception seule** — les trames entendues sur l'air partent vers APRS-IS, rien ne revient jamais sur l'air — et des serveurs **KISS TCP** (port 8001) et **AGWPE** (port 8000) pour que Xastir, YAAC, APRSIS32 ou un client packet reçoivent les trames décodées par SatMe ; écoute seule, une trame qu'ils envoient pour émettre est refusée.
-- **Journal** : une **pastille par type de contenu** sur chaque passage (SSTV, SSDV, FT8, FT4, numérique, APRS, télémesure, phonie, CW, DATV) et un **filtre** par contenu ; les **voix entendues** dans un enregistrement dessinées en bande verte sur la frise — un QSO en BLU n'est plus pris pour du FT4.
-
-**Nouveau depuis la 2026.10.35**
-
-- **APRS** : une **carte** des stations entendues, leur liste et leur fiche, les **Messages** (réception seule), et un décodeur qui répare une trame abîmée d'un ou deux bits par le bruit.
-- **FT4 / FT8 sur les satellites** : le Doppler CAT par pas de 4 Hz pendant l'écoute, et les **zones numériques** du Journal (violettes : FT4, FT8, autre numérique) pour décoder après coup l'enregistrement d'un passage.
-- **Carnet** : le **Contrôle ADIF** avant l'export, un ADIF plus juste, les **QSL reçues** (LoTW, eQSL, papier) lues dans Wavelog, un contact modifié après son envoi signalé ; un onglet **Images** avec toutes les images SSTV, SSDV et Geoscan.
-- **SDR** : le **Signal Hound BB60C / BB60D** comme récepteur (son SDK installé par toi), les cascades qu'on **remonte** sur les 10 dernières minutes ; la sortie 9600 d'un TS-2000 lue sur une carte son pour la télémesure.
-- **Station** : le poste se reprend tout seul, le son perdu sur un PC surchargé est vu et comblé, **« Pourquoi rien ? »** nomme la panne probable quand rien n'est décodé ; le rotor sur le **Soleil ou la Lune** ; l'**éblouissement solaire de QO-100** annoncé ; l'**ISS visible à l'œil nu** ; les fréquences exportées et importées pour **SatPC32 et Gpredict**.
-
-**Nouveau depuis la 2026.10.34**
-
-- **SSTV** : les couleurs **analysées et corrigées**, et un **débruitage IA** facultatif (SCUNet, téléchargé à la demande, jamais d'origine ; une image passée par l'IA est toujours marquée « IA »).
-- **Assistant vocal et Home Assistant** (modules facultatifs, désactivés d'origine) : « SatMe, prochain passage de l'ISS » au micro du PC, reconnu sur le PC ; l'état de la station par MQTT vers Home Assistant ; des réponses pour une skill Alexa sur ton propre site. **Jamais d'émission par la voix ni à distance.** → [détails](docs/assistant-domotique.fr.md)
-- **DATV** : garde-fous et préréglages d'émission, la surveillance des balises QO-100, un balayage auto qui garde une image, la lecture fluide, une qualité d'image par navigateur ; la réception par un SatMe-Node reprend toute seule.
-- **Trafic satellite** (module facultatif, désactivé d'origine) : un préréglage par satellite, un assistant de QSO, des mémoires CW et phonie, l'APRS par le satellite — chaque émission part d'un clic, par le PTT de l'IC-9700 et ses garde-fous.
-- **Windows** : le pilote USB manquant de l'IC-9700 vu et installé en un clic. **Orbites** : une fiche pour chaque satellite d'images SSTV et SSDV, un septième rendu du globe (*Bleu nuit*), un curseur de transparence. **Phonie → texte** : 27 langues de plus à traduire. Une page restée ouverte **se recharge toute seule** après une mise à jour.
-
-**Nouveau depuis la 2026.10.33**
-
-- **Publication web** (module facultatif, désactivé d'origine) : SatMe-PC envoie vers **votre** site, quel qu'il soit, ou dans un dossier — images SSTV et SSDV, planches, rapports, contacts, vidéos du journal, passages FT8 / FT4, et en option un direct (auto-pilote, spectre QO-100, image DATV, station, FT8 / FT4, favoris, diplômes) ; une API documentée, des récepteurs prêts à l'emploi.
-- **SSDV** : celui de SO-127 (HADES-SA) décodé en BLU (*Télémesure › SSDV en BLU*, le poste en USB-D), celui d'IO-86 par l'AFSK 1200 de son répéteur, les images des Geoscan ; dans l'onglet SSTV et avec l'auto-pilote. Tous les émetteurs d'un satellite listés, et **Autre fréquence…** pour taper la sienne.
-- **Journal** : la vidéo suit exactement l'aperçu, le son revient (**accéléré jusqu'à ×4 sans changer sa hauteur**, là où quelque chose est entendu), « Hors passage » avant l'AOS et après le LOS, **Sauter les silences**, et un **bilan de fin** soigné, les images à leur taille.
-- **SSTV** : l'encart du **satellite suivi** à côté de l'image en direct ; les diapos ARISS de la **série 33** numérotées aussi.
-- **Windows** : une mise à jour par le MSI n'efface plus rien ; les données restent dans `%APPDATA%\SatMe`.
-- **Le manuel en PDF**, mis en page, joint à chaque version (`SatMe-manuel-fr.pdf`, `SatMe-manuel-en.pdf`).
-
-**Nouveau depuis la 2026.10.32**
-
-- **FT8 / FT4 en émission**, par l'IC-9700 que SatMe tient déjà : double-clic sur une ligne pour répondre, **📣 Appeler CQ**, la séquence jusqu'au 73, en terrestre ou par un transpondeur (RS-44, QO-100) avec le Doppler ; le poste mis en USB-D tout seul ; **jamais sans opérateur** (chien de garde de présence, Échap). Le Journal montre les décodages FT4 / FT8 sur le rejeu et dans ses vidéos.
-- **Sked sur le globe** : la fenêtre commune avec une autre station rejouée sur le globe d'Orbites, avec ses rendus et ses caméras, et sa vidéo MP4 en **16:9 ou 9:16** — jusqu'au *Globe animé* filmé tel qu'à l'écran.
-- **Orbites** : la **Vue du satellite** (la Terre vue d'en haut, son empreinte, ta station dedans ou non), **📺 l'ISS en direct** (la vidéo NASA à côté du calcul de SatMe), des traces plus marquées, et en *Vitrine* le globe à côté des cartes — sans « venez écouter » d'office.
-- **Agenda** : les **Diplômes** (ARISS SSTV, AMSAT, VUCC, DXCC, WAS…) et où tu en es d'après ta galerie et ton carnet, la demande préparée — rien n'est envoyé ; **Activer l'auto-pilote** en un clic sur une activité SSTV annoncée.
-- **DATV** : un écran de **pointage** lisible de loin (MER en très gros, tendance, son), l'historique de réception, le niveau du signal, le calage sur la balise, la **traduction parlée** et un **résumé** de la station reçue ; en émission, les **créneaux libres**, le test de l'encodeur, une horloge en direct et une rampe de gain.
-- **SDR et station** : une **échelle des satellites** sur la cascade (Doppler compris, un clic pour suivre), une **table des convertisseurs et transverters** par bande, **Calibrer la clé SDR** (ppm) et **Aligner** un transpondeur pas à pas ; des **images SSDV complétées sur plusieurs passages**.
-
-Plus tôt cet automne :
-
-**Orbites, et son tableau plein écran.** La Terre en 3D avec tes satellites sur leur orbite, leurs empreintes et près de 250 monuments. **⛶ Tableau** en fait un écran mural, avec six thèmes : *Dessin animé* (le globe tourne seul), *Pédagogique* (des fiches qui expliquent, « Le savais-tu ? »), et **Vitrine** pour le stand d'un club — de grandes cartes qui défilent : « AO-91 passe au-dessus de nous à 15:29 », le globe à côté, un satellite et son histoire, ton club et son QR code.
-
-<p align="center">
-<img src="docs/images/pc-orbites-tableau.webp" width="49%" alt="Orbites en plein écran, thème Dessin animé : le globe dessiné avec la station QF4DMO, l'ISS et son orbite, les panneaux de l'heure, du Soleil et de la Lune, des prochains passages et de la position de l'ISS">
-<img src="docs/images/pc-orbites-vitrine-fiche.webp" width="49%" alt="Thème Vitrine pour le stand d'un club : une grande carte avec une vraie photo de l'ISS (NASA, domaine public), son pays, son lancement et sa mission, et une phrase sur les contacts ARISS des écoles">
-</p>
-<p align="center">
-<img src="docs/images/pc-orbites-pedagogique.webp" width="49%" alt="Thème Pédagogique : le globe avec la trace de l'ISS, une fiche qui explique pourquoi la trace se décale vers l'ouest à chaque tour, et un « Le savais-tu ? » sur le Doppler à 435 MHz">
-<img src="docs/images/pc-orbites-vitrine-passage.webp" width="49%" alt="Thème Vitrine : une carte annonce qu'AO-91 passe au-dessus de la station dans 30 minutes, jusqu'à 54 degrés, venez écouter (avec « Réception sur le stand » coché)">
-</p>
-
-**Des fiches de satellites avec de vraies photos.** Pays, lancement, mission, orbite, une anecdote, les fréquences radioamateur et le résumé Wikipédia. La photo est une photo libre de Wikimedia Commons (auteur et licence affichés), demandée une fois puis gardée ; sans Internet, un dessin de SatMe.
-
-**Le Journal devient un petit éditeur vidéo.** Un seul éditeur pour un passage ou pour une session de plusieurs. Choisis le cadre **écran 16:9** ou **téléphone 9:16**, place l'image SSTV et les incrustations à la souris, commence quelques minutes avant l'AOS pour voir arriver le satellite. Exporte une vidéo MP4 avec le son des contacts, un GIF, une image, le WAV ou un ZIP. En 16:9, la légende tient maintenant dans une bande de trois colonnes (environ 19 % de l'image) : la vue gagne la place.
-
-<p align="center">
-<img src="docs/images/pc-journal-editeur-169.webp" width="49%" alt="L'éditeur du Journal sur une session de quatre passages de l'ISS : le globe dans le cadre 16:9, une image SSTV de la série qui se pose près de la station, la frise des passages, l'onglet Fabriquer avec les formats 16:9 et 9:16">
-<img src="docs/images/pc-video-legende-169.webp" width="49%" alt="Une image d'une vidéo 16:9 exportée : l'ISS au-dessus de l'Europe sur le globe dessiné, son empreinte, deux vignettes SSTV, et la bande de légende compacte avec le satellite, AOS + 3:58, AOS, TCA et LOS, et la station">
-</p>
-
-**La polarisation d'antenne depuis le Suivi.** Un boîtier ESP32 en USB commande un commutateur WiMo : verticale, horizontale, circulaire droite ou gauche. SatMe met la polarisation de chaque satellite à l'AOS, peut sonder H contre V au S-mètre et apprend, passage après passage, laquelle marche le mieux. Jamais de commutation sur l'antenne qui émet, et le sélecteur en façade a toujours le dernier mot. Un ESP32 virtuel permet de tout essayer avant de souder.
-
-**QO-100 bande étroite, en émission.** L'ADALM-PLUTO en direct sur 2,4 GHz (BLU au micro du navigateur, CW, FT8 par une carte son) ou l'IC-9700 avec un convertisseur. Le plan de bande AMSAT-DL par mode, un essai sur charge à chaque démarrage, un chien de garde de 2 s, la coupure dès que LEILA est entendue, et ton signal comparé à la balise. *Pas encore essayé sur l'air avec le vrai matériel.*
-
-<p align="center">
-<img src="docs/images/pc-polarisation-suivi.webp" width="49%" alt="Onglet Suivi sur SO-50 : le panneau Polarisation en AUTO, l'UHF sur H après un sondage (H 28,5 dB, V 24,4 dB), le profil à l'AOS, le tableau de ce que les sondages ont appris, et la façade de l'ESP32 virtuel">
-<img src="docs/images/pc-qo100-emission.webp" width="49%" alt="Cockpit QO-100 sur le générateur d'essai du SDR : les signaux nommés sur la cascade, le plan de bande, et le panneau Émission Pluto bridé à -40 dB sur charge">
-</p>
-
-**Ta station, ta disposition.** *Réglages › Modules* ne garde que ce qui te sert (QO-100, DATV, SSTV, SDR, APRS, avions, navires…), ou prends un profil. Dans le Suivi, les panneaux se replient, les colonnes s'élargissent par une poignée, et **⊞ Disposition** s'en souvient.
-
-**Une démo à installer partout.** `satme --demo` lance une station fictive (indicatif QF4DMO, tous les indicatifs en série Q, à personne) avec un carnet, un journal et des images SSTV crédibles, toujours datés des derniers jours, et un poste, un rotor, un SDR, des avions et des navires virtuels. Rien de réel n'est ouvert, rien n'émet. Pour le stand d'un club ou pour faire le tour avant d'installer : l'archive `satme-demo.tar.gz` (`./gradlew :pc:demoTar`) et son `installe-demo.sh` la mettent en service sur une VM Linux ou un Raspberry Pi. → [Démonstration](docs/station-pc.fr.md#démonstration--données-fictives-matériel-virtuel) · [les notes de la démo](pc/demo/README.md)
-
-<p align="center">
-<img src="docs/images/pc-modules.webp" width="49%" alt="Réglages › Modules : les profils Satellites FM/SSB, SSTV ARISS, Parabole QO-100 / DATV, Météo et non-sat, Tout, et une case par module">
-<img src="docs/images/pc-demo.webp" width="49%" alt="SatMe-PC en démonstration : l'onglet Suivi avec le globe, la station QF4DMO, l'IC-9700 et le rotor simulés, et le bandeau orange DÉMO en bas à gauche">
-</p>
-
 ## Une station, trois SatMe
 
 <p align="center"><img src="docs/images/satme-ensemble-fr.svg" width="100%" alt="Les trois SatMe : SatMe sur le téléphone, SatMe-PC sur un PC ou un Raspberry Pi, SatMe-Node au pied du pylône ; le téléphone rejoint le PC par un QR code ; le même moteur partout"></p>
@@ -102,7 +18,7 @@ Plus tôt cet automne :
 **SatMe** dans la poche pour trafiquer partout, **SatMe-PC** pour toute la station dans un navigateur, **SatMe-Node** sur un Raspberry Pi au pied du pylône. Le même moteur partout : ce qui se fait sur le PC se fait aussi sur le téléphone. Gratuit, sans compte, sans publicité, logiciel libre.
 
 **L'essayer en deux minutes, sans rien brancher** : poste et rotor simulés, les vrais passages du moment.
-[▶ Google Play](https://play.google.com/store/apps/details?id=fr.f4ioz.satcombo) · PC Linux ou Raspberry Pi : `curl -fsSL https://raw.githubusercontent.com/f4ioz/SatMe/main/installe-satme.sh -o installe-satme.sh && bash installe-satme.sh` · [Windows, tout en un (.msi)](docs/installer-satme-pc-windows.fr.md) · ou la [station de démonstration](#quoi-de-neuf) sur une VM ou un Raspberry Pi
+[▶ Google Play](https://play.google.com/store/apps/details?id=fr.f4ioz.satcombo) · PC Linux ou Raspberry Pi : `curl -fsSL https://raw.githubusercontent.com/f4ioz/SatMe/main/installe-satme.sh -o installe-satme.sh && bash installe-satme.sh` · [Windows, tout en un (.msi)](docs/installer-satme-pc-windows.fr.md) · ou la [station de démonstration](docs/station-pc.fr.md) sur une VM ou un Raspberry Pi
 
 - 🛰 **Ne plus rater un passage** — le mode automatique suit chaque passage des satellites choisis : le poste et le rotor se mettent en place 5 min avant l'AOS, le son est enregistré, le passage arrive dans le journal.
 - 🎯 **Le Doppler fait tout seul** — IC-9700, IC-9100, IC-910H, TS-2000, FT-817 / IC-705, TH-D72 ; on tourne la molette, le poste suit le transpondeur.
@@ -274,33 +190,6 @@ SatMe-PC est passé d'une station satellites à toute une station dans un naviga
 <img src="docs/images/pc-ft8.webp" width="49%" alt="FT8 sur QO-100 : l'anneau du créneau, la cascade avec les indicatifs à leur fréquence, le radar, qui appeler maintenant">
 <img src="docs/images/pc-datv.webp" width="49%" alt="SatMe-PC, DATV : un essai en intérieur sur 23 cm, l'ADALM-PLUTO émet et le bladeRF 2.0 reçoit avec le démodulateur DVB-S2 de SatMe">
 </p>
-
-## L'application du téléphone, version par version
-
-### Prochaine version (en préparation)
-
-- **Télémesure GENESIS** (HADES-SA / SO-127 et les autres satellites GENESIS d'AMSAT-EA), en réception seule : la FSK 200 / 800 bit/s entendue en BLU est décodée depuis le son que le téléphone reçoit déjà (enregistrement d'un passage, clé SDR en USB) — seulement pour les satellites dont les émetteurs SatNOGS disent GENESIS, ou toujours, ou jamais, au choix. Énergie, températures, état, plages, antennes, énergie détaillée, série temporelle et BBS lisibles, avec leurs unités. Menu ⋮ › Télémesure GENESIS, et un lien sur la page du satellite.
-- **Images SSDV réunies sur plusieurs passages** : les blocs encore manquants hachurés, « 22/55 paquets · 40 %, réunie sur 2 passages », gardées d'un lancement à l'autre ; aussi dans le Journal, avec la télémesure du passage. Un enregistrement se relit ; un Essai fait passer un signal fabriqué dans le décodeur. Un message vocal (Codec2) est signalé et s'écoute sur SatMe-PC.
-- **APRS : iGate APRS-IS en réception seule** (APRS › Réglages), coupé d'origine : ce que le téléphone entend sur l'air part vers APRS-IS, dans un seul sens (jamais d'Internet vers la radio, aucune balise), avec l'indicatif, le code APRS-IS et le serveur que vous saisissez. Ni NOGATE / RFONLY, ni ce qui vient d'Internet, ni doublons.
-
-### 20.83
-
-- **CAT** : le poste se cale aussitôt sur le nouveau satellite (linéaire ou FM).
-- **Rotor** : le passage planifié avant l'AOS, retournement à 180° plutôt que le grand tour.
-- **Carnet** : le satellite noté d'après le poste ; satellite, date et heure modifiables ; indicatifs composés (EA3/M5JFS) et drapeaux.
-- **QO-100** : le calage sur la balise suit un LNB qui dérive ; FT8 tolère la dérive.
-- **SSTV** : le décodeur en direct ne se piège plus sur une durée de ligne fausse après un passage bruité ou un saut du son, et chaque image est **re-décodée à la fin** depuis son propre son, en arrière-plan (SSTV › Réglages › Décodage sur le PC, Options SSTV sur le téléphone, cochée d'origine), sa version corrigée gardée si elle est mieux notée — sur 42 images ISS, note moyenne 82,8 → 90,2.
-
-### 20.82
-
-- **Images météo METEOR (LRPT)**, en bêta : METEOR-M2-3 et M2-4 décodés sur le téléphone depuis une clé RTL-SDR et une antenne 137 MHz — couleur de jour et infrarouge, nord en haut, un aperçu pendant le passage ; démarrage à la main ou tout seul avant chaque passage ; un enregistrement WAV I/Q brut décodé aussi. Côtes et frontières tracées d'après l'orbite. Sur la page du satellite, un bouton : **Recevoir les images**. Vérifié sur l'enregistrement d'un vrai passage, pas encore en direct.
-- **Icom IC-910H et IC-9100** en mode satellite, à côté de l'IC-9700 : leur adresse CI-V et leur vitesse (19 200 bauds), et la commande de mode satellite propre à l'IC-910H. Éprouvés au banc, pas encore sur les vrais postes.
-- **Rotor : plus de claquements de relais en continu** — un axe à la fois, le pylône un peu en avance du satellite, au plus une consigne toutes les 6 s, et jamais deux fois la même tant que le pylône reste où le contrôleur l'a laissé ; une consigne que le contrôleur n'a pas prise repart au bout de 10 s.
-- Corrigé : un enregistrement arrêté à la main pendant que le rotor était connecté pouvait rester affiché en cours.
-
-<p align="center"><img src="docs/images/meteor-lrpt.webp" width="600" alt="Un passage de METEOR-M2-4 décodé par SatMe : l'Alaska et la mer de Béring en couleur"></p>
-
-Les versions précédentes : [les nouveautés du wiki](https://github.com/f4ioz/SatMe/wiki/Nouveautes).
 
 ## Fonctions
 

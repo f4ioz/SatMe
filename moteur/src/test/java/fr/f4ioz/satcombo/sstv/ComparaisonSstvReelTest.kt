@@ -21,7 +21,7 @@ import kotlin.math.abs
 
 /**
  * SatMe's SSTV decoders against other decoders, on real recordings
- * (SATME_CMP=work folder with wav-images/, wav-passes/, out/ow-images/…).
+ * (SATME_CMP=work folder with wav-images/, wav-passes/, out/ref-images/…).
  * Skipped without it. Test-only measuring harness: it reads other decoders'
  * output PNGs (written by their own programs), never their code.
  *
@@ -189,10 +189,10 @@ class ComparaisonSstvReelTest {
         val base = File(d, "out")
         val sat = jsonl(File(out, "satme-images.jsonl")).associateBy { it.getString("stem") }
         val sat1 = v1?.let { jsonl(File(d, "$it/satme-images.jsonl")).associateBy { o -> o.getString("stem") } } ?: emptyMap()
-        // autre logiciel: the longest picture it handed over for each sound (a sound split in two keeps the longer part).
-        val owAll = jsonl(File(base, "ow-images/autre logiciel.jsonl")).filter { !it.optBoolean("summary") }
-        val ow = owAll.groupBy { it.getString("wav").removeSuffix(".wav") }.mapValues { (_, l) -> l.maxByOrNull { it.getInt("decodedLines") }!! }
-        val owN = owAll.groupBy { it.getString("wav").removeSuffix(".wav") }.mapValues { it.value.size }
+        // The other decoder: the longest picture it handed over for each sound (a sound split in two keeps the longer part).
+        val refAll = jsonl(File(base, "ref-images/reference.jsonl")).filter { !it.optBoolean("summary") }
+        val ref = refAll.groupBy { it.getString("wav").removeSuffix(".wav") }.mapValues { (_, l) -> l.maxByOrNull { it.getInt("decodedLines") }!! }
+        val refN = refAll.groupBy { it.getString("wav").removeSuffix(".wav") }.mapValues { it.value.size }
         val qsAll = jsonl(File(base, "qsstv-images/qsstv.jsonl"))
         val qs = qsAll.groupBy { it.getString("stem") }.mapValues { (_, l) -> l.maxWithOrNull(compareBy({ it.getString("mode") == "R36" }, { it.getLong("size") }))!! }
         val qsN = qsAll.groupBy { it.getString("stem") }.mapValues { it.value.size }
@@ -203,7 +203,7 @@ class ComparaisonSstvReelTest {
             val meta = File(d, "wav-images/$stem.meta").takeIf { it.isFile }?.readText() ?: ""
             val complet = meta.lines().any { it == "complete=1" }
             val s = sat[stem]!!
-            val o = ow[stem]
+            val o = ref[stem]
             val v = LinkedHashMap<String, Img?>()
             v["live_saved"] = lit(File(d, "wav-images/$stem.png"), complete = complet)
             v["satme_live"] = if (s.has("live_lignes")) lit(File(out, "satme-live/$stem.png"), s.getInt("live_lignes"), s.getBoolean("live_complete")) else null
@@ -219,12 +219,12 @@ class ComparaisonSstvReelTest {
                 fun nt(i: Img?) = i?.let { analyse(it).note } ?: -1
                 v["satme_auto"] = if (r != null && nt(r) > nt(l)) r else l
             }
-            v["ow"] = o?.let { lit(File(base, "ow-images/" + it.getString("png")), it.getInt("decodedLines"), it.getBoolean("complete")) }
-            v["ow_post"] = v["ow"]?.let { Img(CorrectionSstv.corrige(SstvNettoyage.nettoie(it.px, 320, 240, it.lignes), 320, 240, it.lignes), 320, 240, it.lignes, it.complete) }
+            v["ref"] = o?.let { lit(File(base, "ref-images/" + it.getString("png")), it.getInt("decodedLines"), it.getBoolean("complete")) }
+            v["ref_post"] = v["ref"]?.let { Img(CorrectionSstv.corrige(SstvNettoyage.nettoie(it.px, 320, 240, it.lignes), 320, 240, it.lignes), 320, 240, it.lignes, it.complete) }
             v["qsstv"] = qs[stem]?.let { lit(File(base, "qsstv-images/" + it.getString("png")), complete = it.optBoolean("complete", false))?.let(::sansFond) }
             P(stem, cle(stem)!!, stem.endsWith("_r2"), v)
         }
-        val methodes = listOf("live_saved", "satme_live", "satme_redec", "ow", "ow_post", "qsstv") +
+        val methodes = listOf("live_saved", "satme_live", "satme_redec", "ref", "ref_post", "qsstv") +
             (if (v1 != null) listOf("satme_live_v1", "satme_redec_v1", "satme_auto") else listOf("satme_auto"))
         val an = ps.associate { p -> p.stem to p.v.mapValues { (_, i) -> i?.let(::analyse) } }
 
@@ -245,7 +245,7 @@ class ComparaisonSstvReelTest {
         // from a pool of decoders; the pool is each main decoder's copies together (neutral), or one decoder's alone.
         // The neutral pool keeps the earlier re-decode when there is one: old and new are measured against the same references.
         val redecRef = if (v1 != null) "satme_redec_v1" else "satme_redec"
-        val pools = mapOf("neutre" to listOf("live_saved", redecRef, "ow"), "live" to listOf("live_saved"), "redec" to listOf(redecRef), "owp" to listOf("ow"))
+        val pools = mapOf("neutre" to listOf("live_saved", redecRef, "ref"), "live" to listOf("live_saved"), "redec" to listOf(redecRef), "refp" to listOf("ref"))
         val refs = HashMap<Pair<String, String>, Img?>()
         for (p in ps) for ((pk, pool) in pools) {
             val autres = ps.filter { it.cle != p.cle && diapo[it.stem] == diapo[p.stem] && !it.jumeau }
@@ -254,16 +254,16 @@ class ComparaisonSstvReelTest {
         }
 
         val csv = StringBuilder()
-        val tete = mutableListOf("stem", "transmission", "twin", "slide", "snr_db", "redec_bruitHz", "ow_lock_pct", "ow_images", "qsstv_images", "qsstv_mode", "ow_mode", "ow_fromVis", "ow_startS", "ow_clockPpm", "ow_offsetHz",
+        val tete = mutableListOf("stem", "transmission", "twin", "slide", "snr_db", "redec_bruitHz", "ref_lock_pct", "ref_images", "qsstv_images", "qsstv_mode", "ref_mode", "ref_fromVis", "ref_startS", "ref_clockPpm", "ref_offsetHz",
             "redec_entete", "redec_syncs", "redec_ppm", "redec_ecartHz", "redec_startS", "live_replay_mode", "live_replay_vis", "live_replay_startS")
-        for (m in methodes) tete += listOf("${m}_found", "${m}_lines", "${m}_mark", "${m}_slips", "${m}_spoilt", "${m}_missing", "${m}_dist", "${m}_distfull", "${m}_dist_live", "${m}_dist_redec", "${m}_dist_ow")
+        for (m in methodes) tete += listOf("${m}_found", "${m}_lines", "${m}_mark", "${m}_slips", "${m}_spoilt", "${m}_missing", "${m}_dist", "${m}_distfull", "${m}_dist_live", "${m}_dist_redec", "${m}_dist_ref")
         csv.append(tete.joinToString(",")).append('\n')
         fun sg(x: Double) = String.format(java.util.Locale.ROOT, "%.2f", x)
         fun f(x: Number?) = if (x == null || x.toDouble().isNaN() || x.toDouble() < 0) "" else String.format(java.util.Locale.ROOT, "%.2f", x.toDouble())
         for (p in ps) {
-            val s = sat[p.stem]!!; val o = ow[p.stem]
+            val s = sat[p.stem]!!; val o = ref[p.stem]
             val row = mutableListOf(p.stem, p.cle, if (p.jumeau) "1" else "0", diapo[p.stem]?.toString() ?: "",
-                f(s.optDouble("snr_db", Double.NaN)), f(s.optDouble("redec_bruitHz", Double.NaN)), f(o?.optDouble("lockPercent")), (owN[p.stem] ?: 0).toString(), (qsN[p.stem] ?: 0).toString(), qs[p.stem]?.getString("mode") ?: "",
+                f(s.optDouble("snr_db", Double.NaN)), f(s.optDouble("redec_bruitHz", Double.NaN)), f(o?.optDouble("lockPercent")), (refN[p.stem] ?: 0).toString(), (qsN[p.stem] ?: 0).toString(), qs[p.stem]?.getString("mode") ?: "",
                 o?.getString("mode") ?: "", o?.getBoolean("fromVis")?.toString() ?: "", f(o?.optDouble("startS")), o?.optDouble("clockPpm")?.toString() ?: "", o?.optDouble("offsetHz")?.toString() ?: "",
                 s.optBoolean("redec_entete").toString(), f(s.optDouble("redec_syncs", Double.NaN)), s.optDouble("redec_ppm", Double.NaN).let { if (it.isNaN()) "" else it.toString() }, f(s.optDouble("redec_ecartHz", Double.NaN)), f(s.optDouble("redec_debutS", Double.NaN)),
                 s.optString("live_mode"), s.optBoolean("live_vis").toString(), f(s.optDouble("live_debutS", Double.NaN)))
@@ -272,16 +272,16 @@ class ComparaisonSstvReelTest {
                 if (i == null || a == null) { row += listOf("0", "", "", "", "", "", "", "", "", "", ""); continue }
                 fun dd(pk: String, plein: Boolean = false) = refs[p.stem to pk]?.let { if (plein) ecartPlein(it, i) else ecart(it, i) }
                 row += listOf("1", i.lignes.toString(), a.note.toString(), a.glissements.toString(), f(a.abimees), f(a.manque),
-                    f(dd("neutre")), f(dd("neutre", true)), f(dd("live")), f(dd("redec")), f(dd("owp")))
+                    f(dd("neutre")), f(dd("neutre", true)), f(dd("live")), f(dd("redec")), f(dd("refp")))
             }
             csv.append(row.joinToString(",")).append('\n')
         }
         File(if (sortie == "out") d else out, "resultats.csv").writeText(csv.toString())
 
-        // Side-by-side sheets: saved live | re-decode + correction | autre logiciel | QSSTV | the reference (other copies fused).
+        // Side-by-side sheets: saved live | re-decode + correction | other decoder | QSSTV | the reference (other copies fused).
         val planches = File(if (sortie == "out") d else out, "planches"); planches.mkdirs()
         val cols = (if (v1 != null) listOf("satme_live_v1" to "SatMe live (before)", "satme_live" to "SatMe live (new)", "satme_redec_v1" to "re-decode (before)", "satme_redec" to "re-decode (new)")
-            else listOf("live_saved" to "SatMe live (saved)", "satme_redec" to "SatMe re-decode+corr.")) + listOf("ow" to "autre logiciel 1.1.4") +
+            else listOf("live_saved" to "SatMe live (saved)", "satme_redec" to "SatMe re-decode+corr.")) + listOf("ref" to "Other decoder") +
             (if (qs.isNotEmpty()) listOf("qsstv" to "QSSTV 9.5.8") else emptyList())
         for (p in ps) {
             val n = cols.size + 1
@@ -307,9 +307,9 @@ class ComparaisonSstvReelTest {
             g.dispose()
             ImageIO.write(b, "png", File(planches, p.stem + ".png"))
         }
-        // Diagnostic: on clean pictures, how autre logiciel's rendering differs from SatMe's (colour bias, best shift).
+        // Diagnostic: on clean pictures, how the other decoder's rendering differs from SatMe's (colour bias, best shift).
         val diagTxt = StringBuilder("stem,a,b,meanR,meanG,meanB,absBefore,bestDx,bestDy,absAfter,absY,absChroma\n")
-        for (p in ps.filter { !it.jumeau && (sat[it.stem]!!.optDouble("snr_db", 0.0)) > 23.0 }) for ((a, b) in listOf("satme_redec" to "ow", "live_saved" to "ow", "live_saved" to "satme_redec", "satme_redec" to "qsstv", "ow" to "qsstv")) {
+        for (p in ps.filter { !it.jumeau && (sat[it.stem]!!.optDouble("snr_db", 0.0)) > 23.0 }) for ((a, b) in listOf("satme_redec" to "ref", "live_saved" to "ref", "live_saved" to "satme_redec", "satme_redec" to "qsstv", "ref" to "qsstv")) {
             val x = p.v[a] ?: continue; val y = p.v[b] ?: continue
             fun gap(dx: Int, dy: Int): DoubleArray {
                 var sr = 0.0; var sg = 0.0; var sb = 0.0; var ab = 0.0; var ay = 0.0; var ac = 0.0; var n = 0
@@ -372,8 +372,8 @@ class ComparaisonSstvReelTest {
             val l = o.getInt("lignes"); val st = o.getDouble("startS")
             ligne("satme_live_v1", o, File(dir, "$v1/satme-passes/" + o.getString("png")), l, o.getBoolean("complete"), st, st + l * 0.150 + 0.3, o.getBoolean("vis").toString())
         }
-        for (o in jsonl(File(base, "ow-passes/autre logiciel.jsonl")).filter { !it.optBoolean("summary") })
-            ligne("ow", o, File(base, "ow-passes/" + o.getString("png")), o.getInt("decodedLines"), o.getBoolean("complete"), o.getDouble("startS"), o.getDouble("endS"), o.getBoolean("fromVis").toString())
+        for (o in jsonl(File(base, "ref-passes/reference.jsonl")).filter { !it.optBoolean("summary") })
+            ligne("ref", o, File(base, "ref-passes/" + o.getString("png")), o.getInt("decodedLines"), o.getBoolean("complete"), o.getDouble("startS"), o.getDouble("endS"), o.getBoolean("fromVis").toString())
         for (o in jsonl(File(base, "qsstv-passes/qsstv.jsonl")))
             ligneQ("qsstv", o, File(base, "qsstv-passes/" + o.getString("png")), o.optBoolean("complete", false), o.optDouble("startS", Double.NaN), o.getDouble("endS"), "")
         File(out, "passes-images.csv").writeText(csv.toString())
