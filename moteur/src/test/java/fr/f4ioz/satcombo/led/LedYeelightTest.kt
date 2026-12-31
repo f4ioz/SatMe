@@ -27,6 +27,64 @@ class LedYeelightTest {
     private fun pilote(l: Lampe, ouvre: () -> Boolean = { true }): PiloteYeelight { l.t = { t }; return PiloteYeelight({ if (ouvre()) l else null }, { t }) }
     private fun avance(p: PiloteYeelight, secondes: Int, surveille: Boolean = false) = repeat(secondes * 4) { p.tic(surveille); t += 250 }
 
+    private class Disque(var v: String? = null) : MemoirePose { override fun lis() = v; override fun ecris(v: String?) { this.v = v } }
+    private fun piloteM(l: Lampe, m: MemoirePose): PiloteYeelight { l.t = { t }; return PiloteYeelight({ l }, { t }, memoire = m) }
+    private val orange = listOf("on", "25", "${0xFF5500}", "4000", "1", "0", "0", "0")
+
+    @Test fun `apres un redemarrage la couleur posee par SatMe est reconnue et l'etat d'avant remis`() {
+        val disque = Disque(); val l = Lampe(listOf("on", "30", "255", "3200", "2", "0", "0", "0"))
+        val p1 = piloteM(l, disque); p1.demande(Consigne.Fixe(0xFF5500, 25)); avance(p1, 5)
+        assertNotNull("posee avant le premier ordre", disque.v)
+        // the program dies here (no arrete); the lamp stays orange
+        l.etat = orange; l.ordres.clear()
+        val p2 = piloteM(l, disque); avance(p2, 6)
+        assertEquals(listOf("get_prop", "set_scene"), l.noms()); assertEquals("set_scene [\"ct\",3200,30]", l.ordres.last().second)
+        assertNull("pose oubliee", disque.v)
+    }
+
+    @Test fun `une couleur posee a la main n'est jamais touchee`() {
+        val disque = Disque(Pose(setOf(0xFF5500), 25, false, EtatBande(false, 50, 0xFFFFFF, 4000, true)).json())
+        val l = Lampe(listOf("on", "80", "${0x00FF00}", "4000", "1", "0", "0", "0")); val p = piloteM(l, disque)
+        avance(p, 10); assertEquals(listOf("get_prop"), l.noms()); assertNull(disque.v)
+        val l2 = Lampe(listOf("on", "100", "255", "4000", "2", "0", "0", "0")); disque.v = Pose(setOf(0xFF5500), 25, false, null).json()
+        avance(piloteM(l2, disque), 10); assertEquals("blanc de l'utilisateur", listOf("get_prop"), l2.noms())
+    }
+
+    @Test fun `sans avant connu la couleur de SatMe est eteinte et un flux orphelin est arrete`() {
+        val disque = Disque(Pose(setOf(0x3399FF), null, true, null).json())
+        val l = Lampe(listOf("on", "20", "${0x3399FF}", "4000", "1", "1", "0", "0")); avance(piloteM(l, disque), 8)
+        assertEquals(listOf("get_prop", "stop_cf", "set_power"), l.noms())
+    }
+
+    @Test fun `la bande est relue une fois par minute au plus et pas pendant une consigne qui change`() {
+        val l = Lampe(); val p = pilote(l); avance(p, 150, surveille = true)
+        assertEquals(3, l.noms().count { it == "get_prop" })
+        val l2 = Lampe(); val p2 = pilote(l2); p2.demande(Consigne.Fixe(0xFF0000, 50)); avance(p2, 125)
+        assertEquals("avant puis une relecture par minute", 3, l2.noms().count { it == "get_prop" })
+    }
+
+    @Test fun `une liaison refaite relit l'etat tout de suite`() {
+        val l = Lampe(); var ouvert = true; val p = pilote(l) { ouvert }
+        avance(p, 5, surveille = true); assertEquals(1, l.noms().count { it == "get_prop" })
+        l.casse = true; p.demandeLecture(); avance(p, 5, surveille = true); l.casse = false; avance(p, 8, surveille = true)
+        assertEquals(2, l.noms().count { it == "get_prop" })
+    }
+
+    @Test fun `un refus de la bande sur l'ordre de retour est reessaye`() {
+        val l = object : CanalYeelight {
+            val noms = ArrayList<String>(); var refus = 2
+            override fun requete(ligne: String, id: Int): JSONObject {
+                val o = JSONObject(ligne); noms += o.getString("method")
+                if (o.getString("method") == "get_prop") return JSONObject().put("id", id).put("result", JSONArray(listOf("on", "30", "255", "3200", "2", "0")))
+                if (o.getString("method") == "set_scene" && o.getJSONArray("params")[0] == "ct" && refus-- > 0) return JSONObject().put("id", id).put("error", JSONObject().put("message", "busy"))
+                return JSONObject().put("id", id).put("result", JSONArray(listOf("ok")))
+            }
+            override fun ferme() {}
+        }
+        val p = PiloteYeelight({ l }, { t }); p.demande(Consigne.Fixe(0xFF0000, 60)); avance(p, 4); p.demande(null); avance(p, 12)
+        assertEquals(3, l.noms.count { it == "set_scene" } - 1); assertFalse(p.aSauvegarde)
+    }
+
     @Test fun `un ordre par seconde au plus et la derniere consigne gagne`() {
         val l = Lampe(); val p = pilote(l)
         p.demande(Consigne.Fixe(0xFF0000, 50)); avance(p, 1)
@@ -73,7 +131,7 @@ class LedYeelightTest {
         assertEquals(true, p.joignable); assertTrue(l.noms().contains("set_scene"))
         // The link breaks in the middle: closed, opened again, the order is sent again.
         l.casse = true; p.demande(Consigne.Fixe(0x00FF00, 60)); avance(p, 4); assertEquals(false, p.joignable); assertTrue(l.fermee)
-        l.casse = false; avance(p, 10); assertTrue(l.ordres.last().second.contains("65280"))
+        l.casse = false; avance(p, 10); assertTrue(l.ordres.any { it.second.contains("65280") })
     }
 
     @Test fun `la lecture de l'etat se dit en francais`() {

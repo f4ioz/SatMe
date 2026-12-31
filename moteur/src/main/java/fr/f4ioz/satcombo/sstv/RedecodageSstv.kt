@@ -86,6 +86,33 @@ object RedecodageSstv {
         val recaleSegments: Boolean = true,
         /** The sound first band-passed 1000–2500 Hz, no phase shift ([BandePasseSstv]); see [bandeParDefaut]. */
         val bande: Boolean = bandeParDefaut,
+        /**
+         * Where the line period is searched around, ppm: the clock error the live decoder measured
+         * ([SstvDecoder.ecartHorlogePpm], written in the sidecar). The search reaches ±4000 ppm around it: a
+         * transmitter 0.7 % fast (QO-100, 26/12/2026) was out of reach of a search around the nominal.
+         */
+        val centrePpm: Double = 0.0,
+        /**
+         * The tuning error already known, Hz (the live decoder's correction: every tone that much off), taken off
+         * every frequency first. A QO-100 station 180 Hz off in SSB put its sync pulses outside the band they are
+         * looked for in (1050–1350 Hz), and its header too: nothing was found in its sound.
+         */
+        val ecartHz: Double = 0.0,
+        /**
+         * How far the period is searched each side of [centrePpm], ppm. A picture decoded again from the IQ starts from
+         * the clock its live decoder measured, give or take a small margin: a search that wanders 300 ppm off on a
+         * sound holding the end of the picture before (QO-100, 27/12/2026) is out of reach.
+         */
+        val rayonPpm: Double = RAYON_PPM,
+        /** The largest tuning error read on the pulses, Hz (each side). A picture decoded again from the IQ: a small margin. */
+        val maxEcartHz: Double = MAX_ECART_HZ,
+        /**
+         * Where the picture's row 0 is expected in the sound, samples (NaN: unknown): its header is looked for there
+         * only, within [rayonLigne0Ms]; none found, row 0 is the line the pulses put nearest to it (forced, no header).
+         * The lines of another picture before it in the sound are never taken for its own.
+         */
+        val ligne0: Double = Double.NaN,
+        val rayonLigne0Ms: Double = 2_500.0,
     )
 
     class Resultat(
@@ -115,11 +142,24 @@ object RedecodageSstv {
         val debuts: DoubleArray = DoubleArray(0),
     )
 
+    /**
+     * The options for a sound whose tones sit [ecartHz] off (known: the live decoder's correction), its clock
+     * [centrePpm] off. From [LOIN_HZ] on, the band-pass is left out (its 1000 Hz edge cut the header's bits and
+     * the pulses, read that low) and the low-pass widened to 1000 Hz (the tuning drifts along a picture, and the
+     * pulses with it): a QO-100 picture 120–170 Hz off came out of its sound only so (26/12/2026, mark 90).
+     */
+    fun optionsPour(ecartHz: Double, centrePpm: Double = 0.0, rayonPpm: Double = RAYON_PPM, maxEcartHz: Double = MAX_ECART_HZ,
+                    ligne0: Double = Double.NaN): Options =
+        if (ecartHz.isNaN() || abs(ecartHz) < LOIN_HZ) Options(ecartHz = if (ecartHz.isNaN()) 0.0 else ecartHz, centrePpm = centrePpm,
+            rayonPpm = rayonPpm, maxEcartHz = maxEcartHz, ligne0 = ligne0)
+        else Options(ecartHz = ecartHz, centrePpm = centrePpm, bande = false, filtreHz = 1000.0, rayonPpm = rayonPpm, maxEcartHz = maxEcartHz, ligne0 = ligne0)
+
     /** Decodes [pcm] at [rate] as [mode]; null when no picture is found in it. */
     fun decode(pcm: ShortArray, rate: Int, mode: SstvMode, o: Options = Options()): Resultat? {
         if (pcm.size < rate) return null
         val filtreHz = o.filtreHz
-        val f = frequences(if (o.bande) BandePasseSstv.zeroPhase(pcm, rate) else pcm, rate, filtreHz)
+        val f = frequences(if (o.bande) BandePasseSstv.zeroPhase(pcm, rate) else pcm, rate, filtreHz,
+            if (o.ecartHz.isNaN()) 0.0 else o.ecartHz.coerceIn(-MAX_CONNU_HZ, MAX_CONNU_HZ))
         val spms = rate / 1000.0
         val n = f.size
         val t0 = mode.blockMs * spms
@@ -138,12 +178,13 @@ object RedecodageSstv {
         val syncAt = mode.syncAtMs * spms
 
         // 1. The comb: period and phase that gather the most pulses over the whole sound.
-        val nbDerives = 161
         val pasPpm = 50.0
+        val nbDerives = 2 * Math.round((if (o.rayonPpm.isNaN()) RAYON_PPM else o.rayonPpm.coerceIn(0.0, RAYON_PPM)) / pasPpm).toInt() + 1
+        val centre = if (o.centrePpm.isNaN()) 0.0 else Math.round(o.centrePpm.coerceIn(-MAX_CENTRE_PPM, MAX_CENTRE_PPM) / pasPpm) * pasPpm
         var meilleur = Float.NEGATIVE_INFINITY; var pMeilleur = 0; var dMeilleur = 0.0
         val pasPhase = if (t0 > 3000) 2 else 1
         for (di in 0 until nbDerives) {
-            val d = (di - nbDerives / 2) * pasPpm
+            val d = centre + (di - nbDerives / 2) * pasPpm
             val t = t0 * (1 + d * 1e-6)
             var p = 0
             while (p < t0) {
@@ -216,7 +257,11 @@ object RedecodageSstv {
 
         // 3. Where the picture starts: after its header, else on its first clean pulses.
         var k0 = -1; var entete = false
+        // Row 0 expected somewhere (a picture decoded again from the IQ): its header looked for near it only.
+        val attendu = o.ligne0.takeIf { !it.isNaN() }
+        val rayonL0 = o.rayonLigne0Ms * spms
         for (k in 0 until nbK) {
+            if (attendu != null && abs(debutLigne[k] - attendu) > rayonL0) continue
             val finVis = (debutLigne[k] - mode.firstBlockOffsetMs * spms).roundToInt()
             val a = finVis - (300 * spms).roundToInt()
             if (a < 0) continue
@@ -227,6 +272,8 @@ object RedecodageSstv {
             for (i in b until a - (20 * spms).roundToInt()) if (f[i] > 1750f && f[i] < 2050f) meneur++
             if (bande > 0.7 * (finVis - a) && meneur > 0.5 * (a - b - 20 * spms)) { k0 = k; entete = true; break }
         }
+        // No header there: row 0 on the line the pulses put nearest to where it was expected.
+        if (k0 < 0 && attendu != null) k0 = (0 until nbK).minByOrNull { abs(debutLigne[it] - attendu) }?.takeIf { abs(debutLigne[it] - attendu) <= rayonL0 } ?: return null
         if (k0 < 0) k0 = (0 until nbK - 2).firstOrNull { k -> nette[k] >= 0.6f && (1..3).count { nette.getOrElse(k + it) { 0f } >= 0.6f } >= 2 } ?: return null
         // Where it ends: the last clean pulse, when only noise follows (20 lines) or the sound ends.
         val dispo = (k0 until nbK).filter { debutLigne[it] + periode <= n + 2 * spms }
@@ -256,11 +303,12 @@ object RedecodageSstv {
         val bruitHz = if (ecarts.isEmpty()) 0.0 else ecarts.sorted()[ecarts.size / 2] * 1.25
         val etendue = if (o.etendueMs >= 0) o.etendueMs else ((bruitHz - 20.0) / 60.0).coerceIn(0.0, 1.4)
         val valides = ecartLigne.filter { !it.isNaN() }.sorted()
-        val ecartGlobal = if (valides.size < 10) 0.0 else valides[valides.size / 2].coerceIn(-MAX_ECART_HZ, MAX_ECART_HZ)
+        val maxEcart = if (o.maxEcartHz.isNaN()) MAX_ECART_HZ else o.maxEcartHz.coerceIn(0.0, MAX_ECART_HZ)
+        val ecartGlobal = if (valides.size < 10) 0.0 else valides[valides.size / 2].coerceIn(-maxEcart, maxEcart)
         val ecart = DoubleArray(blocs) { j ->
             if (!o.suitAccord) ecartGlobal else {
                 val v = (maxOf(0, j - 10)..minOf(blocs - 1, j + 10)).map { ecartLigne[it] }.filter { !it.isNaN() }.sorted()
-                if (v.size < 5) ecartGlobal else v[v.size / 2].coerceIn(-MAX_ECART_HZ, MAX_ECART_HZ)
+                if (v.size < 5) ecartGlobal else v[v.size / 2].coerceIn(-maxEcart, maxEcart)
             }
         }
 
@@ -424,22 +472,36 @@ object RedecodageSstv {
     private const val MIN_TROU = 3
     private const val MIN_ACCORD = 2
 
+    /** How far the period is searched each side of its centre by default, ppm. */
+    const val RAYON_PPM = 4000.0
+
+    /** Largest clock error the period search is centred on, ppm. */
+    private const val MAX_CENTRE_PPM = 20_000.0
+
     /** Lines without a pulse after the last one: the picture ended there. */
     private const val FIN_LIGNES = 20
     /** A pulse this steady (mean gap to its median, Hz) is a tuning reference. */
     private const val PULSE_NETTE_HZ = 35.0
     /** The largest tuning error believed, Hz (FM: the tones arrive as sent, give or take the sound card). */
-    private const val MAX_ECART_HZ = 150.0
+    const val MAX_ECART_HZ = 150.0
+    /** Largest tuning error known taken off first ([Options.ecartHz]), Hz: the live decoder's own reach and more. */
+    private const val MAX_CONNU_HZ = 1000.0
+    /** A known tuning error this large (Hz) changes the options ([optionsPour]). */
+    private const val LOIN_HZ = 100.0
 
     /** Each end of a segment where the filter blends it with the tone beside, ms. */
     private const val GARDE_MS = 0.45
 
     /** Instantaneous frequency of each sample: mixed to 1900 Hz, low-passed (centred, no delay), phase step. */
-    fun frequences(pcm: ShortArray, rate: Int, filtreHz: Double): FloatArray {
+    /**
+     * The instantaneous frequency of [pcm], sample by sample: mixed down from 1900 Hz (+ [ecartHz], a tuning
+     * error known: the tones then stay inside the low-pass) and read less [ecartHz], as if in tune.
+     */
+    fun frequences(pcm: ShortArray, rate: Int, filtreHz: Double, ecartHz: Double = 0.0): FloatArray {
         val n = pcm.size
         val taps = Demodulator.lowPass((rate / 600).let { if (it % 2 == 0) it + 1 else it }.coerceAtLeast(15), filtreHz, rate)
         val mi = DoubleArray(n); val mq = DoubleArray(n)
-        val dp = 2 * PI * SstvTone.CARRIER / rate
+        val dp = 2 * PI * (SstvTone.CARRIER + ecartHz) / rate
         for (i in 0 until n) { val s = pcm[i] / 32768.0; mi[i] = s * cos(dp * i); mq[i] = -s * sin(dp * i) }
         val c = taps.size / 2
         val fi = DoubleArray(n); val fq = DoubleArray(n)

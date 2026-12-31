@@ -51,7 +51,7 @@ object TraficLeoJs {
 """
 
     const val HTML = """
-    <div id="leo-slot" data-tuile="leo" data-pli-nom="Trafic satellite"><div class="carte leo" id="leo-carte" hidden aria-label="Trafic satellite : émettre par les satellites en orbite basse">
+    <div id="leo-slot" data-tuile="leo" data-bloc="trafic" data-pli-nom="Trafic satellite"><div class="carte leo" id="leo-carte" hidden aria-label="Trafic satellite : émettre par les satellites en orbite basse">
       <div class="t">Trafic satellite <span class="leo-etat" id="leo-etat">—</span><span class="petit" id="leo-sat"></span>
         <button type="button" class="leo-stop" id="leo-stop" onclick="leoArret()" title="Arrêter tout de suite (Échap aussi)">■ Arrêter</button></div>
       <div class="leo-prog" id="leo-prog-l" hidden><i id="leo-prog"></i></div>

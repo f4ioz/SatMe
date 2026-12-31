@@ -82,6 +82,28 @@ object SstvMeta {
         val idFin: String = "",
         /** The picture shown in its place went through a learnt denoiser ([RetouchesGalerie]): « IA » always said. Never written to the sidecar. */
         val retoucheIa: Boolean = false,
+        /**
+         * The transmitter's clock error the live decoder measured and corrected
+         * ([SstvDecoder.ecartHorlogePpm]), ppm; 0 when it was near the nominal.
+         */
+        val horlogePpm: Int = 0,
+        /**
+         * The tuning error the live decoder was correcting at the picture's end ([SstvDecoder.correctionHz]), Hz:
+         * its sound decoded again is read that much off ([RedecodageSstv.Options.ecartHz]); 0 when in tune.
+         */
+        val accordHz: Int = 0,
+        /**
+         * Where it was received (sky Hz, the dial of its USB channel), when a QO-100 SSTV channel of
+         * « Décodeurs multiples » took it from the transponder's IQ; 0 not said.
+         */
+        val freqHz: Long = 0L,
+        /** That channel's number (1..4), 0: the main decoder or the second one. */
+        val canal: Int = 0,
+        /**
+         * What became of its second decoding from the transponder's IQ ([fr.f4ioz.satcombo.sstv.VerdictReprise]), in
+         * French: « gardée … », « écartée : … », « impossible : … »; "" none tried.
+         */
+        val reprise: String = "",
     )
 
     /**
@@ -199,6 +221,12 @@ object SstvMeta {
         return if (s.recale) s.timeMs else s.timeMs - annonceMs
     }
 
+    /** Written in the note of a picture decoded from a stretch of a recording (« Décoder cette zone en SSTV »). */
+    const val NOTE_ENREGISTREMENT = "depuis l'enregistrement"
+
+    /** Written in the note of a QO-100 picture decoded again from its start from the transponder's IQ kept (its « _r2 »). */
+    const val NOTE_REPRISE_IQ = "redécodée depuis l'IQ"
+
     /**
      * The UTC start written in a recording's name ("SatMe_ISS_20261002_053005Z.mp3"),
      * or 0 when it has none.
@@ -247,6 +275,11 @@ object SstvMeta {
         if (shot.reunion.isNotEmpty()) put("merged", shot.reunion.joinToString(";"))
         put("mergedinto", shot.reunieDans)
         put("fskid", shot.idFin)
+        if (shot.horlogePpm != 0) put("clockppm", shot.horlogePpm.toString())
+        if (shot.accordHz != 0) put("tunehz", shot.accordHz.toString())
+        if (shot.freqHz > 0L) put("freqHz", shot.freqHz.toString())
+        if (shot.canal > 0) put("canal", shot.canal.toString())
+        put("reprise", shot.reprise)
         return sb.toString()
     }
 
@@ -296,6 +329,11 @@ object SstvMeta {
                 "sonPerdu" -> v.toLongOrNull()?.takeIf { it > 0 }?.let { shot.copy(sonPerduMs = it) } ?: shot
                 "merged" -> shot.copy(reunion = v.split(';').map { it.trim() }.filter { it.isNotEmpty() })
                 "mergedinto" -> shot.copy(reunieDans = v.trim())
+                "clockppm" -> v.trim().toIntOrNull()?.takeIf { it in -50_000..50_000 }?.let { shot.copy(horlogePpm = it) } ?: shot
+                "tunehz" -> v.trim().toIntOrNull()?.takeIf { it in -1_000..1_000 }?.let { shot.copy(accordHz = it) } ?: shot
+                "freqHz" -> v.trim().toLongOrNull()?.takeIf { it > 0L }?.let { shot.copy(freqHz = it) } ?: shot
+                "canal" -> v.trim().toIntOrNull()?.takeIf { it in 1..99 }?.let { shot.copy(canal = it) } ?: shot
+                "reprise" -> shot.copy(reprise = v.trim().take(200))
                 "fskid" -> shot.copy(idFin = v.trim().uppercase().filter { it in 'A'..'Z' || it in '0'..'9' || it == '/' || it == '-' }.take(FskId.MAX))
                 else -> shot
             }

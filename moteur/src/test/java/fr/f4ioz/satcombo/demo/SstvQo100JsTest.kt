@@ -33,10 +33,23 @@ class SstvQo100JsTest {
     @Test fun `the script only reads its state and asks for the reception`() {
         val s = SstvQo100Js.JS
         val appels = Regex("api/[a-z0-9/-]+").findAll(s).map { it.value }.toSet()
-        assertEquals(setOf("api/sstv/qo100", "api/sstv/qo100/ecoute", "api/sstv/qo100/garde"), appels)
+        // « QO-100 en parallèle »: its picture under way and its switch; « Aller écouter » a picture found. Receive only.
+        assertEquals(setOf("api/sstv/qo100", "api/sstv/qo100/ecoute", "api/sstv/qo100/garde", "api/sstv/qo100/encours", "api/sstv/qo100/parallele",
+            "api/sstv/large/aller"), appels)
         for (interdit in listOf("emission", "ptt", "PTT", "arme")) assertFalse(interdit, s.contains(interdit))
         // No Kotlin template in a script (PagePc's rule).
         assertFalse(s.contains("\${"))
+    }
+
+    @Test fun `the card of QO-100 in parallel is in the SSTV tab and in the cockpit, once each`() {
+        val sstv = page.indexOf("id=\"v-sstv\""); val qo = page.indexOf("id=\"v-qo100\"")
+        for (k in listOf("sstv", "qo")) for (id in listOf("sq2-$k", "sq2-img-$k", "sq2-pas-$k", "sq2-on-$k", "sq2-barre-$k", "sq2-etat-$k")) {
+            assertEquals(id, 1, Regex("id=\"$id\"").findAll(page).count())
+            val i = page.indexOf("id=\"$id\"")
+            assertTrue(id, if (k == "sstv") i in sstv until qo else i > qo)
+        }
+        // Its setting in Réglages › SSTV.
+        assertTrue(page.contains("id=\"so-parallele\"") && page.contains("Garder QO-100 en parallèle pendant les passages"))
     }
 
     @Test fun `a chain not set says why with a link to the setting`() {

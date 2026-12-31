@@ -36,6 +36,8 @@ class ProgrammeSstv(
     private val cwWpm: Int = 20,
     private val cwHz: Double = 800.0,
     private val pauseMs: Double = 1_000.0,
+    /** The callsign sent in FSK right after the last picture (MMSSTV's FSK ID), or null. */
+    fsk: String? = null,
 ) : (ShortArray) -> Int {
     init { require(images.isNotEmpty()) }
 
@@ -43,10 +45,12 @@ class ProgrammeSstv(
     private val spms = debitAudio / 1000.0
     private val pause = (pauseMs * spms).roundToInt()
     private val cwEchantillons = if (manip.isEmpty()) 0 else (pauseMs * spms).roundToInt() + manip.sumOf { (it.second * spms).roundToInt() }
+    private val fskPcm: ShortArray = fsk?.trim()?.uppercase()?.takeIf { FskId.plausible(it) }?.let { FskId.signal(it, debitAudio, amplitude = 32_700.0 / 32_767.0) } ?: ShortArray(0)
+    private var fskLu = 0
 
     /** Every sample of the transmission. */
     val totalEchantillons: Long = images.sumOf { (m, _) -> SstvEncoder.Source(m, IntArray(m.width * m.height), debitAudio).totalSamples.toLong() } +
-        pause.toLong() * (images.size - 1) + cwEchantillons
+        pause.toLong() * (images.size - 1) + fskPcm.size + cwEchantillons
 
     val secondes: Double get() = totalEchantillons / debitAudio.toDouble()
 
@@ -81,6 +85,10 @@ class ProgrammeSstv(
                 // The encoder's level (26 000) to full scale: full deviation in FM.
                 for (k in 0 until n) buf[o + k] = (tmp[k] * PLEIN_SUR_CODEUR).roundToInt().coerceIn(-32767, 32767).toShort()
                 o += n; continue
+            }
+            if (fskLu < fskPcm.size) {
+                val n = minOf(fskPcm.size - fskLu, buf.size - o)
+                System.arraycopy(fskPcm, fskLu, buf, o, n); fskLu += n; o += n; continue
             }
             if (cwDebut && manip.isNotEmpty()) { cwDebut = false; silence = pause; continue }
             if (cwElement >= manip.size) break
@@ -319,7 +327,7 @@ object ReglesSstvRf {
         val b = BANDES.firstOrNull { bas >= it.basHz && haut <= it.hautHz }
             ?: return "hors des bandes amateur : le signal entier (%s) doit tenir dans 144–146, 430–440, 1240–1300 ou 2300–2450 MHz".format(Locale.FRANCE, plage(bas, haut))
         val s = satellite(bas, haut) ?: return null
-        if (!d.versSatellite) return "sous-bande " + s.nom + " (" + plage(s.basHz, s.hautHz) + ") : seulement en cochant « vers un satellite »"
+        if (!d.versSatellite) return "sous-bande " + s.nom + " (" + plage(s.basHz, s.hautHz) + ") : seulement en choisissant « vers un satellite »"
         if (b.nom == "13 cm") return qo100(d, bas, haut)
         return null
     }

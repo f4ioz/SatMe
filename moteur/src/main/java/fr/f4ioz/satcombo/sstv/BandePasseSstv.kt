@@ -26,6 +26,13 @@ import kotlin.math.sin
  *    picture's hard edges least (the white tone, 2300 Hz, sits at the 1100–2300 filter's cut-off).
  * On a perfect, noise-free signal the filter rounds hard edges a little: that is its price.
  *
+ * **Live, [BAS_DIRECT]–[HAUT_DIRECT]**: the decoder takes a header ±250 Hz off tune, but 1000 Hz cut a station
+ * heard 170 Hz low — its 1100 Hz data bits at 930, its sync at 1030 — on the slope: its next headers were missed, its
+ * pictures joined late, their tops grey (QO-100, 27/12/2026 16:28–16:35, OM4ATC on a channel left on PA5DJ's dial).
+ * The real sound of those pictures, its tones moved further down: headers read whole to −250 Hz with 850–2500, lost
+ * from −200 Hz with 1000–2500 (`EnteteDecaleReelTest`). [BAS_DIRECT] while a header is hunted; in a picture the
+ * decoder moves [BAS] down only by its tuning error (a clean Robot 36 marked 2 points lower with 850 throughout).
+ *
  * A Butterworth high-pass at [BAS] and low-pass at [HAUT], [ORDRE] poles each,
  * as biquads in cascade. Offline ([zeroPhase]) the sound goes through it
  * forward then backward: no phase shift, twice the slope. Live ([Causal]) it
@@ -37,6 +44,9 @@ object BandePasseSstv {
     const val BAS = 1000.0
     const val HAUT = 2500.0
     const val ORDRE = 4
+    /** The live band: [BAS] lowered by 150 Hz, a station 250 Hz low within it (its high side kept: an FM receiver's hiss rises with the frequency, the ISS pass simulated lost its header with 2650). */
+    const val BAS_DIRECT = 850.0
+    const val HAUT_DIRECT = 2500.0
 
     /** One biquad, direct form II transposed. */
     private class Biquad(val b0: Double, val b1: Double, val b2: Double, val a1: Double, val a2: Double) {
@@ -81,7 +91,7 @@ object BandePasseSstv {
     }
 
     /** The same band-pass run once, sample after sample, for the live sound: keeps its state from one call to the next. */
-    class Causal(rate: Int, bas: Double = BAS, haut: Double = HAUT, ordre: Int = ORDRE) {
+    class Causal(rate: Int, bas: Double = BAS_DIRECT, haut: Double = HAUT_DIRECT, ordre: Int = ORDRE) {
         private val s = sections(rate, bas, haut, ordre)
 
         /** The first [count] samples of [pcm] filtered in place. */

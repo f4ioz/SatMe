@@ -57,6 +57,22 @@ class OptionsSstv(private val prefs: Stockage) {
         set(v) { prefs.edit().putBoolean("sstvo_enreg", v).apply() }
 
     /**
+     * « Toujours enregistrer le son pendant le décodage SSTV » (SatMe-PC, on by default): the sound the decoder hears is
+     * kept ([EnregContinu]), whatever the source, so that a picture that did not come out can be decoded again.
+     */
+    var toujoursEnregistrer: Boolean
+        get() = prefs.getBoolean("sstvo_continu", true)
+        set(v) { prefs.edit().putBoolean("sstvo_continu", v).apply() }
+    /** How long and how much of it is kept: days (0: no limit), GB (0: no limit). */
+    var continuJours: Int
+        get() = prefs.getInt("sstvo_continu_jours", EnregContinu.JOURS_DEFAUT).coerceIn(0, 3650)
+        set(v) { prefs.edit().putInt("sstvo_continu_jours", v.coerceIn(0, 3650)).apply() }
+    var continuMaxGo: Int
+        get() = prefs.getInt("sstvo_continu_go", EnregContinu.GO_DEFAUT).coerceIn(0, 100_000)
+        set(v) { prefs.edit().putInt("sstvo_continu_go", v.coerceIn(0, 100_000)).apply() }
+    val reglagesContinu: EnregContinu.Reglages get() = EnregContinu.Reglages(continuJours, continuMaxGo)
+
+    /**
      * « Re-décoder chaque image à la fin » (on by default): each picture
      * received, once its own sound is kept, decoded again from it in the
      * background ([RedecodageAuto]); its corrected version kept beside when it
@@ -107,11 +123,12 @@ class OptionsSstv(private val prefs: Stockage) {
         set(v) { prefs.edit().putInt("sstvo_ia_seuil", Math.round(v.coerceIn(IaAuto.SEUIL_MIN, IaAuto.SEUIL_MAX) * 10).toInt()).apply() }
 
     /**
-     * « Mentionner « IA » sur les planches »: on by default. Off, the sheets (PNG, PDF, web sheet, sharing) no longer write
-     * « IA » on a denoised picture; the gallery badge and the recorded metadata are unchanged. Kept in [Planche.mentionIa].
+     * « Mentionner « IA » sur les images »: off by default (since 2026-12-23). Off, no « IA » is written on a denoised picture:
+     * not in the gallery, not in the viewer, not on the sheets (PNG, PDF, web sheet, sharing), not in what goes to the web site.
+     * The recorded metadata keep the information. A value the owner saved explicitly is kept. Kept in [Planche.mentionIa].
      */
     var mentionIaPlanches: Boolean
-        get() = prefs.getBoolean("sstvo_mention_ia_planches", true)
+        get() = prefs.getBoolean("sstvo_mention_ia_planches", false)
         set(v) { prefs.edit().putBoolean("sstvo_mention_ia_planches", v).apply(); Planche.mentionIa = v }
 
     /**

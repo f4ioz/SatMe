@@ -137,7 +137,7 @@ class ApparencePagePcTest {
         // The header's switch and the settings' card.
         assertTrue(h.contains("id=\"h-ui\""))
         assertTrue(h.contains("id=\"ap-carte\""))
-        assertTrue(h.contains("cartes: ['Apparence', 'Aide et affichage']"))
+        assertTrue(h.contains("cartes: ['Apparence', 'Blocs affichés', 'Aide et affichage']"))
         // The simple interface: the tabs of the complete one marked, Suivi always there.
         ApparencePagePc.ONGLETS_COMPLETS.filter { it !in setOf("journal", "planche") }.forEach { o ->
             assertTrue(o, h.contains("<button data-v=\"$o\" title=") && Regex("<button data-v=\"$o\" title=\"[^\"]*\" class=\"ui-c\"").containsMatchIn(h))

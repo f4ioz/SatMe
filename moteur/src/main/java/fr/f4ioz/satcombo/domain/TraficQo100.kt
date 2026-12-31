@@ -112,6 +112,21 @@ object TraficQo100 {
         else -> Accord(arrondi(hz - 1_000, 10), "USB", "SSB", "")
     }
 
+    /**
+     * A bare click on the analyser at sky [hz] (no signal recognised there):
+     * the dial that puts the point clicked in the middle of the passband
+     * ([largeurHz] wide) — below it in USB (the upper sideband: the sound is
+     * above the dial), above it in LSB, on it in FM or AM. Rounded to 10 Hz.
+     */
+    fun cadranClic(hz: Long, mode: String, largeurHz: Int): Long {
+        val milieu = (largeurHz.takeIf { it > 0 } ?: 2_700).coerceIn(500, 6_000) / 2L
+        return when (mode.uppercase()) {
+            "USB" -> arrondi(hz - milieu, 10)
+            "LSB" -> arrondi(hz + milieu, 10)
+            else -> arrondi(hz, 10)
+        }
+    }
+
     /** The decoder panel for a class (« auto »). */
     fun decodeurDe(classe: String): String = accord(classe, Qo100.BALISE_MEDIANE_HZ).decodeur
 

@@ -64,7 +64,7 @@ class FonctionsPc(
             sonPresent = so != null, sonActif = c?.actif == true, sonAppareil = c?.appareil.orEmpty(), sonCarte = so?.carte.orEmpty(),
             sonParSdr = c?.appareil == SdrPc.NOM_SOURCE, cartes = cartes().map { it.nom }, sonErreur = c?.erreur.orEmpty(),
             sstvActif = so?.sstvActif == true, sstvSource = so?.sstv?.source ?: "auto", sstvSourceActive = so?.sstv?.sourceActive.orEmpty(),
-            ft8Actif = so?.ft8?.enMarche == true, ft8Mode = so?.ft8?.mode ?: "FT8", cwActif = so?.cw?.actif == true, aprsActif = so?.aprsActif == true,
+            ft8Actif = so?.ft8?.enMarche == true, ft8Mode = so?.ft8?.mode ?: "FT8", ft8Source = so?.sourceFt8?.choix ?: "auto", cwActif = so?.cw?.actif == true, aprsActif = so?.aprsActif == true,
             phoniePresent = ph != null, phonieActif = ph?.actif == true, phonieSource = ph?.source ?: "auto", phonieSourceActive = ph?.sourceActive.orEmpty(),
             meteorPresent = sdr?.meteor != null,
             catConnecte = cat?.optBoolean("connecte") == true, catModele = cat?.optString("modele").orEmpty(), catSimule = cat?.optBoolean("simule") == true,
@@ -131,6 +131,7 @@ class FonctionsPc(
             "sstv.source" -> reponse(action("/api/sstv/reglage", mapOf("source" to valeur)))
             "sstv.actif" -> reponse(action("/api/sstv/reglage", mapOf("actif" to valeur)))
             "ft8.mode" -> reponse(action("/api/ft8", mapOf("mode" to valeur)))
+            "ft8.source" -> reponse(action("/api/ft8", mapOf("source" to valeur)))
             "ft8.actif" -> reponse(action("/api/ft8", mapOf("on" to valeur)))
             "cw.actif" -> reponse(action("/api/cw", mapOf("on" to valeur)))
             "aprs.actif" -> reponse(action("/api/son/options", mapOf("aprs" to valeur)))

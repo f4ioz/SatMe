@@ -54,10 +54,12 @@ class SonStation(
     var sstvActif: Boolean
         get() = sstv.actif
         set(v) { sstv.actif = v }
+    /** SSTV QO-100 searched over several kHz when nothing decodes ([RechercheLargeSstvPc]); set at start-up. */
+    @Volatile var rechercheLarge: RechercheLargeSstvPc? = null
     /** SSTV live (the card or the dongle), its settings, its pictures. */
     val sstv = SstvPc(station.stockage, dossierSstv, {
         val e = station.etat.value
-        SstvPc.Contexte(e.suivi?.name.orEmpty(), e.locator, e.indicatif, _etat.value.enregistrement, noteSstv)
+        SstvPc.Contexte(e.suivi?.name.orEmpty(), e.locator, e.indicatif, _etat.value.enregistrement.ifBlank { continuNom }, noteSstv)
     }, horloge)
     /** Written on the pictures received meanwhile (the SSTV auto-pilot's campaign); "" none. */
     @Volatile var noteSstv: String = ""
@@ -72,6 +74,14 @@ class SonStation(
     val clavier = ClavierPc(station.stockage, horloge)
     /** FT8 / FT4 on the card, as the phone's FT8 screen. */
     val ft8 = Ft8Pc(station.stockage, File(dossierEnregistrements.parentFile, "ft8-tranches"), horloge)
+    /**
+     * Where FT8/FT4 takes its sound (« Auto », « SDR », « Son du poste »), apart from SSTV and the QO-100 channels: the rig's card is
+     * the one recognised, else the last one chosen in « Son du poste » (never the receiver).
+     */
+    val sourceFt8 = SourceFt8Pc(ft8, son, station.stockage, {
+        val l = son.appareils()
+        sourceDuPoste(l) ?: derniereCarte.takeIf { it.isNotBlank() && it != SdrPc.NOM_SOURCE && it != fr.f4ioz.satcombo.domain.SourceAudio.SDR }
+    }, horloge)
     init { skimmer.locatorsFt8 = { ft8.entendus.mapNotNull { e -> e.appelant?.let { c -> e.locator?.let { l -> c to l } } }.toMap() } }
     /** HamDRM images (receive only, off until switched on), on a thread of its own at the lowest priority. */
     val hamdrm = HamDrmPc(station.stockage, File(dossierEnregistrements.parentFile, "hamdrm"), horloge)
@@ -90,6 +100,55 @@ class SonStation(
     @Volatile var horsAntenne: () -> SstvPc.HorsAntenne? = { null }
 
     init { aprs.horsAntenne = { horsAntenne() != null }; sstv.posteEntend = { posteEntendSstv() }; ft8.reprend() }
+    init { sstv.surSon = { src, pcm, n, rate -> continu.son(src, pcm, n, rate) } }
+
+    /**
+     * The second SSTV decoder, kept on QO-100 beside [sstv] (« QO-100 en parallèle »): fed by it with the receiver's
+     * QO-100 sound it leaves, its own pictures (named QO-100, in the same gallery), sound, tuning and clock; what
+     * it hands on goes where the main decoder's goes (set by Main on [sstv]).
+     */
+    val sstvQo100: SstvPc = SstvPc.enParallele(station.stockage, dossierSstv, {
+        val e = station.etat.value
+        SstvPc.Contexte(SstvPc.QO100, e.locator, e.indicatif, continuQo100.nom, "")
+    }, horloge)
+    init {
+        sstv.parallele = sstvQo100
+        sstv.carteEstLaCle = { son.etat.value.actif && son.etat.value.appareil == SdrPc.NOM_SOURCE }
+        val q = sstvQo100
+        q.satelliteDe = { SstvPc.QO100 }
+        q.horsAntenne = { sstv.horsAntenne(SstvPc.SDR) }
+        // The tuning moves the receiver's fine offset (or its channel's), never the rig.
+        q.cibleAfc = { sstv.cibleAfc(SstvPc.SDR) }
+        // The receiver's steps under its picture followed, as the main decoder's.
+        q.accordSon = { sstv.accordSon(SstvPc.SDR) }
+        q.journal = { t -> sstv.journal("QO-100 en parallèle : " + t.removePrefix("SSTV : ")) }
+        q.imageGardee = { d, x -> sstv.imageGardee(d, x) }
+        q.nouvelleImage = { n, x -> sstv.nouvelleImage(n, x) }
+        q.rattrapage = { d, x, v -> sstv.rattrapage(d, x, v) }
+        q.enregistrementDe = { sstv.enregistrementDe(it) }
+        q.surSon = { src, pcm, n, rate -> continuQo100.son(src, pcm, n, rate) }
+    }
+
+    /**
+     * « Canaux SSTV simultanés » on QO-100: SSTV channels opened by the search over the whole transponder, each with
+     * its decoder; their pictures named QO-100 in the same gallery, handed on where the main decoder's go.
+     */
+    val canauxSstv = CanauxSstvPc(station.stockage, dossierSstv, {
+        val e = station.etat.value
+        SstvPc.Contexte(SstvPc.QO100, e.locator, e.indicatif, "", "")
+    }, horloge).also { c ->
+        c.journal = { t -> sstv.journal(t) }
+        c.paralleleEcoute = { sstv.paralleleEcoute() }
+        c.configure = { x ->
+            x.satelliteDe = { SstvPc.QO100 }
+            x.horsAntenne = { sstv.horsAntenne(SstvPc.SDR) }
+            x.journal = { t -> sstv.journal("canal SSTV ${x.canal} : " + t.removePrefix("SSTV : ")) }
+            x.imageGardee = { d, s -> sstv.imageGardee(d, s) }
+            x.nouvelleImage = { n, s -> sstv.nouvelleImage(n, s) }
+            x.rattrapage = { d, s, v -> sstv.rattrapage(d, s, v) }
+            x.enregistrementDe = { sstv.enregistrementDe(it) }
+        }
+    }
 
     var enregAuto: Boolean
         get() = station.stockage.getBoolean("pc_enreg_auto", false)
@@ -234,7 +293,7 @@ class SonStation(
             wav?.let { w -> w.ajoute(pcm, n); _etat.update { it.copy(secondes = w.secondes) } }
             sstv.ecouteCarte(pcm, n, rate)
             if (aprsActif) aprs.ecoute(pcm, n, rate)
-            ft8.ecoute(pcm, n, rate)
+            sourceFt8.deCommune(pcm, n, rate)
             cw.ecoute(pcm, n, rate)
             manipCw?.ecouteAudio(pcm, n, rate)
             alignement?.ecoute(pcm, n, rate)
@@ -245,7 +304,7 @@ class SonStation(
             hamdrm.ecouteCarte(pcm, n, rate)
         }
         // A hole in the card's sound: counted in the recording's sidecar, a cut written there as silence (the file keeps the pass's time).
-        son.trous += { n, comble, _ -> wav?.trou(n, comble) }
+        son.trous += { n, comble, _ -> wav?.trou(n, comble); continuCarte()?.trou(n, comble) }
         // A picture says how much of its sound the card lost while it came.
         sstv.perteEntre = { de, a -> son.pertes.entre(de, a).ms }
     }
@@ -288,6 +347,9 @@ class SonStation(
      */
     fun tic() {
         val maintenant = horloge()
+        runCatching { ticContinu(maintenant) }
+        runCatching { sstvQo100.ticSilence() }
+        runCatching { sourceFt8.tic() }
         runCatching { ticCw() }
         val p = station.etat.value.position
         val leve = p != null && p.elevationDeg >= 0
@@ -334,7 +396,10 @@ class SonStation(
         val signe = if ((tx?.mode ?: "").uppercase() == "LSB") -1 else 1
         // FT8 too: the slot's residual drift removed before decoding.
         ft8.indicatif = station.settings.callsign
-        ft8.ticDoppler(dop, corrige, signe, p?.elevationDeg?.takeIf { it > -2 && f != null })
+        // FT8's own source (it may be the receiver while the common input is the card, or the other way round).
+        val ft8ParLaCle = sourceFt8.decision.cle == fr.f4ioz.satcombo.domain.SourceFt8.SDR
+        val corrigeFt8 = (e.catConnecte && !e.maintienDoppler) || (ft8ParLaCle && station.settings.sdrDopplerTrack)
+        ft8.ticDoppler(dop, corrigeFt8, signe, p?.elevationDeg?.takeIf { it > -2 && f != null })
         skimmer.filtre = { filtreSkimmer(modeFiltre) }
         if (!cw.actif) return
         cw.ticDoppler(dop, corrige, signe)
@@ -352,6 +417,100 @@ class SonStation(
     private var veilleFaite = ""
     private var arreteALaMain = false
 
+    // ------------------------------------------------- the sound the SSTV decoder hears, kept
+
+    /**
+     * « Toujours enregistrer le son pendant le décodage SSTV » (on by default; set by Main from the options): the sound
+     * the decoder is given, whatever its source (the card, the dongle, QO-100), written as an ordinary recording
+     * (same name, format and sidecar) in slices of an hour at most. Not started while a recording of a pass runs on the
+     * same sound (the card): that one is the record. The names made are kept in [fichierContinu] (what the purge may touch).
+     */
+    @Volatile var toujoursEnregistrer: () -> Boolean = { true }
+
+    /** The recordings made by this function, one name per line. */
+    val fichierContinu: File get() = File(dossierEnregistrements.parentFile ?: dossierEnregistrements, "sstv-continu.txt")
+
+    /** The names list ([fichierContinu]) written by one at a time. */
+    private val verrouListe = Any()
+
+    /**
+     * One decoder's continuous recording: the file under way, where its sound comes from, its rate, its start, its
+     * last block. The main decoder and the second one on QO-100 each have theirs.
+     */
+    private inner class Continu(private val decodeur: () -> SstvPc) {
+        @Volatile var w: EnregistreurWav? = null
+        @Volatile var nom: String = ""
+        @Volatile var source = ""
+        private var rate = 0
+        private var debutMs = 0L
+        private var dernierMs = 0L
+
+        /** Every block the decoder is given (see [SstvPc.surSon]). */
+        fun son(src: String, pcm: ShortArray, n: Int, rate: Int) { synchronized(this) {
+            val t = horloge()
+            if (!toujoursEnregistrer() || runCatching { decodeur().horsAntenne(src) }.getOrNull() != null) { ferme(); return }
+            // A recording of the pass runs on this very sound: it is the record, nothing is doubled.
+            if (src == SstvPc.CARTE && wav != null) { ferme(); return }
+            if (w != null && (src != source || rate != this.rate || fr.f4ioz.satcombo.sstv.EnregContinu.trancheFinie(debutMs, t))) ferme()
+            if (w == null) ouvre(src, rate, t) ?: return
+            dernierMs = t
+            w?.ajoute(pcm, n)
+        } }
+
+        private fun ouvre(src: String, rate: Int, t: Long): EnregistreurWav? {
+            dossierEnregistrements.mkdirs()
+            val sat = runCatching { decodeur().satelliteDe(src) }.getOrNull()?.takeIf { it.isNotBlank() } ?: station.etat.value.suivi?.name ?: "SAT"
+            val safe = sat.replace(Regex("[^A-Za-z0-9-]"), "-").trim('-').ifBlank { "SAT" }
+            val e = synchronized(verrouListe) {
+                var k = 0L
+                var f = File(dossierEnregistrements, "SatMe_${safe}_${stamp(t)}.wav")
+                while (f.exists() && k < 3600) f = File(dossierEnregistrements, "SatMe_${safe}_${stamp(t + 1000L * ++k)}.wav")
+                val e = runCatching { EnregistreurWav(f, rate, horloge) }.getOrNull() ?: return null
+                runCatching {
+                    fichierContinu.parentFile?.mkdirs()
+                    val l = fr.f4ioz.satcombo.sstv.EnregContinu.lit(runCatching { fichierContinu.readText() }.getOrNull())
+                    fichierContinu.writeText("# SatMe : enregistrements faits en continu pendant le décodage SSTV\n" + (l + f.name).joinToString("\n") + "\n")
+                }
+                e
+            }
+            w = e; nom = e.fichier.name; source = src; this.rate = rate; debutMs = t; dernierMs = t
+            return e
+        }
+
+        fun ferme() { synchronized(this) {
+            val x = w ?: return
+            w = null; nom = ""; source = ""; rate = 0
+            x.ferme()
+        } }
+
+        /** The decoder no longer hears anything (stopped, source gone), or the option is off: the file is closed. */
+        fun tic(maintenant: Long) { synchronized(this) {
+            if (w != null && (!toujoursEnregistrer() || maintenant - dernierMs > 5_000L)) ferme()
+        } }
+    }
+
+    private val continu = Continu { sstv }
+    private val continuQo100 = Continu { sstvQo100 }
+
+    /** The main decoder's recording under way ("" none). */
+    val continuNom: String get() = continu.nom
+    /** The second decoder's (QO-100), "" none. */
+    val continuQo100Nom: String get() = continuQo100.nom
+    /** Every continuous recording still being written. */
+    fun continusOuverts(): Set<String> = setOf(continu.nom, continuQo100.nom).filter { it.isNotBlank() }.toSet()
+
+    /** The continuous recording when its sound is the card's (a hole in the card is a hole in it). */
+    private fun continuCarte(): EnregistreurWav? = if (continu.source == SstvPc.CARTE) continu.w else null
+
+    private fun ticContinu(maintenant: Long) { continu.tic(maintenant); continuQo100.tic(maintenant) }
+
+    /** Seconds recorded by the continuous recording under way (0 none). */
+    fun continuSecondes(): Long = continu.w?.secondes ?: 0L
+    fun continuQo100Secondes(): Long = continuQo100.w?.secondes ?: 0L
+
+    /** Closed at once (SatMe-PC stops, a test). */
+    fun arreteContinu() { continu.ferme(); continuQo100.ferme() }
+
     fun enregistrements(): List<File> =
         (dossierEnregistrements.listFiles { f -> f.name.startsWith("SatMe_") && (f.name.endsWith(".wav") || f.name.endsWith(".mp3")) }
             ?: emptyArray()).sortedByDescending { it.lastModified() }
@@ -360,6 +519,17 @@ class SonStation(
 
     /** The picture arriving, as PNG; null when none. */
     fun imageEnCours(): ByteArray? = sstv.imageEnCours()
+
+    /** The picture coming in from QO-100, whichever decoder has it: the one furthest on; null when none. */
+    fun imageQo100EnCours(): DirectSitePc.SstvQo100? {
+        val principal = runCatching { canauxSstv.principalHz() }.getOrNull() ?: 0L
+        val l = canauxSstv.ecoutes() + listOf(principal to sstvQo100, principal to sstv)
+        return l.filter { it.second.entendQo100() }.mapNotNull { (hz, x) ->
+            val e = x.etat.value
+            if (e.mode.isEmpty() || e.lignes <= 0 || e.hauteur <= 0) null else Triple(e, hz, x)
+        }.maxByOrNull { (e, _, _) -> e.lignes.toDouble() / e.hauteur }
+            ?.let { (e, hz, x) -> x.imageEnCours()?.let { DirectSitePc.SstvQo100(it, e.mode, hz, e.lignes, e.hauteur) } }
+    }
 
     /** The pictures kept, newest first, with what their sidecars say. */
     fun images(): List<SstvMeta.SstvShot> = sstv.images()

@@ -20,6 +20,9 @@ import kotlin.math.roundToInt
  *
  * The mark (documented in docs/station-pc*.md), from 100:
  * - rows missing (the picture stopped early, flat rows to the end): their share off;
+ * - rows lost inside the picture ([SstvMeta.SstvShot.trous]: a picture joined late, its top grey; a fade): their
+ *   share off as well — grey is flat, it would pass for clean rows (QO-100, 27/12/2026: a picture 95 rows grey at
+ *   the top marked above its own full copy decoded again, which was dropped);
  * - rows spoilt, each 0..1: specks (a pixel far from its neighbourhood's
  *   median — the speckle of a weak FM signal in Robot 36; a slide's own
  *   letters are wider than a pixel), green bands, a row unlike both its
@@ -65,6 +68,12 @@ object ClassementSstv {
         val serie: Int = 0,
         /** What the footer reading found where (style, « /12 »'s place, who read it): see [LectureDiapo.Lecture]. */
         val lecture: LectureDiapo.Lecture? = null,
+        /** Colour smear 0..1: the red, green and blue pictures shifted sideways from each other (a weak signal's smudge). */
+        val bave: Float = 0f,
+        /** Each of the [H] rows' noise, 0 clean .. 1 nothing left (the rows not received: 1). */
+        val rangees: FloatArray? = null,
+        /** Share of rows lost inside the picture (its gaps, grey), not counted in [manque]. */
+        val perdues: Float = 0f,
     ) {
         /** How the slide was read: 0 not read, 1 patterns, 2 learnt on this station, 3 the local AI. */
         val source: Int get() = if (lu <= 0) 0 else (lecture?.source ?: 0) + 1
@@ -75,9 +84,9 @@ object ClassementSstv {
     /**
      * Measures a picture: [px] ARGB, [w]×[h]; [hauteurMode] the mode's own
      * height (a picture stopped early may be saved shorter), 0 unknown;
-     * [complete] as the decoder said.
+     * [complete] as the decoder said; [trous] the mode's rows lost inside it ([SstvMeta.SstvShot.trous]).
      */
-    fun analyse(px: IntArray, w: Int, h: Int, hauteurMode: Int = 0, complete: Boolean = true): Analyse {
+    fun analyse(px: IntArray, w: Int, h: Int, hauteurMode: Int = 0, complete: Boolean = true, trous: List<IntRange> = emptyList()): Analyse {
         // Brought to 320×240: the rows the picture has, the rest missing.
         val hm = if (hauteurMode >= h) hauteurMode else h
         val lignes = ((h.toLong() * H + hm / 2) / hm).toInt().coerceIn(1, H)
@@ -94,6 +103,9 @@ object ClassementSstv {
         var recues = lignes
         if (!complete || lignes < H) while (recues > 0 && rangeeVide(r, g, b, recues - 1)) recues--
         val manque = (H - recues) / H.toFloat()
+        // The rows lost inside it (grey filler): neither clean nor compared.
+        val perdue = BooleanArray(H) { y -> y < recues && trous.isNotEmpty() && ((y.toLong() * hm / H).toInt()).let { sy -> trous.any { sy in it } } }
+        val nPerdues = perdue.count { it }
 
         val lum = IntArray(L * H) { (r[it] * 77 + g[it] * 150 + b[it] * 29) shr 8 }
         // Each row's noise, 0 clean .. 1 nothing left: pixels off their neighbourhood (the speckle
@@ -106,11 +118,16 @@ object ClassementSstv {
             for (dy in -1..1) for (dx in -1..1) med[k++] = c[(y + dy).coerceIn(0, recues - 1) * L + (x + dx).coerceIn(0, L - 1)]
             med.sort(); return med[4]
         }
+        // Green speckle is made of pixels with no green above and below them, or a whole row of them (a band):
+        // a lime letter or a green field is made of pixels piled up, in part of the row.
+        val vert9 = BooleanArray(L * H) { g[it] > r[it] + 50 && g[it] > b[it] + 50 }
+        fun isole(x: Int, y: Int) = !(y > 0 && y < recues - 1 && vert9[(y - 1) * L + x] && vert9[(y + 1) * L + x])
         for (y in 0 until recues) {
             var v = 0; var imp = 0
+            val bandeVerte = (0 until L).count { vert9[y * L + it] } >= L * 6 / 10
             for (x in 0 until L) {
                 val i = y * L + x
-                if (g[i] > r[i] + 50 && g[i] > b[i] + 50) v++
+                if (vert9[i] && (bandeVerte || isole(x, y))) v++
                 val e = abs(r[i] - median(r, x, y)) + abs(g[i] - median(g, x, y)) + abs(b[i] - median(b, x, y))
                 if (e > SEUIL_POINT) imp++
             }
@@ -141,12 +158,15 @@ object ClassementSstv {
             val nv = vs[1]
             if (nv > 18f && nv > 2.6f * (hz / (3f * (L - 1)))) for (y in y0 until y0 + 4) bruitRangee[y] = maxOf(bruitRangee[y], ((nv - 18f) / 20f + 0.5f).coerceAtMost(1f))
         }
-        val abimee = BooleanArray(H) { y -> y < recues && bruitRangee[y] >= 0.5f }
+        for (y in 0 until recues) if (perdue[y]) bruitRangee[y] = 0f
+        val abimee = BooleanArray(H) { y -> y < recues && (bruitRangee[y] >= 0.5f || perdue[y]) }
         val abimees = (0 until recues).sumOf { bruitRangee[it].toDouble() }.toFloat() / H
+        val perdues = nPerdues / H.toFloat()
         val vert = if (recues > 0) vertTotal / (recues * L).toFloat() else 0f
         val glissements = glissements(lum, recues, abimee)
 
-        val penalite = manque * 100f + abimees * 110f + (glissements * 4).coerceAtMost(20)
+        val bave = bavure(r, g, b, recues)
+        val penalite = (manque + perdues) * 100f + abimees * 110f + (glissements * 4).coerceAtMost(20) + bave * PENALITE_BAVE
         val note = (100f - penalite).roundToInt().coerceIn(0, 100)
 
         // Thumbnail: cells of brightness and colour, from the rows received and clean.
@@ -160,7 +180,7 @@ object ClassementSstv {
                 val x0 = cx * L / GL; val x1 = (cx + 1) * L / GL
                 var sy = 0L; var sr = 0L; var sb = 0L; var n = 0
                 for (y in y0 until y1) {
-                    if (y >= recues || (abimee[y] && ok > 0)) continue
+                    if (y >= recues || perdue[y] || (abimee[y] && ok > 0)) continue
                     for (x in x0 until x1) { val i = y * L + x; sy += lum[i]; sr += r[i] - lum[i]; sb += b[i] - lum[i]; n++ }
                 }
                 val k = (cy * GL + cx) * 3
@@ -168,8 +188,47 @@ object ClassementSstv {
             }
         }
         val sig = Planche.signature(px, w, h)
-        return Analyse(sig, note, manque, abimees, vert, glissements, 0, vignette, bonnes)
+        return Analyse(sig, note, manque, abimees, vert, glissements, 0, vignette, bonnes, bave = bave,
+            rangees = FloatArray(H) { y -> if (y < recues && !perdue[y]) bruitRangee[y] else 1f }, perdues = perdues)
     }
+
+    /**
+     * Colour smear, 0..1: each pair of colour channels has its edges (horizontal gradients) at the same
+     * places in a clean picture. When they fit much better shifted by 2 pixels or more than in place, the
+     * channels are shifted from each other: the picture is smudged, its text doubled in colours.
+     * Only the gain over the fit in place counts: a plain picture or one of one colour says nothing.
+     */
+    private fun bavure(r: IntArray, g: IntArray, b: IntArray, recues: Int): Float {
+        if (recues < 40) return 0f
+        fun gain(a: IntArray, c: IntArray): Float {
+            var meilleur = -2f; var decal = 0; var enPlace = 0f
+            for (s in -MAX_DECAL..MAX_DECAL) {
+                var sab = 0.0; var saa = 0.0; var sbb = 0.0
+                for (y in 0 until recues step 2) for (x in MAX_DECAL + 1 until L - MAX_DECAL - 1) {
+                    val i = y * L + x
+                    val ga = (a[i + 1] - a[i - 1]).toDouble(); val gb = (c[i + s + 1] - c[i + s - 1]).toDouble()
+                    sab += ga * gb; saa += ga * ga; sbb += gb * gb
+                }
+                // Edges at the same places, whatever their sign (red against green may go opposite ways).
+                val cor = abs(sab / Math.sqrt(saa * sbb + 1.0)).toFloat()
+                if (s == 0) enPlace = cor
+                if (cor > meilleur) { meilleur = cor; decal = s }
+            }
+            return if (abs(decal) >= 2 && meilleur >= COR_BAVE_MIN) meilleur - enPlace else 0f
+        }
+        val g3 = maxOf(gain(r, g), gain(b, g), gain(r, b))
+        return ((g3 - GAIN_BAVE_MIN) / GAIN_BAVE_PLEIN).coerceIn(0f, 1f)
+    }
+
+    /** Largest shift tried between colour channels, pixels. */
+    private const val MAX_DECAL = 6
+    /** Fit gain (correlation) from which the channels count as shifted, and the added gain for the full penalty. */
+    private const val GAIN_BAVE_MIN = 0.1f
+    /** The shifted fit must itself be real (a correlation this high). */
+    private const val COR_BAVE_MIN = 0.2f
+    private const val GAIN_BAVE_PLEIN = 0.20f
+    /** Marks taken off a picture fully smudged. */
+    private const val PENALITE_BAVE = 35f
 
     private fun rangeeVide(r: IntArray, g: IntArray, b: IntArray, y: Int): Boolean {
         val i0 = y * L
@@ -236,6 +295,8 @@ object ClassementSstv {
             if (communes < MIN_RANGEES) return
             for (dx in -1..1) {
                 var n = 0; var k = 0
+                // Brightness of the cells compared, for the correlation.
+                var sa = 0.0; var sb = 0.0; var saa = 0.0; var sbb = 0.0; var sab = 0.0
                 for (y in 0 until GH) {
                     val yb = y + dy
                     if (yb !in 0 until GH || !a.bonnes[y] || !b.bonnes[yb]) continue
@@ -245,9 +306,21 @@ object ClassementSstv {
                         if (a.vignette[i] < SOMBRE && b.vignette[j] < SOMBRE) continue
                         val d = abs(a.vignette[i] - b.vignette[j]) + 0.7f * (abs(a.vignette[i + 1] - b.vignette[j + 1]) + abs(a.vignette[i + 2] - b.vignette[j + 2]))
                         n++; if (d <= ECART_CASE) k++
+                        val u = a.vignette[i].toDouble(); val v = b.vignette[j].toDouble()
+                        sa += u; sb += v; saa += u * u; sbb += v * v; sab += u * v
                     }
                 }
-                if (n > 0) { val r = k / n.toFloat(); if (r > meilleur || (r == meilleur && abs(dy) < abs(dyMeilleur))) { meilleur = r; dyMeilleur = dy } }
+                if (n > 0) {
+                    var r = k / n.toFloat()
+                    // Pale pictures of different drawings, with a frame in common, agree within the tolerance almost
+                    // everywhere: what tells them apart is the drawing, which a copy follows (even a noisy one) and
+                    // another picture does not.
+                    if (n >= MIN_CASES) {
+                        val va = n * saa - sa * sa; val vb = n * sbb - sb * sb
+                        if (va > 0 && vb > 0 && (n * sab - sa * sb) / Math.sqrt(va * vb) < CORR_MIN) r *= 0.5f
+                    }
+                    if (r > meilleur || (r == meilleur && abs(dy) < abs(dyMeilleur))) { meilleur = r; dyMeilleur = dy }
+                }
             }
         }
         // Every third shift, then round the best.
@@ -259,11 +332,50 @@ object ClassementSstv {
 
     fun meme(a: Analyse, b: Analyse): Boolean = (ressemblance(a, b) ?: 0f) > SEUIL
 
+    /**
+     * A partial picture [a] is the top of [b] (both [w] wide, ARGB, rows from 0): its first [lignes] rows, in place, match
+     * [b]'s — cells of 8×4 pixels, their brightness within [ECART_DEBUT] on average and following the same drawing
+     * (correlation at least [CORR_DEBUT]). For a partial picture kept just before its whole copy (QO-100, 27/12/2026
+     * 16:23: 67 rows, then the same picture whole, 8.6 grey levels apart): the same picture, twice. False when too
+     * few rows to say ([MIN_LIGNES_DEBUT]) or a plain picture (nothing to compare).
+     */
+    fun memeDebut(a: IntArray, b: IntArray, w: Int, lignes: Int): Boolean {
+        val h = minOf(lignes, a.size / w, b.size / w)
+        if (h < MIN_LIGNES_DEBUT || w < 16) return false
+        val ca = ArrayList<Double>(); val cb = ArrayList<Double>()
+        // The first and last rows left out (a picture's start and a partial picture's last row are often torn).
+        for (y0 in 2 until h - 2 - 3 step 4) for (x0 in 0 until w - 7 step 8) {
+            var sa = 0.0; var sb = 0.0
+            for (y in y0 until y0 + 4) for (x in x0 until x0 + 8) {
+                val pa = a[y * w + x]; val pb = b[y * w + x]
+                sa += ((pa shr 16) and 0xFF) * 0.299 + ((pa shr 8) and 0xFF) * 0.587 + (pa and 0xFF) * 0.114
+                sb += ((pb shr 16) and 0xFF) * 0.299 + ((pb shr 8) and 0xFF) * 0.587 + (pb and 0xFF) * 0.114
+            }
+            ca += sa / 32; cb += sb / 32
+        }
+        val n = ca.size
+        if (n < 16) return false
+        val ma = ca.average(); val mb = cb.average()
+        var e = 0.0; var sab = 0.0; var saa = 0.0; var sbb = 0.0
+        for (k in 0 until n) { val u = ca[k] - ma; val v = cb[k] - mb; e += abs(ca[k] - cb[k]); sab += u * v; saa += u * u; sbb += v * v }
+        if (saa < n * 25.0 || sbb < n * 25.0) return false
+        return e / n <= ECART_DEBUT && sab / Math.sqrt(saa * sbb) >= CORR_DEBUT
+    }
+
+    /** [memeDebut]: rows needed, mean brightness difference allowed (grey levels), correlation needed. */
+    const val MIN_LIGNES_DEBUT = 16
+    const val ECART_DEBUT = 25.0
+    const val CORR_DEBUT = 0.7
+
     /** Above this [ressemblance], one slide. */
     const val SEUIL = 0.6f
     /** Two cells match within this (brightness, plus colour ×0.7). */
     private const val ECART_CASE = 45f
     private const val SOMBRE = 40f
+    /** Below this correlation of the cells' brightness, two pictures are not one slide. */
+    private const val CORR_MIN = 0.4f
+    /** Cells compared, at least, to judge by their correlation. */
+    private const val MIN_CASES = 60
     /** Thumbnail rows in common, at least (a third of the picture). */
     private const val MIN_RANGEES = GH / 3
 
@@ -430,7 +542,7 @@ object ClassementSstv {
 
     /** [a] with what the footer reading found: the slide, the series' number. */
     fun avecLu(a: Analyse, lu: Int, serie: Int = 0, l: LectureDiapo.Lecture? = null): Analyse =
-        Analyse(a.signature, a.note, a.manque, a.abimees, a.vert, a.glissements, lu, a.vignette, a.bonnes, serie, l ?: a.lecture)
+        Analyse(a.signature, a.note, a.manque, a.abimees, a.vert, a.glissements, lu, a.vignette, a.bonnes, serie, l ?: a.lecture, a.bave, a.rangees, a.perdues)
 
     /** [a] with [l]. */
     fun avecLu(a: Analyse, l: LectureDiapo.Lecture): Analyse = avecLu(a, l.diapo, l.serie, l)

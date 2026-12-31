@@ -250,7 +250,7 @@ object Ft8EmissionJs {
   <button onclick="f8txArret()" title="Arrêter l'émission FT8/FT4 (Échap)">■ Arrêter l'émission</button>
 </div>"""
 
-    const val HTML = """
+    val HTML = """
 <div class="carte f8tx" id="f8tx" hidden>
   <div class="paire f8tx-tete"><span class="ftv-bi gros" data-ico="radio"></span><b>Émission FT8/FT4</b><span class="pw-aff"></span><span class="pastille f8tx-pastille" id="f8tx-pastille">réception seule</span>
     <button class="discret" id="f8son-ouvre" onclick="f8sonOuvre()" title="Réglage du son d'émission : le niveau envoyé, l'ALC et la puissance du poste, et « Pourquoi pas de modulation ? »" style="margin-left:auto">🎚 Son</button>
@@ -263,6 +263,7 @@ object Ft8EmissionJs {
     <button class="arret ftv-gb" id="f8tx-stop" onclick="f8txArret()" title="Couper l'émission maintenant, PTT relâché (Échap marche partout)"><span class="ftv-bi" data-ico="stop"></span><span>Arrêter l'émission</span></button>
   </div>
   </section>
+  ${PuissancePosteJs.reglage("pft")}
   <div class="petit f8tx-etat" role="status"><span class="f8tx-statut" id="f8tx-statut"></span> <span class="f8niv" id="f8niv" hidden title="Le son envoyé par SatMe (crête et moyenne), l'ALC et la puissance Po lues sur le poste"><em>son</em><b><i id="f8niv-s"></i><u id="f8niv-sc"></u></b><em>ALC</em><b class="court"><i id="f8niv-a"></i></b><em>Po</em><b class="court"><i id="f8niv-p"></i></b></span> <span class="ftv-bi" data-ico="horloge"></span><span id="f8tx-horloge"></span> <span id="f8tx-ou"></span> <span id="f8tx-mode"></span> <span id="f8tx-echo"></span> <span id="f8tx-los" class="f8tx-los"></span> <span id="f8tx-son"></span><div class="f8tx-barre" id="f8tx-barre" hidden><i id="f8tx-progres"></i></div></div>
   <div class="f8tx-noter" id="f8tx-noter" hidden>
     <div><b>QSO terminé</b> <span class="petit" id="f8tx-n-titre"></span></div>
@@ -329,7 +330,8 @@ object Ft8EmissionJs {
   <div class="ligne"><span class="petit">Fréq. TX</span>
     <input id="f8tx-hz" inputmode="numeric" style="max-width:64px;flex:none" onchange="f8txPost('hz=' + enc(this.value))" aria-label="Fréquence audio d'émission (Hz)"><span class="petit">Hz</span>
     <button class="ftv-gb pt" onclick="f8txLibre()" title="Mettre la fréquence d'émission sur la place libre vue dans la cascade"><span class="ftv-bi" data-ico="libre"></span><span>place libre</span></button>
-    <label class="petit" title="SatMe ne déplace jamais la fréquence d'émission, même vers une place libre au début d'un QSO"><input type="checkbox" id="f8tx-tient" onchange="f8txPost('tient=' + (this.checked ? 1 : 0))"> Garder</label></div>
+    <label class="petit" title="SatMe ne déplace jamais la fréquence d'émission, même vers une place libre au début d'un QSO"><input type="checkbox" id="f8tx-tient" onchange="f8txPost('tient=' + (this.checked ? 1 : 0))"> Garder</label>
+    <label class="petit" title="Pendant un QSO, émettre sur la fréquence où le correspondant a été entendu (calée pour retomber sur sa trace). Décoché : tu restes sur ta fréquence, il décode toute la bande."><input type="checkbox" id="f8tx-suit" onchange="f8txPost('suit=' + (this.checked ? 1 : 0))"> Aller sur sa fréquence</label></div>
   <div class="ligne"><label class="petit" title="Tx4 envoie RRR (la station doit encore dire 73) au lieu de RR73"><input type="checkbox" id="f8tx-rrr" onchange="f8txPost('rrr=' + (this.checked ? 1 : 0))"> RRR</label>
     <span class="petit" title="Le créneau de « Appeler CQ ». En réponse à une station, SatMe émet dans le créneau opposé au sien.">CQ</span>
     <select id="f8tx-pair" onchange="f8txPost('pair=' + this.value)" aria-label="CQ en créneau" title="CQ en créneau ; réponse : créneau opposé à la station"><option value="1">pair (1er)</option><option value="0">impair (2e)</option></select>
@@ -339,6 +341,7 @@ object Ft8EmissionJs {
   <div class="f8tx-plus f8tx-auto f8tx-pan" id="f8tx-auto" role="tabpanel" aria-labelledby="f8tx-o-auto" hidden>
     <label class="f8tx-deverr" title="Coché (d'origine) : un clic sur une station et tout se déroule seul (report, R-report, RR73, 73, noté) ; quelqu'un m'appelle et la réponse part au créneau suivant. Mêmes gardes (plafond de puissance, horloge, page ouverte). STOP met le déroulement en pause (affiché en grand) jusqu'à « Reprendre l'auto » ou ton prochain clic sur une station."><input type="checkbox" id="f8tx-dev" onchange="f8txAuto(this.checked)"> Dérouler automatiquement</label>
     <div class="f8-pause" id="f8tx-pause" role="status" hidden><b>⏸ AUTO EN PAUSE</b><span class="petit" id="f8tx-pause-r"></span><button onclick="f8txAutoReprend()" title="L'émission automatique repart : réponse aux appels, enchaînement du contact en cours (compteur de messages remis à zéro)">▶ Reprendre l'auto</button></div>
+    <label class="petit" style="display:block" title="Coché : « Arrêter l'émission » coupe tout de suite le message et abandonne le contact en cours (cette station est laissée quelques minutes), mais l'automatique reste en marche et répond aux appels suivants. Échap et le voyant TX de l'en-tête arrêtent toujours tout et mettent l'auto en pause ; la limite de messages et les gardes aussi."><input type="checkbox" id="f8tx-reste" onchange="f8txPost('reste=' + (this.checked ? 1 : 0))"> Rester en auto après « Arrêter l'émission » <span class="aide-texte">(Échap : pause)</span></label>
     <details id="f8tx-auto-opts"><summary class="petit">Options avancées</summary>
       <div class="ligne"><label class="petit" title="Une station répond à mon CQ, ou m'appelle alors que rien n'est en cours : la réponse part toute seule (la meilleure de la file d'abord)"><input type="checkbox" id="f8tx-ar" onchange="f8txPost('ar=' + (this.checked ? 1 : 0))"> Répondre aux appels et au premier qui répond à mon CQ</label></div>
       <div class="ligne"><label class="petit" title="À chaque réponse de la station, le message suivant du QSO part tout seul ; sans réponse, le même est renvoyé"><input type="checkbox" id="f8tx-ae" onchange="f8txPost('ae=' + (this.checked ? 1 : 0))"> Enchaîner les messages du QSO</label>
@@ -445,7 +448,11 @@ async function f8txDemarre(q, sansQuestion) {
 }
 function f8txCq() { f8txDemarre('cq=1'); }
 function f8txActive() { if (F8TX && F8TX.arme) f8txPost('actif=0'); else f8txDemarre('actif=1'); }
-async function f8txArret() { await f8txPost('arret=1'); annonce('■ Émission FT8/FT4 arrêtée', true); }
+// The card's own stop: with « Rester en auto », the automation goes on (Échap and the header's TX light always pause it).
+async function f8txArret() {
+  const j = await f8txPost('arret=1&bouton=1'), A = (j && j.auto) || {};
+  annonce('■ Émission FT8/FT4 arrêtée' + (A.reste && A.marche && !A.pause ? ' · l’auto reste en marche (Échap : tout arrêter)' : ''), true);
+}
 function f8txChoisit(n) { f8txPost('tx=' + n); }
 // Call a station typed by hand; answer a line of the « on m'appelle » list; the simple or full card.
 function f8txDx() { const c = v('f8tx-dx'); if (c) f8txDemarre('appelle=' + enc(c) + '&loc=' + enc(v('f8tx-dxl'))); }
@@ -739,7 +746,7 @@ function f8txRend() {
   const nv = (id, x) => { const e = g(id); if (e && document.activeElement !== e) e.value = String(x); };
   g('f8tx-acp').checked = !!A.cqPays; g('f8tx-acc').checked = !!A.cqCarre; g('f8tx-ant').checked = !!X.anticipe;
   f8txAttenteRend(X);
-  g('f8tx-ar').checked = !!A.reponse; g('f8tx-ae').checked = !!A.enchaine; g('f8tx-cqr').checked = !!A.cqRepete; if (document.activeElement !== g('f8tx-cqmot')) g('f8tx-cqmot').value = A.cqMot || '';
+  g('f8tx-reste').checked = !!A.reste; g('f8tx-ar').checked = !!A.reponse; g('f8tx-ae').checked = !!A.enchaine; g('f8tx-cqr').checked = !!A.cqRepete; if (document.activeElement !== g('f8tx-cqmot')) g('f8tx-cqmot').value = A.cqMot || '';
   nv('f8tx-re', A.reessais); nv('f8tx-cqmax', A.cqMax); nv('f8tx-tunes', A.tuneS); nv('f8tx-amax', A.max);
   txt('f8tx-guet-etat', A.guet ? 'guet : ' + A.guet + (A.guetLocator ? ' (locator)' : '') + ' — répond une fois' : '');
   txt('f8tx-auto-etat', auto && A.pause ? '' : auto ? A.compte + '/' + A.max + ' messages automatiques' + (A.cqRestant ? ' · ' + A.cqRestant + ' CQ à renvoyer' : '') : (A.raison ? 'Automatisme coupé : ' + A.raison : ''));
@@ -776,7 +783,7 @@ function f8txRend() {
   ftvPastillesTx(X);
   const val = (id, x) => { const e = g(id); if (e && document.activeElement !== e) e.value = String(x); };
   val('f8tx-hz', X.hz); val('f8tx-pair', X.pairCq ? '1' : '0'); val('f8tx-niv', X.niveau);
-  g('f8tx-tient').checked = !!X.tient; g('f8tx-rrr').checked = !!X.rrr;
+  g('f8tx-tient').checked = !!X.tient; if (g('f8tx-suit')) g('f8tx-suit').checked = !!X.suit; g('f8tx-rrr').checked = !!X.rrr;
   // The rig's data mode: switched by SatMe on an IC-9700 when ticked; otherwise the rig's menus decide.
   g('f8tx-donnees').checked = !!X.donnees;
   g('f8tx-noter-auto').checked = X.noterAuto !== false; txt('f8tx-noter-etat', X.dernierNote || '');

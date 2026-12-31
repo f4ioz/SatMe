@@ -63,6 +63,13 @@ class QualiteSstv(private val rate: Int, private val horloge: () -> Long = Syste
         val noteEstimee: Int? = null,
         /** The last picture's estimate, once it ended (until the next one starts). */
         val noteFinale: Int? = null,
+        /** Lines whose [qualites] were read on the pixels (the rest: on the sync pulses); 0 none yet. */
+        val lignesImage: Int = 0,
+        /**
+         * The last picture's mark as measured here, live, before the picture kept gave its own ([fixeNote]): shown
+         * beside [noteFinale] when they differ (null: the same, or none).
+         */
+        val noteDecodeur: Int? = null,
     )
 
     @Volatile var etat: Etat = Etat()
@@ -93,6 +100,14 @@ class QualiteSstv(private val rate: Int, private val horloge: () -> Long = Syste
         val part = ecretes.toDouble() / n
         etat = etat.copy(niveauDb = db, creteDb = cdb, ecretes = part, niveau = niveau(db, part))
         somme2 = 0.0; crete = 0; ecretes = 0; n = 0
+        // The last picture's mark forgotten after a while with no picture (QO-100, 27/12/2026: « PD 240, 140 lignes,
+        // note 24 » shown for 47 minutes while the decoder listened to nothing).
+        val e = etat
+        if (!e.image && finMs > 0L && horloge() - finMs > NOTE_GARDE_MS) {
+            finMs = 0L
+            etat = e.copy(mode = "", lignes = 0, hauteur = 0, trouvees = 0, nettes = 0, snrDb = null, snrSousSeuil = false,
+                qualites = emptyList(), noteEstimee = null, noteFinale = null, lignesImage = 0, noteDecodeur = null)
+        }
     }
 
     // ---- the picture
@@ -105,8 +120,26 @@ class QualiteSstv(private val rate: Int, private val horloge: () -> Long = Syste
     /** A header heard (or a start by hand): a new picture of [mode]. */
     @Synchronized fun debut(mode: SstvMode) {
         spoilt = 0.0; qualites.clear(); snrLisse = Double.NaN; sous = 0; mesures = 0
+        noteImage = null; lignesAnalysees = 0; finMs = 0L
         etat = etat.copy(image = true, mode = mode.name, lignes = 0, hauteur = mode.height, trouvees = 0, nettes = 0,
-            snrDb = null, snrSousSeuil = false, qualites = emptyList(), noteEstimee = null, noteFinale = null)
+            snrDb = null, snrSousSeuil = false, qualites = emptyList(), noteEstimee = null, noteFinale = null, lignesImage = 0, noteDecodeur = null)
+    }
+
+    // When the last picture ended (ms, 0: none since): its mark is shown [NOTE_GARDE_MS], then forgotten.
+    private var finMs = 0L
+
+    /**
+     * The picture kept gave its mark ([n]: the gallery's, read on the very file saved, its lost rows counted): from
+     * now on the one shown and used everywhere ([noteFinale]); the live estimate kept as [Etat.noteDecodeur] when it
+     * differs. One mark per picture (QO-100, 27/12/2026: 91 here, 95 in the gallery — the second decoding was started
+     * on one, judged on the other).
+     */
+    @Synchronized fun fixeNote(n: Int?) {
+        if (n == null) return
+        val e = etat
+        if (e.image) return
+        val avant = e.noteFinale
+        etat = e.copy(noteEstimee = n, noteFinale = n, noteDecodeur = avant?.takeIf { it != n })
     }
 
     /** One block decoded ([SstvDecoder.mesureLigne]). */
@@ -129,8 +162,32 @@ class QualiteSstv(private val rate: Int, private val horloge: () -> Long = Syste
         etat = e.copy(lignes = vues.coerceAtMost(e.hauteur.takeIf { it > 0 } ?: vues),
             trouvees = e.trouvees + if (trouve) 1 else 0, nettes = e.nettes + if (nette) 1 else 0,
             snrDb = snrLisse.takeIf { !it.isNaN() }, snrSousSeuil = sousSeuil,
-            qualites = qualites.toList(), noteEstimee = if (vues >= 8) note(spoilt, vues, vues) else null)
+            qualites = qualites.toList(), noteEstimee = noteImage ?: if (vues >= 8) note(spoilt, vues, vues) else null)
         if (mesures >= 24) { sous = sous * 3 / 4; mesures = mesures * 3 / 4 }
+    }
+
+    // ---- the picture itself: its mark read on its pixels ([ClassementSstv], the mark it will be kept with)
+    private var noteImage: Int? = null
+    private var lignesAnalysees = 0
+
+    /**
+     * The picture's pixels so far ([lignes] rows of [w]): the mark is read on them every [PAS_ANALYSE] rows, or now
+     * when [force]. Martin's short sync pulses (4.9 ms) on QO-100 read about 100 Hz of « noise » on pictures kept
+     * at 94..99 (27/12/2026), the live mark at 13..23: the pixels are the judge, the pulses only a hint.
+     */
+    @Synchronized fun image(px: IntArray, w: Int, lignes: Int, force: Boolean = false) {
+        val e = etat
+        if (!e.image || w <= 0 || lignes < 8 || px.size < w * lignes) return
+        if (!force && lignes - lignesAnalysees < PAS_ANALYSE) return
+        val a = runCatching { ClassementSstv.analyse(px, w, lignes, lignes, true) }.getOrNull() ?: return
+        lignesAnalysees = lignes
+        noteImage = a.note
+        // Each line's quality read on its pixels too (the analysis' rows spread over the lines received).
+        val r = a.rangees
+        if (r != null && r.isNotEmpty()) {
+            for (i in 0 until minOf(lignes, qualites.size)) qualites[i] = ((1f - r[(i.toLong() * r.size / lignes).toInt().coerceIn(0, r.size - 1)]) * 100).toInt()
+        }
+        etat = e.copy(noteEstimee = a.note, qualites = qualites.toList(), lignesImage = lignesAnalysees)
     }
 
     /** The picture ended (kept or not): its lines received of the mode's [hauteur]. */
@@ -138,11 +195,19 @@ class QualiteSstv(private val rate: Int, private val horloge: () -> Long = Syste
         val e = etat
         if (!e.image) return
         val vues = qualites.size
-        val finale = if (vues >= 8) note(spoilt, vues, e.hauteur.coerceAtLeast(vues)) else null
+        val h = e.hauteur.coerceAtLeast(vues)
+        // The pixels' mark less the share missing, as the gallery counts it; without pixels, the pulses'.
+        val finale = noteImage?.let { n -> if (h <= 0) n else Math.round(n * lignesAnalysees.coerceAtMost(h).toDouble() / h).toInt() }
+            ?: if (vues >= 8) note(spoilt, vues, h) else null
         etat = e.copy(image = false, noteEstimee = finale, noteFinale = finale)
+        finMs = horloge()
     }
 
     companion object {
+        /** The last picture's mark is shown this long after its end, no other picture coming (ms). */
+        const val NOTE_GARDE_MS = 120_000L
+        /** Rows between two readings of the picture's pixels. */
+        const val PAS_ANALYSE = 16
         /** A sample this high is clipped. */
         const val ECRETE = 32_000
         /** Noise in the sync above this: the pulse is lost (the reading saturates). */

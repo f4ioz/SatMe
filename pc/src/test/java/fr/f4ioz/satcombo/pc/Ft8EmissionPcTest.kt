@@ -383,6 +383,9 @@ class Ft8EmissionPcTest {
         val c0 = Ft8Entendu(t - t % 15_000 - 15_000, "CQ GW4VXE IO81", "GW4VXE", null, "IO81", 500, -9, 0.5, "FT8")
         b.ft8.injecte(listOf(c0))
         assertNull(b.tx.repond(Ft8Qso.Recu(c0.texte, c0.appelant, null, c0.locator, c0.rapportDb, c0.frequenceHz, c0.tranche, false)))
+        // « Aller sur sa fréquence » off (as delivered): we stay on our own; ticked: the partner's column.
+        assertFalse(b.tx.suitPartenaire); assertEquals(1_145, b.tx.colonneCibleHz())
+        b.tx.suitPartenaire = true
         assertEquals(500, b.tx.colonneCibleHz())
         avance(b, 45_000)
         // Nothing known of the chain yet: the first message goes at the chosen tone.

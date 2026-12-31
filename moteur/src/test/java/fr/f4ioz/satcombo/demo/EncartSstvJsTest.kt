@@ -23,12 +23,12 @@ class EncartSstvJsTest {
     fun l_encart_est_dans_la_page() {
         val h = PagePc.HTML
         assertTrue(h.contains("<section class=\"carte es\" id=\"es\""))
-        // Between the live picture and the sub-tabs, its switch in SSTV › Réglages.
-        assertTrue(h.indexOf("class=\"carte sx-direct\"") < h.indexOf("id=\"es\"") && h.indexOf("id=\"es\"") < h.indexOf("data-st=\"sstv\""))
+        // After the live picture, in SSTV › Infos, its switch in SSTV › Réglages.
+        assertTrue(h.indexOf("class=\"carte sx-direct\"") < h.indexOf("id=\"es\"") && h.indexOf("id=\"xc-rx\"") < h.indexOf("id=\"es\"") && h.indexOf("id=\"sx-p-info\"") < h.indexOf("id=\"es\""))
         assertTrue(h.indexOf("id=\"sx-p-reg\"") < h.indexOf("id=\"es-montre\""))
         // Drawn with the station's state and when the tab opens; the Station tab's sky reused, not a second one.
         assertTrue(h.contains("dessineCarteStation();\n  esRend();"))
-        assertTrue(h.contains("if (n === 'sstv') { ticMire(true); xsCharge(); esRend(true); }"))
+        assertTrue(h.contains("if (n === 'sstv') { ticMire(true); xsCharge(); xcCharge(); esRend(true); }"))
         assertTrue(EncartSstvJs.JS.contains("cielSvg() + esCielPlus(et)"))
         // The flat globe: no WebGL taken from Orbites, the coastline and the track already served.
         assertFalse(EncartSstvJs.JS.contains("Orbites."))

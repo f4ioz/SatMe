@@ -156,6 +156,9 @@ publié sur votre site.
 | `elMax` | nombre | `62.4` | son élévation la plus haute (degrés) |
 | `autopilote` | booléen | `true` | reçu par l'auto-pilote SSTV (Agenda › SSTV) |
 | `campagne` | texte | `"ARISS série 34"` | la campagne de l'auto-pilote qui l'a reçu |
+| `freqHz` | nombre | `10489614649` | sstv-image : la fréquence reçue (Hz), quand elle est connue (QO-100) |
+| `note` | nombre | `87` | sstv-image : sa note de 0 à 100, celle de la galerie |
+| `indicatif` | texte | `"F4XYZ"` | sstv-image : l'indicatif envoyé en FSK après l'image, s'il a été décodé |
 | `diapo`, `diapos` | nombre | `3`, `12` | sstv-image : sa diapo, donnée à la main (3 sur 12) |
 | `planches` | liste de clés | `["planche:serie34"]` | journal-video : les planches de l'événement dont elle fait partie |
 
@@ -275,7 +278,7 @@ Content-Type: image/png
 | `qso` | multipart | ADIF (`.adi`, un enregistrement) | un contact du carnet ; en Automatique, chaque contact ajouté |
 | `journal-video` | multipart | MP4 | une vidéo faite par l'éditeur du journal (peut faire des centaines de Mo) |
 | `retrait` | JSON | — | retirer un élément (pas encore de bouton dans SatMe-PC ; prévu dans l'API) |
-| `direct`, `direct-spectre`, `direct-datv-image`, `direct-sstv-image`, `direct-station`, `direct-efface` | JSON ou multipart | JPEG | le [direct](#le-direct-facultatif), seulement si coché |
+| `direct`, `direct-spectre`, `direct-datv-image`, `direct-sstv-image`, `direct-qo100-sstv`, `direct-station`, `direct-efface` | JSON ou multipart | JPEG | le [direct](#le-direct-facultatif), seulement si coché |
 | `favoris` | JSON | — | les [satellites favoris](#les-satellites-favoris), seulement si coché |
 | `montage` | JSON | — | la [description du montage](#la-description-du-montage), seulement si coché |
 | `diplomes` | JSON | — | les [diplômes](#les-diplômes) suivis et votre progression, seulement si coché |
@@ -425,6 +428,7 @@ un code d'appairage, un mot de passe ou une clé.
 | `direct` | JSON `{"type","version","t": <ms UTC>, "pilote": {…} \| null}` ou `{…, "datv": {…} \| null}` ou `{…, "balises": {…} \| null}` : chaque partie présente remplace la précédente, `null` l'efface | Auto-pilote : 10 s (une fois par minute si rien ne change) ; DATV : 3 à 30 s ; Balises QO-100 : dès qu'un état change, sinon toutes les 5 min |
 | `direct-spectre` | JSON `{"type","version","centreHz","largeurHz","minDb","maxDb","bins"}` : `bins` = 1024 octets en base64, 0 = `minDb`, 255 = `maxDb` | 1 à 10 s, quand le SDR est sur QO-100 |
 | `direct-datv-image` | multipart, `fichier` = JPEG ≤ 190 Ko, 640 px | tant que le récepteur DATV est verrouillé |
+| `direct-qo100-sstv` | multipart, `meta` (`t`, `mode`, `freqHz` si elle est connue, `lignes`, `hauteur`) + `fichier` = JPEG ≤ 190 Ko, 640 px | « Image SSTV QO-100 en cours » : toutes les 5 s (3 à 30) tant qu'une image SSTV arrive de QO-100, rien entre deux images : le site l'oublie de lui-même (25 s sans nouvelle, par exemple) |
 | `direct-sstv-image` | multipart, `fichier` = JPEG | toutes les 5 s pendant un passage de l'auto-pilote, si l'image a changé |
 | `direct-ssdv` | multipart, `meta` (`sat`, `indicatif`, `cle`, `numeroImage`, `recus`, `total`, `pourcent`, `paquets`, `lignes`, `mode`, `debit`, `freqHz`, `niveauDb`, `snrDb`, `tele`…) + `fichier` = JPEG en l'état | « Réception numérique » : à chaque paquet SSDV reçu, au plus toutes les 3 s |
 | `direct-voix` | multipart, `meta` (`nom`, `sat`, `debut`, `duree`, `manquants`) + `fichier` = Ogg/Opus (`audio/ogg`, 24 kb/s) ou, sans libopus de ffmpeg, WAV (8 kHz) | « Réception numérique » : chaque message vocal Codec2 une fois terminé (fait par libcodec2, jamais joué seul par le site) |

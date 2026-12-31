@@ -62,6 +62,13 @@ interface Ft8Ecoute {
         set(_) {}
     /** The transmitter sent in the slot that began at [debutTrancheMs] (UTC ms): the decoder guesses nothing in a slot where we transmit. */
     fun noteEmission(debutTrancheMs: Long) {}
+    /**
+     * The receive chain heard now ([fr.f4ioz.satcombo.domain.SourceFt8.SDR] or [fr.f4ioz.satcombo.domain.SourceFt8.POSTE], "" unknown):
+     * the measures of our own return (time, frequency) are kept per chain, the receiver's offset is not the rig's.
+     */
+    val sourceRx: String get() = ""
+    /** Since when (UTC ms) [sourceRx] has been heard: a measure from before belongs to the other chain. */
+    val sourceDepuisMs: Long get() = 0L
 }
 
 /** What the transmitter needs from the rig's TX (its PTT, its guards, its sound path). No rig-specific code behind it in the logic. */

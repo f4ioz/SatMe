@@ -203,14 +203,14 @@ class ApiCorrectionSstv(
      * gets the picture as received at once, and the IA's version when it is
      * made ([iaFaite]).
      */
-    fun pourSite(png: String, p: Pair<File, SstvMeta.SstvShot>, version: VersionSite): PourSite {
+    fun pourSite(png: String, p: Pair<File, SstvMeta.SstvShot>, version: VersionSite, mentionIa: Boolean = Planche.mentionIa): PourSite {
         val recue = PourSite(p.first, p.second)
         if (version == VersionSite.RECUE) return recue
         val r = retouches ?: return recue
         val d = dossier()
         val e = runCatching { r.effet(d, png) }.getOrNull() ?: return recue
         fun dit(couleur: Boolean, ia: Boolean) = listOfNotNull(p.second.traitement.takeIf { it.isNotEmpty() }, if (couleur) t("sstv_planche_couleur") else null,
-            if (ia) t("sstv_planche_ia") else null).joinToString(" · ")
+            if (ia && mentionIa) t("sstv_planche_ia") else null).joinToString(" · ")
         return when (version) {
             VersionSite.COULEURS -> {
                 if (e.options.rien) return recue
@@ -222,7 +222,9 @@ class ApiCorrectionSstv(
             VersionSite.IA -> {
                 if (!e.ia || r.ia == null) return recue
                 val f = runCatching { r.existante(d, p.first, e) }.getOrNull()?.takeIf { it.fiche.ia.isNotEmpty() } ?: return recue
-                PourSite(f.fichier, p.second.copy(traitement = dit(f.fiche.couleur, true), retoucheIa = true), "ia", f.fiche.iaNom)
+                // Without the mention the picture is the IA's file, said nothing about it (only its colour, when corrected).
+                if (mentionIa) PourSite(f.fichier, p.second.copy(traitement = dit(f.fiche.couleur, true), retoucheIa = true), "ia", f.fiche.iaNom)
+                else PourSite(f.fichier, p.second.copy(traitement = dit(f.fiche.couleur, false), retoucheIa = false), if (f.fiche.couleur) "couleurs" else "")
             }
             VersionSite.RECUE -> recue
         }
@@ -277,7 +279,7 @@ class ApiCorrectionSstv(
         o.put("couleur", couleur?.let { PREFIXE + it.fichier.name + "?v=" + it.fiche.quandMs } ?: JSONObject.NULL)
         val iaFaite = if (e.ia && r.ia != null) r.existante(d, base, e) else null
         o.put("ia", iaFaite?.let { JSONObject().put("url", PREFIXE + it.fichier.name + "?v=" + it.fiche.quandMs).put("modele", it.fiche.iaNom).put("ms", it.fiche.iaMs) } ?: JSONObject.NULL)
-        o.put("iaPossible", r.ia != null).put("enCours", enCours).put("erreur", erreur).put("erreurSur", erreurSur)
+        o.put("mentionIa", Planche.mentionIa).put("iaPossible", r.ia != null).put("enCours", enCours).put("erreur", erreur).put("erreurSur", erreurSur)
         ia?.let { o.put("iaModele", it.etat()) }
         return o
     }

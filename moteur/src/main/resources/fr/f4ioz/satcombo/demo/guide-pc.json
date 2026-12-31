@@ -1252,20 +1252,20 @@
       "en": "Reception"
      },
      "texte": {
-      "fr": "La source du son, un mode imposé, le calage de l'accord.",
-      "en": "The sound source, a forced mode, tuning help."
+      "fr": "La source du son, un mode imposé, le calage de l'accord : dans l’onglet « Réglages » de la colonne de droite.",
+      "en": "The sound source, a forced mode, tuning help: in the « Réglages » tab of the right column."
      },
-     "pan": "sx-p-rx"
+     "pan": "sx-p-reg"
     },
     {
-     "cible": "xs-carte",
+     "cible": "xc-cadre",
      "titre": {
       "fr": "Émission SSTV",
       "en": "SSTV transmit"
      },
      "texte": {
-      "fr": "Une image envoyée par le Pluto ou le bladeRF.",
-      "en": "A picture sent through the Pluto or the bladeRF."
+      "fr": "L’onglet « TX » : l’aperçu est l’image qui partira. Un clic sur une image reçue, en bas, l’y met ; ÉMETTRE l’envoie par le poste, le Pluto ou le bladeRF.",
+      "en": "The « TX » tab: the preview is the picture that will go. A click on a received picture, below, puts it in; TRANSMIT sends it through the rig, the Pluto or the bladeRF."
      },
      "pan": "sx-p-tx",
      "attention": {

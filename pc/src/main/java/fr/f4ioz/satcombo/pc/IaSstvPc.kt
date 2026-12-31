@@ -14,7 +14,6 @@ import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URI
-import java.net.URLClassLoader
 import java.security.MessageDigest
 import kotlin.concurrent.thread
 
@@ -29,7 +28,7 @@ import kotlin.concurrent.thread
  * model and its weights (77 Mo) from Hugging Face, a revision fixed — are
  * downloaded into `ia/` when « Installer » is clicked, each checked against
  * its SHA-256 before it is kept. ONNX Runtime is then loaded beside SatMe
- * ([Chargeur]); the model stays loaded while used, let go after
+ * ([OnnxPc]); the model stays loaded while used, let go after
  * [INACTIF_MS] without a picture.
  *
  * A picture of 320×256 takes 2 to 3 s on six threads of a desktop
@@ -63,8 +62,26 @@ class IaSstvPc(dossierSatme: File, private val filsVoulus: () -> Int = { 0 }) : 
 
         const val INACTIF_MS = 10 * 60_000L
 
-        /** The class run inside [Chargeur], with ONNX Runtime. */
-        private const val SESSION = "fr.f4ioz.satcombo.pc.OnnxSessionIa"
+        /** [url] into [dest], [recu] told the bytes so far. */
+        fun telecharge(url: String, dest: File, recu: (Long) -> Unit) {
+            var u = URI(url).toURL()
+            var c: HttpURLConnection
+            var sauts = 0
+            while (true) {
+                c = u.openConnection() as HttpURLConnection
+                c.instanceFollowRedirects = false
+                c.connectTimeout = 20_000; c.readTimeout = 60_000
+                c.setRequestProperty("User-Agent", "SatMe-PC")
+                val code = c.responseCode
+                if (code in 300..399 && sauts < 6) { u = URI(url).resolve(c.getHeaderField("Location")).toURL(); c.disconnect(); sauts++; continue }
+                if (code != 200) throw IllegalStateException("HTTP $code : $url")
+                break
+            }
+            c.inputStream.use { i -> dest.outputStream().use { o ->
+                val b = ByteArray(1 shl 16); var n = 0L
+                while (true) { val k = i.read(b); if (k < 0) break; o.write(b, 0, k); n += k; recu(n) }
+            } }
+        }
 
         fun sha256(f: File): String {
             val md = MessageDigest.getInstance("SHA-256")
@@ -115,31 +132,16 @@ class IaSstvPc(dossierSatme: File, private val filsVoulus: () -> Int = { 0 }) : 
         return true
     }
 
-    private fun telecharge(url: String, dest: File) {
-        var u = URI(url).toURL()
-        var c: HttpURLConnection
-        var sauts = 0
-        while (true) {
-            c = u.openConnection() as HttpURLConnection
-            c.instanceFollowRedirects = false
-            c.connectTimeout = 20_000; c.readTimeout = 60_000
-            c.setRequestProperty("User-Agent", "SatMe-PC")
-            val code = c.responseCode
-            if (code in 300..399 && sauts < 6) { u = URI(url).resolve(c.getHeaderField("Location")).toURL(); c.disconnect(); sauts++; continue }
-            if (code != 200) throw IllegalStateException("HTTP $code : $url")
-            break
-        }
-        val avant = recus
-        c.inputStream.use { i -> dest.outputStream().use { o ->
-            val b = ByteArray(1 shl 16); var n = 0L
-            while (true) { val k = i.read(b); if (k < 0) break; o.write(b, 0, k); n += k; recus = avant + n }
-        } }
-    }
+    private fun telecharge(url: String, dest: File) { val avant = recus; telecharge(url, dest) { recus = avant + it } }
+
+    /** ONNX Runtime is needed by another (the reader of the pictures' texts): left there when this one goes. */
+    @Volatile var gardeMoteur: () -> Boolean = { false }
 
     /** The three files taken away; not once the model was loaded in this run (its library is in use: after a restart). */
     @Synchronized fun supprime(): Boolean {
-        if (enCours || chargeur != null) return false
-        FICHIERS.forEach { fichier(it).delete(); File(dossier, it.nom + ".part").delete() }
+        val garde = runCatching(gardeMoteur).getOrDefault(false)
+        if (enCours || servi || (!garde && OnnxPc.charge)) return false
+        FICHIERS.drop(if (garde) 1 else 0).forEach { fichier(it).delete(); File(dossier, it.nom + ".part").delete() }
         return true
     }
 
@@ -152,26 +154,10 @@ class IaSstvPc(dossierSatme: File, private val filsVoulus: () -> Int = { 0 }) : 
 
     // ------------------------------------------------------------------ running
 
-    /**
-     * Loads ONNX Runtime's classes from its jar, and [SESSION] with them
-     * (its bytes read from SatMe's own jar): the rest of SatMe from SatMe.
-     */
-    private class Chargeur(jar: File, private val parent0: ClassLoader) : URLClassLoader(arrayOf(jar.toURI().toURL()), parent0) {
-        override fun loadClass(name: String, resolve: Boolean): Class<*> = synchronized(getClassLoadingLock(name)) {
-            findLoadedClass(name) ?: when {
-                name.startsWith("ai.onnxruntime.") -> findClass(name)
-                name == SESSION || name.startsWith("$SESSION$") -> {
-                    val b = parent0.getResourceAsStream(name.replace('.', '/') + ".class")?.use { it.readBytes() } ?: throw ClassNotFoundException(name)
-                    defineClass(name, b, 0, b.size)
-                }
-                else -> super.loadClass(name, resolve)
-            }.also { if (resolve) resolveClass(it) }
-        }
-    }
-
     /** The loaded model: one tile at a time (rgb, w, h) → rgb. */
     @Volatile private var session: java.util.function.Function<Array<Any>, FloatArray>? = null
-    private var chargeur: Chargeur? = null
+    /** Loaded once in this run. */
+    @Volatile private var servi = false
     @Volatile private var utiliseMs = 0L
     @Volatile var dernierMs = 0L; private set
 
@@ -192,12 +178,10 @@ class IaSstvPc(dossierSatme: File, private val filsVoulus: () -> Int = { 0 }) : 
         // Another number of threads chosen: loaded again with it.
         session?.let { if (filsCharges == fils()) return it else libere() }
         check(installe()) { "modèle IA non installé" }
-        // One loader for the whole run: ONNX Runtime's native library loads once per process.
-        val c = chargeur ?: Chargeur(fichier(FICHIERS[0]), IaSstvPc::class.java.classLoader).also { chargeur = it }
         val f = fils()
         @Suppress("UNCHECKED_CAST")
-        val s = c.loadClass(SESSION).getConstructor(String::class.java, Int::class.javaPrimitiveType)
-            .newInstance(fichier(FICHIERS[1]).absolutePath, f) as java.util.function.Function<Array<Any>, FloatArray>
+        val s = OnnxPc.session(fichier(FICHIERS[0]), "OnnxSessionIa", fichier(FICHIERS[1]), f) as java.util.function.Function<Array<Any>, FloatArray>
+        servi = true
         session = s
         filsCharges = f
         // Let go once unused for a while (the weights and ONNX Runtime's memory, a few hundred Mo).

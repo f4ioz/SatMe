@@ -82,10 +82,40 @@ class SstvQo100Pc(private val station: StationPc, private val sdr: SdrPc?, priva
             .put("cadran", cadran).put("cadranActuel", q.descenteHz).put("cadranGarde", cadranGarde).put("cadranDefaut", SstvQo100.CADRAN_DEFAUT_HZ)
             .put("surCadran", recoit && q.descenteHz == cadran).put("largeur", SstvQo100.LARGEUR_HZ)
             .put("mode", sdr?.takeIf { recoit }?.modeEffectif().orEmpty())
-            .put("sstv", x?.actif == true).put("source", x?.source.orEmpty()).put("sourceSdr", recoit && parSdr)
-            .put("geste", x?.gesteQo100 == true).put("raison", if (recoit) x?.raisonQo100().orEmpty() else "")
+            .put("sstv", x?.actif == true).put("source", x?.source.orEmpty()).put("sourceSdr", recoit && (parSdr || x?.paralleleEcoute() == true))
+            .put("geste", x?.gesteQo100 == true || son?.sstvQo100?.demandeQo100 == true)
+            .put("raison", if (!recoit) "" else if (x?.paralleleEcoute() == true) "décodeur « QO-100 en parallèle », le principal reste libre pour les passages" else x?.raisonQo100().orEmpty())
             .put("chaine", if (sdr == null) "" else SstvQo100.ligne(nom, ol, inverse, accord, q.calageHz, auto))
+        if (son != null) o.put("parallele", parallele(son, recoit))
+        // The main decoder's marks (one source: the gallery's once kept, the live estimate beside it) and its reprise's outcome.
+        x?.let { o.put("principalNotes", it.notesJson()) }
+        // « Tout le transpondeur »: a picture seen elsewhere on QO-100, for the « QO-100 en parallèle » card.
+        son?.rechercheLarge?.let { o.put("large", it.json()) }
+        // « Canaux SSTV simultanés »: the channels open, for their small cards.
+        son?.canauxSstv?.let { o.put("canaux", it.json()) }
         return o
+    }
+
+    /**
+     * « QO-100 en parallèle » for its card: on, hearing QO-100 now, or why not (the main decoder on it itself), the
+     * picture under way, the last one, its continuous recording.
+     */
+    private fun parallele(s: SonStation, recoit: Boolean): JSONObject {
+        val p = s.sstvQo100
+        val e = p.etat.value
+        val ec = p.ecoute()
+        val principal = s.sstv
+        // The main decoder on QO-100 itself: the receiver's sound, directly or through the card that is the receiver.
+        val principalQo = recoit && principal.actif && (principal.sourceActive == SstvPc.SDR ||
+            (principal.sourceActive == SstvPc.CARTE && runCatching { principal.carteEstLaCle() }.getOrDefault(false))) &&
+            principal.ecoute().depuisMs in 0..SstvPc.SON_VU_MS
+        return JSONObject().put("actif", p.actif).put("sstv", principal.actif).put("ecoute", principal.paralleleEcoute())
+            .put("principal", principalQo).put("demande", p.demandeQo100)
+            .put("mode", e.mode).put("lignes", e.lignes).put("hauteur", e.hauteur).put("progres", ec.progres.toDouble())
+            .put("niveau", ec.niveau.toDouble()).put("version", e.version).put("gardees", e.gardees).put("erreur", e.erreur)
+            .put("derniere", e.derniere).put("derniereMs", p.derniereImageMs)
+            .put("enregistrement", s.continuQo100Nom)
+            .put("notes", p.notesJson())
     }
 
     /**
@@ -114,9 +144,13 @@ class SstvQo100Pc(private val station: StationPc, private val sdr: SdrPc?, priva
         val q = station.qo100.etat.value
         fait += "calage du LNB : " + (if (q.calageHz > 0) "+" else "") + q.calageHz + " Hz" +
             (if (qo100?.auto == true) ", tenu sur la balise" else ", non suivi (Calage › Calage automatique)")
-        s.sstv.gesteQo100 = true
+        // « QO-100 en parallèle »: the second decoder takes QO-100, the main one stays free for the passes.
+        val par = s.sstvQo100.actif
+        if (par) s.sstvQo100.demandeQo100 = true else s.sstv.gesteQo100 = true
         if (!s.sstvActif) s.sstvActif = true
-        fait += "décodeur SSTV en marche, à l'écoute du récepteur" + (if (s.sstv.source == SstvPc.CARTE) " (le réglage « carte son » est gardé pour la suite)" else "")
+        fait += if (!par) "décodeur SSTV en marche, à l'écoute du récepteur" + (if (s.sstv.source == SstvPc.CARTE) " (le réglage « carte son » est gardé pour la suite)" else "")
+            else if (s.sstv.source == SstvPc.SDR) "décodeur SSTV en marche sur le récepteur (source « clé SDR » choisie)"
+            else "décodeur « QO-100 en parallèle » à l'écoute du récepteur, le décodeur principal reste libre pour les passages"
         return JSONObject().put("ok", true).put("fait", JSONArray(fait)).put("cadran", cadran)
     }
 

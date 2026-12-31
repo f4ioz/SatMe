@@ -68,6 +68,8 @@ class SstvQo100PcTest {
     @Test fun `one gesture receives QO-100, tunes for pictures and feeds the decoder`() {
         fauxRtlTcp()
         val b = banc()
+        // Without « QO-100 en parallèle »: the main decoder itself goes to QO-100, as before (see the test below for the second one).
+        b.son.sstvQo100.actif = false
         b.sdr.modeChoisi = "NFM"
         b.st.settings.sdrBandwidthHz = 500
         b.son.sstv.source = SstvPc.CARTE
@@ -111,6 +113,37 @@ class SstvQo100PcTest {
         b.st.qo100.aLaCle(false)
         b.son.sstv.ecouteSdr(ShortArray(2048), 2048, 48_000)
         assertFalse(b.son.sstv.gesteQo100)
+        b.sdr.arrete()
+    }
+
+    @Test fun `with QO-100 in parallel the gesture starts the second decoder and leaves the main one free`() {
+        fauxRtlTcp()
+        val b = banc()
+        b.son.sstv.source = SstvPc.CARTE
+        assertTrue(b.son.sstvQo100.actif)
+        val j = b.x.ecoute()
+        assertTrue(j.toString(), j.getBoolean("ok"))
+        assertTrue(j.toString(), j.getJSONArray("fait").join(" ").contains("QO-100 en parallèle"))
+        // The main decoder is not moved: its setting, no gesture of its own.
+        assertFalse(b.son.sstv.gesteQo100)
+        assertTrue(b.son.sstvQo100.demandeQo100)
+        // The receiver's sound goes to the second decoder, never to the main one.
+        b.son.sstv.ecouteSdr(ShortArray(2048), 2048, 48_000)
+        assertEquals("", b.son.sstv.sourceActive)
+        assertEquals(SstvPc.SDR, b.son.sstvQo100.sourceActive)
+        val p = b.x.json().getJSONObject("parallele")
+        assertTrue(p.getBoolean("actif")); assertTrue(p.getBoolean("ecoute")); assertFalse(p.getBoolean("principal"))
+        assertTrue(b.x.json().getBoolean("sourceSdr"))
+        // A source chosen for the main decoder (a pass) does not stop it.
+        b.son.sstv.source = SstvPc.AUTO
+        b.son.sstv.ecouteSdr(ShortArray(2048), 2048, 48_000)
+        assertTrue(b.son.sstvQo100.demandeQo100)
+        assertEquals(SstvPc.SDR, b.son.sstvQo100.sourceActive)
+        // The receiver leaves QO-100: the request is over, the second decoder lets go.
+        b.st.qo100.aLaCle(false)
+        b.son.sstv.ecouteSdr(ShortArray(2048), 2048, 48_000)
+        assertFalse(b.son.sstvQo100.demandeQo100)
+        assertEquals("", b.son.sstvQo100.sourceActive)
         b.sdr.arrete()
     }
 

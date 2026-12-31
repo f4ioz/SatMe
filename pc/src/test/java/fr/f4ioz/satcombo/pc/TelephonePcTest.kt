@@ -91,6 +91,7 @@ class TelephonePcTest {
         assertEquals("ISS", b.satellite)
         assertEquals(1, b.images)
         assertEquals(1, b.contacts); assertEquals(1, b.contactsDejaLa)
+        assertEquals("the contact added is the one marked", listOf(t0 + 300_000L), b.marques)
         val log = carnet.store.load()
         assertEquals(2, log.size)
         val ea = log.single { it.callsign == "EA4ABC" }

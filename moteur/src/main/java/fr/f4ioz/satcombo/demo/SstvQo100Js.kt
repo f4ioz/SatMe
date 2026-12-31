@@ -18,8 +18,62 @@ package fr.f4ioz.satcombo.demo
  *
  * Everything comes from `api/sstv/qo100`; the gesture is `api/sstv/qo100/ecoute`.
  * Receive only: nothing here transmits. No Kotlin template in the script.
+ *
+ * « QO-100 en parallèle »: a small card (SSTV tab, live column; the cockpit's SSTV decoder) for the second decoder kept
+ * on QO-100 while the main one follows a pass: its state, the picture arriving, the last one, a switch to cut it.
  */
 object SstvQo100Js {
+
+    /** The second decoder's card; [k] tells the SSTV tab's (`sstv`) from the cockpit's (`qo`). */
+    fun carteParallele(k: String) = if (k == "sstv") CARTE_SSTV else """      <div class="sq2" id="sq2-$k" hidden>
+        <a class="sq2-vignette" id="sq2-lien-$k" target="_blank" rel="noopener" title="L’image QO-100 en grand"><img id="sq2-img-$k" alt=""></a>
+        <div class="sq2-corps">
+          <div class="sq2-tete"><b>QO-100 en parallèle</b><span class="pastille" id="sq2-pas-$k"></span>
+            <label class="petit sq2-inter" title="Un second décodeur SSTV garde QO-100 pendant qu’un passage occupe le décodeur principal (Réglages › SSTV). Réception seule."><input type="checkbox" id="sq2-on-$k" onchange="sq2Bascule(this.checked)"> en marche</label></div>
+          <div class="sq2-barre"><div id="sq2-barre-$k"></div></div>
+          <div class="petit sq2-etat" id="sq2-etat-$k"></div>
+          <div class="ligne sq2-vue" id="sq2-vue-$k" hidden><span class="petit" id="sq2-vue-t-$k" style="flex:1;min-width:0"></span>
+            <button class="primaire" onclick="sq2Aller()" title="Accorder la réception QO-100 sur cette image : cadran proposé, réception seule, rien n’est émis">Aller écouter</button></div>
+        </div>
+      </div>
+"""
+
+    /**
+     * The SSTV tab's card: a stream's card as the others (PagePc's places: the first of the three while it listens,
+     * a line in the decoder's state otherwise), its own SSTV waterfall (`sx-ch-q`) on top.
+     */
+    private const val CARTE_SSTV = """      <div class="sq2 sx-carte" id="sq2-sstv" hidden>
+        <div class="sq2-corps">
+          <div class="sq2-tete"><span class="sx-num">∥</span><b>QO-100 en parallèle</b><span class="pastille" id="sq2-pas-sstv"></span>
+            <label class="petit sq2-inter" title="Un second décodeur SSTV garde QO-100 pendant qu’un passage occupe le décodeur principal (Réglages › SSTV). Réception seule."><input type="checkbox" id="sq2-on-sstv" onchange="sq2Bascule(this.checked)"> en marche</label></div>
+          <div class="sx-ch" id="sx-ch-q"></div>
+          <a class="sq2-vignette" id="sq2-lien-sstv" target="_blank" rel="noopener" title="L’image QO-100 en grand"><img id="sq2-img-sstv" alt=""></a>
+          <div class="sq2-barre sx-barre"><div id="sq2-barre-sstv"></div><span id="sq2-barre-t-sstv"></span></div>
+          <div class="sx-pas" id="sx-pas-q2"></div>
+          <div class="petit sq2-etat" id="sq2-etat-sstv"></div>
+          <div class="ligne sq2-vue" id="sq2-vue-sstv" hidden><span class="petit" id="sq2-vue-t-sstv" style="flex:1;min-width:0"></span>
+            <button class="primaire" onclick="sq2Aller()" title="Accorder la réception QO-100 sur cette image : cadran proposé, réception seule, rien n’est émis">Aller écouter</button></div>
+        </div>
+      </div>
+"""
+
+    const val CSS = """
+  .sq2 { display:flex; gap:8px; align-items:center; margin-top:6px; padding:6px 8px; border-radius:var(--r2); background:var(--s2); border-left:3px solid var(--bord); }
+  .sq2[hidden] { display:none; }
+  .sq2.marche { border-left-color:var(--ok); }
+  .sq2-vignette { flex:none; width:64px; height:52px; border-radius:var(--r1); background:var(--creux); overflow:hidden; display:block; }
+  .sq2-vignette img { display:block; width:100%; height:100%; object-fit:contain; }
+  .sq2-vignette img:not([src]) { visibility:hidden; }
+  .sq2-corps { flex:1; min-width:0; }
+  .sq2-tete { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
+  .sq2-inter { margin-left:auto; white-space:nowrap; }
+  .sq2-barre { height:5px; background:var(--creux); border-radius:3px; margin-top:4px; overflow:hidden; }
+  .sq2-barre > div { height:100%; width:0; background:var(--vert); }
+  .sq2-etat { margin-top:2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .sq2-vue { margin:4px 0 0; gap:6px; }
+  .sq2-vue[hidden] { display:none; }
+  .sq2-vue > span { color:var(--vert); }
+"""
 
     /** SSTV tab, « Réception », under the source. */
     const val LIGNE_SSTV = """      <div class="ligne" id="sq1-sstv" style="flex-wrap:wrap"><button id="sq1-b-sstv" onclick="sq1Ecoute()">📡 SSTV QO-100</button>
@@ -79,6 +133,8 @@ function sq1Rend() {
   }
   g('sq1-garde').hidden = !(q.recoit && q.cadranActuel !== (q.cadranGarde || q.cadranDefaut));
   g('sq1-defaut').hidden = !q.cadranGarde;
+  sq2Rend();
+  if (typeof csvRend === 'function') csvRend();
 }
 async function sq1Ecoute() {
   if (sq1Occupe) return;
@@ -106,6 +162,62 @@ function sq1Regler(ev) {
   const c = g('cv-carte'), s = c && c.closest('.reg-sec');
   vue('reglages'); if (s && s.dataset.cat) montreReglages(s.dataset.cat);
   if (c) c.scrollIntoView({ block: 'center' });
+}
+// « QO-100 en parallèle »: the second decoder's card (both tabs).
+let sq2V = {};
+function sq2Heure(ms) { return ms > 0 ? new Date(ms).toISOString().slice(11, 16) + ' UTC' : ''; }
+function sq2Rend() {
+  const q = SQ1, p = q && q.parallele;
+  for (const k of ['sstv', 'qo']) {
+    const c = g('sq2-' + k); if (!c) continue;
+    // Shown where QO-100 can be received at all.
+    c.hidden = !p || q.reglage !== 'pret';
+    if (c.hidden) continue;
+    const ecoute = p.actif && p.ecoute, enCours = ecoute && !!p.mode;
+    c.classList.toggle('marche', ecoute);
+    // A picture under way (the SSTV tab's card says it in its bar and pills).
+    c.classList.toggle('sx-encours', enCours);
+    // Its last picture stays large a while (5 min) on the SSTV tab's card.
+    c.classList.toggle('sx-garde', !enCours && ecoute && !!p.derniere && p.derniereMs > 0 && Date.now() - p.derniereMs < 300000);
+    const ou = sq1Mhz(q.cadranActuel || q.cadran) + ' MHz';
+    const reste = k === 'sstv' && typeof sxReste === 'function' ? sxReste('parallele', enCours ? p.lignes : null, enCours ? p.hauteur : 0) : null;
+    const pas = g('sq2-pas-' + k);
+    const [cl, t] = !p.actif ? ['coupe', 'coupé'] : !p.sstv ? ['coupe', 'SSTV coupée'] : enCours ? ['marche', 'image en cours'] : ecoute ? ['marche', 'à l’écoute']
+      : p.principal ? ['', 'QO-100 sur le principal'] : ['', 'en attente'];
+    pas.className = 'pastille' + (cl ? ' ' + cl : ''); txt('sq2-pas-' + k, t);
+    const on = g('sq2-on-' + k); if (document.activeElement !== on) on.checked = !!p.actif;
+    g('sq2-barre-' + k).style.width = (enCours && p.hauteur ? Math.round(100 * p.lignes / p.hauteur) : 0) + '%';
+    const der = p.derniere ? 'dernière : ' + sq2Heure(p.derniereMs) + ' · ' + p.derniere.replace(/^SatMe_SSTV_/, '').replace(/\.png$/, '') : 'aucune image encore';
+    // The SSTV tab's card says its mode and frequency in its pills, the share and the time left in its bar.
+    const pil = k === 'sstv' && typeof sxPas === 'function';
+    txt('sq2-etat-' + k, !p.actif ? 'QO-100 n’est plus gardé pendant les passages.' : enCours ? (pil ? '' : p.mode + ' · ') + p.lignes + '/' + p.hauteur + ' lignes · ' + (pil ? '' : ou + ' · ') + der
+      : ecoute ? (pil ? '' : 'en écoute : ' + ou + ' · ') + der + (p.enregistrement ? ' · son gardé' : '') : p.principal ? 'le décodeur principal écoute QO-100 lui-même' : !q.recoit ? 'QO-100 n’est pas reçu' : der);
+    { const et = g('sq2-etat-' + k); if (et.title !== et.textContent) et.title = et.textContent; }
+    if (pil) {
+      sxPasRend('sx-pas-q2', enCours ? p.mode : '', ecoute ? sq1Mhz(q.cadranActuel || q.cadran) : '', null, enCours);
+      txt('sq2-barre-t-sstv', enCours && p.hauteur ? Math.round(100 * p.lignes / p.hauteur) + ' %' + (reste != null ? ' · ' + csgDuree(reste) + ' restantes' : '') : '');
+    }
+    // « Tout le transpondeur »: a picture seen elsewhere on QO-100, proposed.
+    const lv = q.large && q.large.vue;
+    g('sq2-vue-' + k).hidden = !lv;
+    if (lv) txt('sq2-vue-t-' + k, 'SSTV vue sur ' + lv.mhz + ' MHz (' + lv.zone + ') —');
+    const v = enCours ? 'e' + p.version : p.derniere ? 'd' + p.derniere : '';
+    if (sq2V[k] !== v) {
+      sq2V[k] = v;
+      const img = g('sq2-img-' + k);
+      if (!v) img.removeAttribute('src'); else img.src = enCours ? 'api/sstv/qo100/encours.png?v=' + p.version : 'sstv/' + enc(p.derniere);
+      const a = g('sq2-lien-' + k);
+      if (p.derniere) a.href = 'sstv/' + enc(p.derniere); else a.removeAttribute('href');
+    }
+  }
+}
+async function sq2Aller() {
+  try { await fetch('api/sstv/large/aller', { method: 'POST' }); } catch (x) {}
+  sq1Tic(true);
+}
+async function sq2Bascule(on) {
+  try { await fetch('api/sstv/qo100/parallele?on=' + (on ? 1 : 0), { method: 'POST' }); } catch (x) {}
+  sq1Tic(true);
 }
 setInterval(sq1Tic, 2000);
 document.addEventListener('DOMContentLoaded', function () { sq1Tic(true); });

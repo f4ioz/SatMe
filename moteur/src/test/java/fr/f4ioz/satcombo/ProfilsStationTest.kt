@@ -184,4 +184,31 @@ class ProfilsStationTest {
     fun on_sait_dire_ce_qui_est_a_nettoyer() {
         assertTrue(NomSatellite.aNettoyer("RS-44 & BREEZE-KM R/B"))
     }
+
+    /** The operator's real case: portable profiles in six characters, several in one square. */
+    @Test
+    fun choisit_le_locator_complet_puis_l_indicatif_puis_le_plus_proche() {
+        val l = listOf(
+            Profil("13", "JN19FJ", "F4IOZ"), Profil("10", "JN19FJ", "F4IOZ/P"),
+            Profil("22", "IN77US", "F4IOZ/M"), Profil("2", "IN77US", "F4IOZ/P"),
+            Profil("32", "JN07", "F4IOZ/P"), Profil("5", "JN07CD", "F4IOZ/P"),
+            Profil("11", "JN25JU", "F4IOZ/P"), Profil("19", "JN25KT", "F4IOZ/P"),
+            Profil("7", "KM25DE", "SV9/F4IOZ"), Profil("40", "JN33", "F4XYZ/P"),
+            Profil("28", "JN06,JN16", "F4IOZ/P"), Profil("29", "JN06", "F4IOZ/P"))
+        fun id(vararg c: String) = ProfilsStation.choisit(setOf(*c), l, "F4IOZ")?.id
+        assertEquals("2", id("IN77US")); assertEquals("2", id("IN77")); assertEquals("2", id("IN77UT"))
+        assertEquals("13", id("JN19FJ"))
+        assertEquals("5", id("JN07CD")); assertEquals("32", id("JN07")); assertEquals("32", id("JN07AA"))
+        assertEquals("19", id("JN25LT")); assertEquals("11", id("JN25IU"))
+        assertEquals("7", id("KM25DE"))
+        assertEquals("28", id("JN16", "JN06")); assertEquals("29", id("JN06"))
+        assertNull(id("JN33")); assertNull(id("JN16")); assertNull(id(""))
+    }
+
+    @Test
+    fun une_ligne_ecrite_dans_le_locator_reste_une_ligne() {
+        assertEquals(setOf("JN06", "JN16"), ProfilsStation.emplacement("JN06,JN16", "", 6))
+        assertEquals(setOf("JN06", "JN16"), ProfilsStation.emplacement("JN06,JN16", ""))
+        assertEquals(setOf("JN06XJ"), ProfilsStation.emplacement("JN06XJ", "", 6))
+    }
 }

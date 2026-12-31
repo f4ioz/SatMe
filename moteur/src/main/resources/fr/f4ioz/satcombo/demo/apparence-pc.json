@@ -85,6 +85,82 @@
    "fr": "Aérée",
    "en": "Airy"
   },
+  "bl_aide": {
+   "fr": "Décoche ce qui ne te sert pas : la place est rendue au reste. Rien n'est coupé, le bloc est seulement caché.",
+   "en": "Untick what you do not use: its room goes to the rest. Nothing is switched off, the block is only hidden."
+  },
+  "bl_allege": {
+   "fr": "Allégé (en local, sans PTT)",
+   "en": "Light (at the station, no PTT)"
+  },
+  "bl_tout": {
+   "fr": "Tout afficher",
+   "en": "Show everything"
+  },
+  "bl_ici": {
+   "fr": "Dans ce navigateur seulement",
+   "en": "In this browser only"
+  },
+  "bl_ptt_d": {
+   "fr": "PTT caché : la barre d'espace n'émet plus dans le Carnet. Le panneau reste disponible par la fenêtre d'émission de l'en-tête, et le voyant TX (STOP, Échap) reste toujours visible.",
+   "en": "PTT hidden: the space bar no longer transmits in the Log. The panel is still there through the header's transmit window, and the TX light (STOP, Esc) always stays visible."
+  },
+  "bl_emet": {
+   "fr": "Émission en cours : arrête-la d’abord (Échap).",
+   "en": "Transmitting: stop it first (Esc)."
+  },
+  "bl_garde": {
+   "fr": "Gardé dans ce navigateur.",
+   "en": "Kept in this browser."
+  },
+  "bl_perdu": {
+   "fr": "Ce navigateur ne garde pas le réglage.",
+   "en": "This browser does not keep the setting."
+  },
+  "bl_espace": {
+   "fr": "Météo spatiale",
+   "en": "Space weather"
+  },
+  "bl_tuiles": {
+   "fr": "ses tuiles (gardé par SatMe-PC, pour cette interface)",
+   "en": "its tiles (kept by SatMe-PC, for this interface)"
+  },
+  "bl_ptt": {
+   "fr": "PTT et micro (IC-9700, Pluto) : Suivi, Carnet, QO-100",
+   "en": "PTT and microphone (IC-9700, Pluto): Tracking, Log, QO-100"
+  },
+  "bl_trafic": {
+   "fr": "Émission « Trafic satellite » : Suivi",
+   "en": "“Satellite traffic” transmit panel: Tracking"
+  },
+  "bl_cfreq": {
+   "fr": "Carnet : ligne des fréquences RX / TX",
+   "en": "Log: RX / TX frequency line"
+  },
+  "bl_cbilan": {
+   "fr": "Carnet : totaux, export et dépôt",
+   "en": "Log: totals, export and upload"
+  },
+  "bl_coutils": {
+   "fr": "Carnet : boutons d’outils (CW, phonie, QSL…)",
+   "en": "Log: tool buttons (CW, voice, QSL…)"
+  },
+  "bl_cstation": {
+   "fr": "Carnet : fiche de la station (QRZ, contacts passés)",
+   "en": "Log: station card (QRZ, past contacts)"
+  },
+  "bl_plus": {
+   "fr": "À ajouter, en option (dans ce navigateur)",
+   "en": "To add, optional (in this browser)"
+  },
+  "bl_pft": {
+   "fr": "FT8/FT4 : réglage de la puissance (IC-9700)",
+   "en": "FT8/FT4: power control (IC-9700)"
+  },
+  "bl_pcar": {
+   "fr": "Carnet : réglage de la puissance (IC-9700)",
+   "en": "Log: power control (IC-9700)"
+  },
   "ap_defaut": {
    "fr": "Disposition par défaut",
    "en": "Default layout"

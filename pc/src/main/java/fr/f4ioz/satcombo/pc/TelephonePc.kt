@@ -43,7 +43,9 @@ class TelephonePc(
 ) {
     /** What one pass file brought. */
     data class Bilan(val satellite: String = "", val debutMs: Long = 0L, val images: Int = 0, val sons: Int = 0,
-                     val contacts: Int = 0, val contactsDejaLa: Int = 0, val erreur: String = "")
+                     val contacts: Int = 0, val contactsDejaLa: Int = 0, val erreur: String = "",
+                     /** The contacts added already marked as sent to the online log (they can be sent again by hand). */
+                     val marques: List<Long> = emptyList())
 
     /**
      * Opens a pass file: its pictures among the PC's, its recordings made WAV,
@@ -68,26 +70,27 @@ class TelephonePc(
             journal.rangement.enregistre(e.copy(enregistrements = (e.enregistrements.map { it.substringBeforeLast('.') + ".wav" } + sons)
                 .distinct().filter { File(dossierEnregistrements, it).isFile }))
             // The contacts: the phone's are the PC's operator's.
-            val (ajoutes, deja) = ajouteContacts(d.contacts, dejaEnLigne)
+            val (ajoutes, deja, marques) = ajouteContacts(d.contacts, dejaEnLigne)
             val images = d.poses - tmp.listFiles().orEmpty().size
-            return Bilan(e.satName, e.debutMs, images.coerceAtLeast(0) / 2, sons.size, ajoutes, deja)
+            return Bilan(e.satName, e.debutMs, images.coerceAtLeast(0) / 2, sons.size, ajoutes, deja, marques = marques)
         } finally {
             tmp.deleteRecursively()
         }
     }
 
-    private fun ajouteContacts(l: List<LogEntry>, dejaEnLigne: Boolean): Pair<Int, Int> {
-        if (l.isEmpty()) return 0 to 0
+    private fun ajouteContacts(l: List<LogEntry>, dejaEnLigne: Boolean): Triple<Int, Int, List<Long>> {
+        if (l.isEmpty()) return Triple(0, 0, emptyList())
         val presents = carnet.store.load()
-        var n = 0; var deja = 0
+        var n = 0; var deja = 0; val marques = ArrayList<Long>()
         for (c in l) {
             val b = Indicatifs.base(c.callsign)
             if (presents.any { Indicatifs.base(it.callsign) == b && Math.abs(it.timeMs - c.timeMs) <= 120_000L && it.catnum == c.catnum }) { deja++; continue }
             carnet.store.add(if (dejaEnLigne) c.copy(envoyeMs = horloge()) else c)
+            if (dejaEnLigne) marques += c.timeMs
             n++
         }
         if (n > 0) carnet.oublieMemoire()
-        return n to deja
+        return Triple(n, deja, marques)
     }
 
     /** The spoken header of a phone recording, from its ".info" (milliseconds), 0 without. */

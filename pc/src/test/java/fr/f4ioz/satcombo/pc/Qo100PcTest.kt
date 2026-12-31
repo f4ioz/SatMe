@@ -28,6 +28,18 @@ class Qo100PcTest {
     }
 
     @Test
+    fun jamais_sous_une_image_sstv() {
+        // 27/12/2026: writes in the last second of each FT8 slot stepped the sound under Robot 36 pictures.
+        val debut = 1_792_603_530_000L
+        for (creneau in listOf(null, 15_000L, 7_500L)) for (t in listOf(0L, 7_000L, 14_000L, 14_500L, 14_999L)) {
+            assertFalse("$creneau $t", Qo100Pc.calageAutorise(debut + t, creneau, image = true))
+            assertTrue("$creneau $t", Qo100Pc.calageAutorise(debut + t, creneau, image = false) == Qo100Pc.entreEmissions(debut + t, creneau))
+        }
+        // The picture over: the next slot end writes again.
+        assertTrue(Qo100Pc.calageAutorise(debut + 14_200L, 15_000L, image = false))
+    }
+
+    @Test
     fun avec_ft4_tous_les_sept_secondes_et_demie() {
         val debut = 1_792_603_530_000L
         assertFalse(Qo100Pc.entreEmissions(debut + 3_000L, 7_500L))

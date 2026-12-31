@@ -27,7 +27,11 @@ import org.json.JSONObject
  * - **Tiles**: the cards of a tab (the Pli of [PagePc]) moved by their grip,
  *   removed, added back, and « Disposition par défaut ».
  *
- * Everything is kept by SatMe-PC (`api/apparence`); this browser keeps a copy
+ * - **Blocks** (`data-bloc`): the PTT panels and others hidden one by one, in
+ *   this browser only (`satme.blocs`): the station's PC needs no microphone
+ *   panel, the remote one does. Only shown or not: never a stop, never a key.
+ *
+ * Everything else is kept by SatMe-PC (`api/apparence`); this browser keeps a copy
  * so the page is drawn right before the answer. The texts are
  * `apparence-pc.json` (French and English), as the guided tours.
  */
@@ -147,6 +151,11 @@ object ApparencePagePc {
 
     /** The page's part: the light themes' fixes, the tiles, the two interfaces, the settings' swatches, the « À l'écoute » tile. */
     const val CSS = """
+  html[data-sans~="ptt"] .vue [data-bloc="ptt"], html[data-sans~="trafic"] .vue [data-bloc="trafic"], html[data-sans~="cfreq"] .vue [data-bloc="cfreq"],
+  html[data-sans~="cbilan"] .vue [data-bloc="cbilan"], html[data-sans~="coutils"] .vue [data-bloc="coutils"], html[data-sans~="cstation"] .vue [data-bloc="cstation"] { display:none !important; }
+  @media (min-width:1251px) { html[data-sans~="cstation"] #v-carnet > .grille3c { grid-template-columns:minmax(320px,0.9fr) minmax(420px,2fr); } }
+  .bl-g { margin-top:8px; } .bl-g > summary { cursor:pointer; }
+  .bl-liste { display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:4px 14px; margin-top:4px; }
   /* ---------------------------------------------------------------- appearance (ApparencePagePc) */
   html, body { background:var(--s0); }
   /* A touch of colour: the name, the cards' titles. */
@@ -231,7 +240,9 @@ object ApparencePagePc {
 """
 
     /** In the page's head: the appearance this browser saw last, before anything is drawn (no flash). */
-    const val TETE = """<script id="apparence-tete">try { (function () { const a = JSON.parse(localStorage.getItem('satme.apparence') || 'null'), h = document.documentElement; if (!a) return;
+    const val TETE = """<script id="apparence-tete">try { const b = JSON.parse(localStorage.getItem('satme.blocs') || '[]'); if (Array.isArray(b)) document.documentElement.dataset.sans = b.join(' ');
+  const c = JSON.parse(localStorage.getItem('satme.blocs.plus') || '[]'); if (Array.isArray(c)) document.documentElement.dataset.avec = c.join(' '); } catch (x) {}
+  try { (function () { const a = JSON.parse(localStorage.getItem('satme.apparence') || 'null'), h = document.documentElement; if (!a) return;
   h.dataset.theme = a.theme === 'auto' ? (matchMedia('(prefers-color-scheme: light)').matches ? 'clair' : 'sombre') : a.theme || 'sombre';
   h.dataset.forme = a.forme || 'arrondi'; h.dataset.densite = a.densite || 'normale'; h.dataset.ui = a.interface || 'complete'; })(); } catch (x) {}</script>"""
 
@@ -259,6 +270,16 @@ object ApparencePagePc {
       <div class="ligne"><button type="button" id="ap-defaut" onclick="apDispositionDefaut()" data-apt="ap_defaut">Disposition par défaut</button><span class="petit aide-texte" data-apt="ap_defaut_d">Toutes les tuiles des onglets reprennent leur place, dans les deux interfaces.</span></div>
       <div class="petit aide-texte" style="margin-top:6px" data-apt="ap_aide">Les tuiles se déplacent par leur poignée ⠿ (souris, doigt ou flèches du clavier) ; « ⊞ Disposition » en bas d'un onglet les retire ou les ajoute. L'émission reste rouge-orangé dans tous les thèmes. Gardé par SatMe-PC.</div>
       <div class="etat" id="ap-msg" aria-live="polite"></div>
+    </div>
+    <div class="carte" id="bl-carte">
+      <div class="t">Blocs affichés</div>
+      <div class="petit" data-apt="bl_aide">Décoche ce qui ne te sert pas : la place est rendue au reste. Rien n'est coupé, le bloc est seulement caché.</div>
+      <div class="ligne"><button type="button" class="primaire" onclick="blocsAllege()" data-apt="bl_allege" id="bl-allege">Allégé (en local, sans PTT)</button><button type="button" onclick="blocsTout()" data-apt="bl_tout" id="bl-tout">Tout afficher</button></div>
+      <div class="bl-g"><b data-apt="bl_ici">Dans ce navigateur seulement</b><div id="bl-liste" class="bl-liste"></div></div>
+      <div class="bl-g"><b data-apt="bl_plus">À ajouter, en option (dans ce navigateur)</b><div id="bl-plus" class="bl-liste"></div></div>
+      <div class="petit aide-texte" data-apt="bl_ptt_d">PTT caché : la barre d'espace n'émet plus dans le Carnet. Le panneau reste disponible par la fenêtre d'émission de l'en-tête, et le voyant TX (STOP, Échap) reste toujours visible.</div>
+      <div id="bl-tuiles"></div>
+      <div class="etat" id="bl-msg" aria-live="polite"></div>
     </div>
 """
 
@@ -368,6 +389,68 @@ async function apparenceCharge() {
   g('ap-forme').onclick = ev => { const b = ev.target.closest('[data-v]'); if (b) apRegle('forme', b.dataset.v); };
   g('ap-densite').onclick = ev => { const b = ev.target.closest('[data-v]'); if (b) apRegle('densite', b.dataset.v); };
 })();
+
+// ---- the blocks shown (Réglages › Blocs affichés): hidden in this browser only, by html[data-sans]; a hidden panel keeps living
+var BLOCS = [
+  { k: 'ptt', fr: 'PTT et micro (IC-9700, Pluto) : Suivi, Carnet, QO-100', allege: true },
+  { k: 'trafic', fr: 'Émission « Trafic satellite » : Suivi', allege: true },
+  { k: 'cfreq', fr: 'Carnet : ligne des fréquences RX / TX' },
+  { k: 'cbilan', fr: 'Carnet : totaux, export et dépôt', allege: true },
+  { k: 'coutils', fr: 'Carnet : boutons d’outils (CW, phonie, QSL…)', allege: true },
+  { k: 'cstation', fr: 'Carnet : fiche de la station (QRZ, contacts passés)' },
+];
+/** What is not shown unless asked for: html[data-avec]. */
+const BLOCS_PLUS = [
+  { k: 'pft', fr: 'FT8/FT4 : réglage de la puissance (IC-9700)' },
+  { k: 'pcar', fr: 'Carnet : réglage de la puissance (IC-9700)' },
+];
+function blocsPlusLus() { return (document.documentElement.dataset.avec || '').split(' ').filter(k => BLOCS_PLUS.some(b => b.k === k)); }
+function blocsPlus(k, on) {
+  const l = blocsPlusLus().filter(x => x !== k); if (on) l.push(k);
+  document.documentElement.dataset.avec = l.join(' ');
+  let garde = true; try { localStorage.setItem('satme.blocs.plus', JSON.stringify(l)); } catch (x) { garde = false; }
+  txt('bl-msg', garde ? APT('bl_garde', 'Gardé dans ce navigateur.') : APT('bl_perdu', 'Ce navigateur ne garde pas le réglage.'));
+}
+function blocsLus() { return (document.documentElement.dataset.sans || '').split(' ').filter(k => BLOCS.some(b => b.k === k)); }
+function blocCache(k) { return blocsLus().includes(k); }
+/** The blocks [l] hidden, the others shown; refused while this page transmits by one of the panels. */
+function blocsRegle(l) {
+  const emission = ['ptt', 'trafic'].some(k => l.includes(k) && !blocCache(k));
+  if (emission && typeof txfEmet === 'function' && txfEmet()) { txt('bl-msg', APT('bl_emet', 'Émission en cours : arrête-la d’abord (Échap).')); blocsRend(); return; }
+  document.documentElement.dataset.sans = l.join(' ');
+  let garde = true;
+  try { localStorage.setItem('satme.blocs', JSON.stringify(l)); } catch (x) { garde = false; }
+  txt('bl-msg', garde ? APT('bl_garde', 'Gardé dans ce navigateur.') : APT('bl_perdu', 'Ce navigateur ne garde pas le réglage.'));
+  blocsRend(); window.dispatchEvent(new Event('resize'));
+}
+function blocsBascule(k, montre) { const l = blocsLus().filter(x => x !== k); if (!montre) l.push(k); blocsRegle(l); }
+function blocsAllege() { blocsRegle(BLOCS.filter(b => b.allege).map(b => b.k)); }
+function blocsTout() { blocsRegle([]); }
+/** The check boxes; and, tab by tab, the tiles of « ⊞ Disposition » (the PTT and the satellite traffic are the blocks above). */
+function blocsRend() {
+  const c = g('bl-liste'), t = g('bl-tuiles');
+  if (!c) return;
+  const coche = (boite, nom, on, fait) => { const l = document.createElement('label'), i = document.createElement('input');
+    l.className = 'petit'; i.type = 'checkbox'; i.checked = on; i.onchange = () => fait(i.checked); l.append(i, ' ' + nom); boite.appendChild(l); };
+  c.innerHTML = ''; t.innerHTML = '';
+  BLOCS.forEach(b => { const cle = 'bl_' + b.k; coche(c, APT(cle, b.fr), !blocCache(b.k), x => blocsBascule(b.k, x)); });
+  g('bl-plus').innerHTML = '';
+  BLOCS_PLUS.forEach(b => { const cle = 'bl_' + b.k; coche(g('bl-plus'), APT(cle, b.fr), blocsPlusLus().includes(b.k), x => blocsPlus(b.k, x)); });
+  const noms = { 'pli-station': 'Suivi', 'pli-son': 'Son', 'pli-espace': APT('bl_espace', 'Météo spatiale') };
+  APP.plis.forEach(P => {
+    const l = (P.tuiles || []).filter(x => !['ptx', 'leo'].includes(x.dataset.tuile));
+    if (!l.length) return;
+    const d = document.createElement('details'), s = document.createElement('summary'), li = document.createElement('div');
+    d.className = 'bl-g'; li.className = 'bl-liste'; d.dataset.pli = P.base; d.open = !!BLOCS.ouverts && BLOCS.ouverts.has(P.base);
+    d.ontoggle = () => { BLOCS.ouverts = BLOCS.ouverts || new Set(); BLOCS.ouverts[d.open ? 'add' : 'delete'](P.base); };
+    s.textContent = (noms[P.base] || P.base) + ' : ' + APT('bl_tuiles', 'ses tuiles (gardé par SatMe-PC, pour cette interface)');
+    l.forEach(x => { const k = x.dataset.tuile; coche(li, x.dataset.pliNom || k, !P.d.retire[k], on => { if (on) delete P.d.retire[k]; else P.d.retire[k] = 1; pliChange(P); }); });
+    d.append(s, li); t.appendChild(d);
+  });
+}
+blocsRend();
+// Drawn again when shown: a tile may have been removed in its tab, the texts have come.
+if (g('bl-carte')) new IntersectionObserver(e => { if (e.some(x => x.isIntersecting)) blocsRend(); }).observe(g('bl-carte'));
 
 apparenceCharge();
 """

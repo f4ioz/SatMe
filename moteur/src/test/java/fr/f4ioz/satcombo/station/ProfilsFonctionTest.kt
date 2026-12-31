@@ -126,4 +126,15 @@ class ProfilsFonctionTest {
         assertEquals(1, o.getJSONArray("apercu").length())
         assertEquals("Décodeur CW activé", o.getJSONArray("apercu").getJSONObject(0).getString("texte"))
     }
+
+    @Test fun leProfilGardeLaSourceFt8() {
+        val c = ProfilsFonction.capture(base.copy(ft8Source = "poste"))
+        assertEquals("poste", c["ft8.source"])
+        assertTrue(ProfilsFonction.admis("ft8.source", "sdr")); assertFalse(ProfilsFonction.admis("ft8.source", "pluto"))
+        val plan = ProfilsFonction.plan(mapOf("ft8.source" to "sdr", "ft8.actif" to "1"), base)
+        assertEquals(listOf("ft8.source", "ft8.actif"), plan.map { it.cle })
+        assertEquals("FT8 / FT4 : source SDR", plan[0].texte)
+        // An older profile without it leaves the choice alone.
+        assertTrue(ProfilsFonction.plan(mapOf("ft8.actif" to "1"), base).none { it.cle == "ft8.source" })
+    }
 }

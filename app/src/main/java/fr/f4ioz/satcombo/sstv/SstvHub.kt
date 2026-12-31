@@ -331,6 +331,7 @@ object SstvHub {
         override fun onProgress(mode: SstvMode, pixels: IntArray, linesDone: Int) {
             // Four refreshes a second is enough to watch a picture paint itself
             // and cheap enough not to disturb the capture thread.
+            runCatching { liveQualite?.image(pixels, mode.width, linesDone.coerceAtMost(mode.height)) }
             val now = System.currentTimeMillis()
             if (now - lastPreviewMs < 250L) return
             lastPreviewMs = now
@@ -345,7 +346,7 @@ object SstvHub {
         ) {
             // A picture cut short by the end of the pass is still worth keeping;
             // a couple of lines of noise is not.
-            runCatching { liveQualite?.let { it.fin(); _qualite.value = it.etat } }
+            runCatching { liveQualite?.let { it.image(pixels, mode.width, linesDone.coerceAtMost(mode.height), force = true); it.fin(); _qualite.value = it.etat } }
             val bmp = toBitmap(mode, finale(mode, pixels, linesDone))
             val ctx = liveCtx
             var saved: String? = _state.value.lastSaved

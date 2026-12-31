@@ -39,7 +39,7 @@ sealed class Consigne {
 }
 
 /** The lamp as the `get_prop` command reads it. */
-data class EtatBande(val allumee: Boolean, val lum: Int, val rgb: Int, val ct: Int, val modeBlanc: Boolean) {
+data class EtatBande(val allumee: Boolean, val lum: Int, val rgb: Int, val ct: Int, val modeBlanc: Boolean, val flux: Boolean = false) {
     fun texte(): String = if (!allumee) "éteinte" else "allumée, $lum %, " + (if (modeBlanc) Yeelight.nomBlanc(ct) else Yeelight.nomCouleur(rgb))
 }
 
@@ -66,14 +66,14 @@ object Yeelight {
         else -> listOf("set_scene" to listOf("color", e.rgb and 0xFFFFFF, e.lum.coerceIn(1, 100)))
     }
 
-    val PROPRIETES = listOf("power", "bright", "rgb", "ct", "color_mode", "hue", "sat")
+    val PROPRIETES = listOf("power", "bright", "rgb", "ct", "color_mode", "flowing", "hue", "sat")
 
     /** Reads a `get_prop` reply (the values come as strings, in the order asked). */
     fun lisEtat(reponse: JSONObject): EtatBande? {
         val r = reponse.optJSONArray("result") ?: return null
         if (r.length() < 5) return null
         val lum = r.optString(1).toIntOrNull() ?: return null
-        return EtatBande(r.optString(0) == "on", lum.coerceIn(1, 100), r.optString(2).toIntOrNull() ?: 0xFFFFFF, r.optString(3).toIntOrNull() ?: 4000, r.optString(4) == "2")
+        return EtatBande(r.optString(0) == "on", lum.coerceIn(1, 100), r.optString(2).toIntOrNull() ?: 0xFFFFFF, r.optString(3).toIntOrNull() ?: 4000, r.optString(4) == "2", r.optString(5) == "1")
     }
 
     fun nomCouleur(rgb: Int): String {
@@ -112,11 +112,49 @@ object Yeelight {
     }
 }
 
+/** Where the driver keeps [Pose] between two runs of the program (null: forget it). */
+interface MemoirePose { fun lis(): String?; fun ecris(v: String?) }
+
+/**
+ * What SatMe itself put on the lamp, kept on disk before the first order of an effect leaves: if the program dies before the lamp is put back,
+ * the next run knows the colour on the lamp is its own (and not the user's) and what to put back ([avant]).
+ * [rgbs]: the colours of the effect; [lum]: its brightness for a fixed colour (a flow ends on a colour of its own, so null); [flux]: a flow.
+ */
+data class Pose(val rgbs: Set<Int>, val lum: Int?, val flux: Boolean, val avant: EtatBande?) {
+    /** True when the lamp shows what this pose put there (a colour of ours, not white mode, same brightness). A user's colour is not recognised. */
+    fun reconnait(e: EtatBande): Boolean {
+        if (!e.allumee) return false
+        if (flux && e.flux) return true
+        return !e.modeBlanc && (e.rgb and 0xFFFFFF) in rgbs && (lum == null || Math.abs(e.lum - lum) <= 2)
+    }
+
+    fun json(): String {
+        val o = JSONObject().put("rgbs", JSONArray(rgbs.toList())).put("flux", flux)
+        lum?.let { o.put("lum", it) }
+        avant?.let { o.put("avant", JSONObject().put("on", it.allumee).put("lum", it.lum).put("rgb", it.rgb).put("ct", it.ct).put("blanc", it.modeBlanc)) }
+        return o.toString()
+    }
+
+    companion object {
+        fun de(c: Consigne, avant: EtatBande?): Pose = when (c) {
+            is Consigne.Fixe -> Pose(setOf(c.rgb and 0xFFFFFF), c.lum.coerceIn(1, 100), false, avant)
+            is Consigne.Sequence -> Pose(c.pas.map { it.rgb and 0xFFFFFF }.toSet(), null, true, avant)
+        }
+
+        fun lis(texte: String?): Pose? = runCatching {
+            val o = JSONObject(texte ?: return null); val r = o.getJSONArray("rgbs")
+            val a = o.optJSONObject("avant")?.let { EtatBande(it.getBoolean("on"), it.getInt("lum"), it.getInt("rgb"), it.getInt("ct"), it.getBoolean("blanc")) }
+            Pose((0 until r.length()).map { r.getInt(it) }.toSet(), if (o.has("lum")) o.getInt("lum") else null, o.optBoolean("flux"), a)
+        }.getOrNull()
+    }
+}
+
 /** The driver. Called from one thread only ([tic]); [demande] and the read-outs may be used from any. */
 class PiloteYeelight(
     private val fabrique: () -> CanalYeelight?,
     private val horloge: () -> Long = System::currentTimeMillis,
     private val ecartMs: Long = Yeelight.ECART_MS,
+    private val memoire: MemoirePose? = null,
 ) {
     @Volatile private var voulu: Consigne? = null
     @Volatile private var lectureDemandee = false
@@ -130,6 +168,9 @@ class PiloteYeelight(
     private var pauseJusqueMs = 0L
     private var dernierEtatMs = Long.MIN_VALUE / 2
     private var id = 0
+    private var pose: Pose? = Pose.lis(runCatching { memoire?.lis() }.getOrNull())
+    private var arreteFlux = false
+    private var refus = 0
 
     /** Each command sent, for the tests and the page's diagnosis (kept short). */
     @Volatile var envoyees = 0; private set
@@ -145,25 +186,40 @@ class PiloteYeelight(
     fun demandeLecture() { lectureDemandee = true }
 
     /** One look. [surveille]: read the lamp's state now and then, even without an effect. */
-    fun tic(surveille: Boolean) {
+    @Synchronized fun tic(surveille: Boolean) {
         val t = horloge()
         if (t < pauseJusqueMs) return
         val v = voulu
         if (v != null) { versLaConsigne(v, t); return }
         if (avant != null || applique != null) { versLeRetour(t); return }
+        if (pose != null) { nettoie(t); return }
         file.clear(); fileCible = null
-        if (lectureDemandee || (surveille && t - dernierEtatMs >= 15_000L)) { if (lis(t)) lectureDemandee = false }
+        if (lectureDemandee || (surveille && t - dernierEtatMs >= RELECTURE_MS)) { if (lis(t)) lectureDemandee = false }
         else if (!surveille) ferme()
     }
 
     private fun versLaConsigne(v: Consigne, t: Long) {
-        if (v == applique && file.isEmpty()) return
+        if (v == applique && file.isEmpty()) {
+            // A steady colour: the lamp is read again now and then (never during a flow) so that the page's read-out stays true.
+            if (v is Consigne.Fixe && t - dernierEtatMs >= RELECTURE_MS) lis(t)
+            return
+        }
         if (t - dernierEnvoiMs < ecartMs) return
-        if (avant == null) { if (lis(t)) avant = etatLu; return }
+        if (avant == null) {
+            if (lis(t)) {
+                val e = etatLu!!; val p = pose
+                // The lamp still shows a colour we put there before a restart: what to put back is what that run saved, not that colour.
+                if (p != null && p.reconnait(e)) { avant = p.avant ?: ETEINTE; arreteFlux = e.flux } else avant = e
+            }
+            return
+        }
         if (fileCible != v) {
             fileCible = v; file.clear()
+            // Written before the first order leaves: the lamp may take it even if its reply is lost, or the program may die.
+            majPose(Pose.de(v, avant))
             // A colour flow still running (an endless pulse, a flash not over) is stopped before another colour is set.
-            if (applique is Consigne.Sequence && t - appliqueMs < (applique as Consigne.Sequence).dureeMs.coerceAtMost(Long.MAX_VALUE / 2) + 500) file.addLast("stop_cf" to emptyList())
+            if (arreteFlux || (applique is Consigne.Sequence && t - appliqueMs < (applique as Consigne.Sequence).dureeMs.coerceAtMost(Long.MAX_VALUE / 2) + 500)) file.addLast("stop_cf" to emptyList())
+            arreteFlux = false
             file.addAll(Yeelight.commandes(v))
         }
         if (envoieProchaine(t) && file.isEmpty()) { applique = v; appliqueMs = t }
@@ -176,10 +232,28 @@ class PiloteYeelight(
         if (fileCible != a) {
             fileCible = a; file.clear()
             val s = applique
-            if (s is Consigne.Sequence && t - appliqueMs < s.dureeMs.coerceAtMost(Long.MAX_VALUE / 2) + 500) file.addLast("stop_cf" to emptyList())
+            if (arreteFlux || (s is Consigne.Sequence && t - appliqueMs < s.dureeMs.coerceAtMost(Long.MAX_VALUE / 2) + 500)) file.addLast("stop_cf" to emptyList())
             file.addAll(Yeelight.retour(a))
         }
-        if (envoieProchaine(t) && file.isEmpty()) { avant = null; applique = null; fileCible = null }
+        if (envoieProchaine(t) && file.isEmpty()) { avant = null; applique = null; fileCible = null; arreteFlux = false; majPose(null) }
+    }
+
+    /**
+     * Nothing to show and no state in memory, but a pose is on disk: the program stopped (or lost an order) before the lamp was put back.
+     * The lamp is read: if it still shows the colour of that pose it is ours, and goes back to what it was; anything else (off, white, another
+     * colour, a flow that is not ours) is the user's, left alone, and the pose is forgotten.
+     */
+    private fun nettoie(t: Long) {
+        val p = pose ?: return
+        if (t - dernierEnvoiMs < ecartMs) return
+        if (!lis(t)) { pauseJusqueMs = maxOf(pauseJusqueMs, t + 20_000L); return }
+        val e = etatLu ?: return
+        if (p.reconnait(e)) { avant = p.avant ?: ETEINTE; arreteFlux = e.flux; fileCible = null } else majPose(null)
+    }
+
+    private fun majPose(p: Pose?) {
+        pose = p
+        runCatching { memoire?.ecris(p?.json()) }
     }
 
     /** Sends the head of the queue; true when it was taken. */
@@ -189,7 +263,10 @@ class PiloteYeelight(
         if (rep.has("error")) {
             erreur = rep.optJSONObject("error")?.optString("message").orEmpty()
             if (erreur.contains("quota", true)) { pauseJusqueMs = t + 5_000L; return false }
+            // Any other refusal is tried again twice before the order is given up (a lost « put back » would leave the lamp lit).
+            if (++refus < 3) { pauseJusqueMs = t + 2_000L; return false }
         } else erreur = ""
+        refus = 0
         file.removeFirst()
         return true
     }
@@ -205,7 +282,7 @@ class PiloteYeelight(
 
     /** One command now (the caller has checked the pace). Null when the link failed; it is opened again at the next try. */
     private fun ordre(t: Long, methode: String, params: List<Any>): JSONObject? {
-        val c = canal ?: fabrique()?.also { canal = it }
+        val c = canal ?: fabrique()?.also { canal = it; dernierEtatMs = Long.MIN_VALUE / 2 }  // a new link: the state is read again at once
         if (c == null) { joignable = false; pauseJusqueMs = t + 3_000L; return null }
         dernierEnvoiMs = t
         return try {
@@ -220,7 +297,7 @@ class PiloteYeelight(
     private fun ferme() { runCatching { canal?.ferme() }; canal = null }
 
     /** The program stops: the saved state is put back at once, whatever the pace (a few commands at most). */
-    fun arrete() {
+    @Synchronized fun arrete() {
         voulu = null
         val a = avant
         if (a != null) {
@@ -230,11 +307,16 @@ class PiloteYeelight(
                     canal = c
                     if (applique is Consigne.Sequence) c.requete(Yeelight.commande(++id, "stop_cf", emptyList()), id)
                     for ((m, p) in Yeelight.retour(a)) c.requete(Yeelight.commande(++id, m, p), id)
-                    avant = null; applique = null
+                    avant = null; applique = null; majPose(null)
                 }
             }
         }
         ferme()
+    }
+
+    private companion object {
+        const val RELECTURE_MS = 60_000L
+        val ETEINTE = EtatBande(false, 50, 0xFFFFFF, 4000, true)
     }
 
     /** What the page says. */

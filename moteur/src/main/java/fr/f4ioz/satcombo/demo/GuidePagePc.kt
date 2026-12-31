@@ -292,6 +292,7 @@ function gdPrepare(e) {
   if (e.reglages && typeof montreReglages === 'function') montreReglages(e.reglages);
   const p = e.pan && g(e.pan), st = p && p.parentElement;
   if (p && st && st.classList.contains('st') && typeof stOuvre === 'function') stOuvre(st, e.pan);
+  for (let d = e.cible && g(e.cible); d; d = d.parentElement) if (d.tagName === 'DETAILS') d.open = true;
 }
 /** The element of step [e]: an id, or « v:tab » for the tab's entry in the menu; null when not on the screen. */
 function gdElement(cible) {

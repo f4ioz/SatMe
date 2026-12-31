@@ -92,6 +92,14 @@ class TraficQo100PcTest {
         val a = t.accorde(10_489_520_700L, "cw")!!
         assertEquals(10_489_520_000L, a.cadranHz)
         assertEquals(10_489_520_000L, st.qo100.etat.value.descenteHz)
+        // A bare click on the analyser, in USB: the dial below the point, by half the passband; the width in the cockpit's state.
+        val l = sdr.largeurEffective()
+        val cadran = t.accordeClic(10_489_700_000L)
+        assertEquals(fr.f4ioz.satcombo.domain.TraficQo100.cadranClic(10_489_700_000L, "USB", l), cadran)
+        assertTrue(cadran < 10_489_700_000L)
+        assertEquals(cadran, st.qo100.etat.value.descenteHz)
+        assertEquals(l, t.json().getJSONObject("recepteur").getInt("largeur"))
+        t.accorde(10_489_520_700L, "cw")
         t.tic()
         assertEquals(10_489_520_000L, st.settings.qo100DernierHz)
 

@@ -68,6 +68,14 @@ class VerrouBalise(private val rate: Double, private val bandeHz: Double = 30.0)
     /** Where the beacon should be, Hz from the stream's centre (the slow calibration's view). */
     @Volatile var decalageHz = 0.0
 
+    /**
+     * Held: the reference does not move now. Each move steps the whole stream
+     * by the drift since the last one — nothing for FT8 between transmissions,
+     * but under an SSTV picture its colours jumped (QO-100, 27/12/2026: 20 to
+     * 40 Hz at second 14 of the slot). It moves at the first slot end after.
+     */
+    @Volatile var tenu = false
+
     /** UTC ms: the reference moves in the last second of each 15 s. */
     @Volatile var horloge: () -> Long = System::currentTimeMillis
     private var dernierRecalage = Long.MIN_VALUE
@@ -177,7 +185,7 @@ class VerrouBalise(private val rate: Double, private val bandeHz: Double = 30.0)
         // The reference moved to the slow part between transmissions (once per 15 s).
         val maintenant = horloge()
         val creneau = maintenant / 15_000L
-        if (suit && Math.floorMod(maintenant, 15_000L) >= 14_000L && creneau != dernierRecalage) {
+        if (suit && !tenu && Math.floorMod(maintenant, 15_000L) >= 14_000L && creneau != dernierRecalage) {
             dernierRecalage = creneau; refHz = lentHz
         }
         var wr = cos(-2.0 * PI * correctionHz / rate); var wi = sin(-2.0 * PI * correctionHz / rate)

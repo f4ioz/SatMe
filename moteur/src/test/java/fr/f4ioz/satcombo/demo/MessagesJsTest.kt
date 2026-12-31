@@ -36,7 +36,7 @@ class MessagesJsTest {
         "EME, test d’écho" to "!confirm('Émettre le test d’écho",
         "VARA SAT" to "!confirm('Émettre vers QO-100 (sur l’air, pas sur charge fictive) ?",
         "Porteuse d’essai I/Q" to "!confirm((auto ? 'Calibration automatique' : 'Porteuse d’essai') + ' : le ' + nom + ' émet une porteuse",
-        "SSTV" to "if (!confirm(q)) return;\n  txt('xs-msg', 'démarrage de l’émission…');",
+        "SSTV, poste de pilotage" to "if (!confirm(q)) return;\n  if (!(await txPeutDemarrer())) return;\n  txt('xc-msg', 'démarrage de l’émission…');",
         "DATV" to "!confirm((EM.simulation ? 'SIMULATION — rien ne sera émis, aucun émetteur ouvert.",
         "Émission depuis un autre appareil" to "!confirm('Émettre DEPUIS UN AUTRE APPAREIL que le PC de la station.",
         "QO-100, fréquence occupée" to "BX.occupe && !confirm(BX.occupe + '.\\n\\nÉmettre quand même ?')",

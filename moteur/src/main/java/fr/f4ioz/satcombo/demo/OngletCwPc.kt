@@ -436,7 +436,7 @@ function cw2Rend() {
   if (T.dataset.h !== h) { T.dataset.h = h; T.innerHTML = h; if (bas) T.scrollTop = T.scrollHeight; }
   // The callsigns the skimmer validated.
   const st = ((sk && sk.stations) || []).filter(s => s.statut === 'VALIDE').slice(0, 14);
-  g('cw2-valides').innerHTML = st.map(s => '<span class="cwp-puce' + (g('cw2-call').value.toUpperCase() === s.call ? ' lui' : '') + '" data-c="' + esc(s.call) + '" data-hz="' + s.hz + '" data-snr="' + s.snr + '" title="' + s.hz + ' Hz · ' + s.wpm + ' wpm · ' + s.snr + ' dB">' + esc(s.call) + '</span>').join('') ||
+  g('cw2-valides').innerHTML = st.map(s => '<span class="cwp-puce' + (g('cw2-call').value.toUpperCase() === s.call ? ' lui' : '') + '" data-c="' + esc(s.call) + '" data-hz="' + s.hz + '" data-snr="' + s.snr + '" title="' + s.hz + ' Hz · ' + s.wpm + ' wpm · ' + s.snr + ' dB">' + esc(s.call) + '</span>' + (typeof lmLienCw === 'function' ? lmLienCw(s.call, s.hz) : '')).join('') ||
     '<span class="petit">' + esc(cw2T('aucun_valide', 'Aucun pour l’instant.')) + '</span>';
   for (const e of g('cw2-valides').querySelectorAll('.cwp-puce')) e.onclick = () => { g('cw2-call').value = e.dataset.c; cw2Appel(e.dataset.c, +e.dataset.snr); CW2.verrouHz = +e.dataset.hz; g('cw2-verrou').checked = true; cw2Tic(); };
   txt('cw2-info', ((cw && cw.ton) ? cw.ton + ' Hz · ' : '') + (mo.dit || ''));

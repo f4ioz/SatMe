@@ -40,13 +40,16 @@ class ClassementSstvPc(
     /** Reglages of the AI reading (cut, URL, model): set by Main from the SSTV options. */
     @Volatile var reglagesIa: () -> Triple<Boolean, String, String> = { Triple(true, LectureIa.URL_DEFAUT, LectureIa.MODELE_DEFAUT) }
 
+    /** Another decoder receiving a picture now (the second one on QO-100): set by Main. */
+    @Volatile var autreRecoit: () -> Boolean = { false }
+
     val galerie = ClassementGalerie(::pixels)
 
     /** What this station learnt of the footers, and the AI readings: private files beside the gallery, never published. */
     val appris = Appris(File(sstv.dossier.parentFile ?: sstv.dossier, "sstv-appris.json"))
     val ia = LectureIaFile(LectureIa({ reglagesIa().second }, { reglagesIa().third }), ::pixels,
         File(sstv.dossier.parentFile ?: sstv.dossier, "sstv-ia.json"), coupe = { !reglagesIa().first },
-        pause = PauseIa(horloge, ::fenetresDePassage, { occupationRaison() }, { sstv.recoit() }, ::charge))
+        pause = PauseIa(horloge, ::fenetresDePassage, { occupationRaison() }, { sstv.recoit() || autreRecoit() }, ::charge))
     /** What holds the station now (the auto-pilot, the rig, the rotor), "" free: set by Main. */
     @Volatile var occupationRaison: () -> String = { "" }
     /** The passes of the series' satellite and the followed pass: (AOS, LOS), set by Main for the followed one. */

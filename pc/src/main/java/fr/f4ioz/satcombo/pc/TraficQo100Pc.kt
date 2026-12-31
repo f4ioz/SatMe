@@ -81,6 +81,14 @@ class TraficQo100Pc(private val station: StationPc, private val sdr: SdrPc, priv
         return a
     }
 
+    /** A bare click on the analyser (sky [hz]): the point clicked heard in the middle of the passband, the receiver's sideband respected. */
+    fun accordeClic(hz: Long): Long {
+        val cadran = TraficQo100.cadranClic(hz, sdr.modeEffectif(), sdr.largeurEffective())
+        station.qo100.descente(cadran, GardeQo100.Origine.PROPOSEE)
+        sdr.decalageHz = 0
+        return cadran
+    }
+
     /** The log mode chosen by hand (SSB, CW, FT8…). */
     fun mode(m: String) {
         val v = m.trim().uppercase()
@@ -126,7 +134,7 @@ class TraficQo100Pc(private val station: StationPc, private val sdr: SdrPc, priv
         val nom = when (sdr.recepteur) { SdrPc.PLUTO -> "ADALM-PLUTO"; SdrPc.BLADERF -> "bladeRF 2.0"; SdrPc.BB60 -> "Signal Hound BB60"; SdrPc.NOEUD -> "SDR du SatMe-Node"; else -> "clé RTL-SDR" }
         val r = ApiQo100.Recepteur(true, e.actif, if (e.tuner.isNotBlank()) "$nom · ${e.tuner}" else nom, e.statut, e.erreur,
             Math.round(e.niveauDb * 10) / 10.0, sdr.modeEffectif(), s.sdrAudio, s.sdrSquelchDb,
-            if (sdr.recepteur != SdrPc.RTL) null else s.sdrAgc)
+            if (sdr.recepteur != SdrPc.RTL) null else s.sdrAgc, sdr.largeurEffective())
         val ecart = qo100?.suivi?.dernier?.takeIf { System.currentTimeMillis() - it.t < 60_000L }?.let { Math.round(it.ecartHz) }
         return ApiQo100.trafic(contexte(), q.aLaCle, q.auPoste, r, s.qo100EnCours, s.qo100RepriseAuto,
             classifieur = qo100 != null, calageAuto = qo100?.auto, ecartBaliseHz = ecart, serveur = "pc",

@@ -194,7 +194,10 @@ class CorrectionsGalerie(
         val wav = SstvSon.fichier(File(galerie, s.fileName))
         if (!wav.isFile) return null
         val (pcm, rate) = SstvSon.litWav(wav) ?: return null
-        val r = runCatching { RedecodageSstv.decode(pcm, rate, mode) }.getOrNull() ?: return null
+        // Its period searched around the clock error measured live, when one was ([SstvMeta.SstvShot.horlogePpm]).
+        // Its tones read as far off as the live decoder found them ([SstvMeta.SstvShot.accordHz]).
+        val o = RedecodageSstv.optionsPour(s.accordHz.toDouble(), s.horlogePpm.toDouble())
+        val r = runCatching { RedecodageSstv.decode(pcm, rate, mode, o) }.getOrNull() ?: return null
         val px = SstvNettoyage.nettoie(r.pixels, mode.width, mode.height, r.lignes)
         return Version(px, mode.width, mode.height, r.lignes, Methode.SON, r)
     }
@@ -248,10 +251,26 @@ class CorrectionsGalerie(
         val hm = SstvMode.byName(s.mode)?.height ?: 0
         val avant = note(brute.px, brute.w, brute.h, hm, s.complete)
         val son = duSon(galerie, s) ?: return Issue(null, if (aUnSon(galerie, s)) RIEN_DANS_LE_SON else SANS_SON)
-        val px = CorrectionSstv.corrige(son.px, son.w, son.h, son.lignes, CorrectionSstv.Options(bruitHz = son.r?.bruitHz ?: 0.0))
+        return gardeSiMieux(galerie, s, son, avant)
+    }
+
+    /**
+     * Version [son] of picture [s] (decoded again from a sound: its own, or a
+     * longer one — [DebutTardif]), corrected and kept as [corrigeSiMieux] does:
+     * only when it marks better than as received ([avant], measured here when
+     * not given), never over a corrected version already there.
+     */
+    fun gardeSiMieux(galerie: File, s: SstvMeta.SstvShot, son: Version, avantDonne: Int? = null): Issue {
+        if (corrigee(galerie, s.fileName) != null) return Issue(null, DEJA)
+        val hm = SstvMode.byName(s.mode)?.height ?: 0
+        val avant = avantDonne ?: run {
+            val brute = charge(File(galerie, s.fileName)) ?: return Issue(null, ILLISIBLE)
+            note(brute.px, brute.w, brute.h, hm, s.complete)
+        }
+        val r = son.r ?: return Issue(null, RIEN_DANS_LE_SON)
+        val px = CorrectionSstv.corrige(son.px, son.w, son.h, son.lignes, CorrectionSstv.Options(bruitHz = r.bruitHz))
         val apres = note(px, son.w, son.h, hm, son.lignes >= son.h)
         if (apres <= avant) return Issue(null, PAS_MIEUX)
-        val r = son.r!!
         val h = son.lignes.coerceIn(1, son.h)
         val nom = nomCorrigee(s.fileName)
         if (corrigee(galerie, s.fileName) != null) return Issue(null, DEJA)

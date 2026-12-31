@@ -26,7 +26,7 @@ import javax.imageio.ImageIO
 class RetouchesGalerieTest {
 
     private val d = File(System.getProperty("java.io.tmpdir"), "satme-retouches-" + System.nanoTime()).also { it.mkdirs() }
-    @After fun nettoie() { d.deleteRecursively() }
+    @After fun nettoie() { Planche.mentionIa = false; d.deleteRecursively() }
 
     private fun charge(f: File): ClassementGalerie.Pixels? = runCatching {
         val b = ImageIO.read(f) ?: return null
@@ -133,6 +133,10 @@ class RetouchesGalerieTest {
         val f = recue()
         val api = ApiCorrectionSstv(CorrectionsGalerie(::charge, ::ecrit), { d }, { listOf(SstvMeta.decode(nom, File(d, SstvMeta.sidecarName(nom)).readText())) }, { emptyList() })
         val s = SstvMeta.decode(nom, null)
+        // « Mentionner « IA » sur les images »: off by default (the part below checks the ticked case).
+        assertFalse(Planche.mentionIa)
+        assertFalse(OptionsSstv(fr.f4ioz.satcombo.plateforme.StockageMemoire()).mentionIaPlanches)
+        Planche.mentionIa = true
         // Without the finish: as it is.
         assertEquals(f, api.retouchee(nom, f to s).first)
         api.retouches = r
@@ -149,11 +153,11 @@ class RetouchesGalerieTest {
         assertTrue(si.retoucheIa)
         // The legend under a picture says « IA » even when the sheet does not mark processed pictures.
         assertTrue(Planche.legende(si, "F4IOZ", avecTraitement = false).endsWith(fr.f4ioz.satcombo.i18n.t("sstv_planche_ia")))
-        // « Mentionner « IA » sur les planches »: on by default; off, the sheet no longer says it, the data still do.
+        // Ticked, « IA » is said; unticked, the sheet no longer says it, the data still do.
         val ia = fr.f4ioz.satcombo.i18n.t("sstv_planche_ia")
         assertTrue(Planche.mentionIa)
-        assertTrue(OptionsSstv(fr.f4ioz.satcombo.plateforme.StockageMemoire()).mentionIaPlanches)
         assertTrue(si.traitement.contains(ia))
+        assertTrue(api.retouche(nom, "brute").getBoolean("mentionIa"))
         try {
             Planche.mentionIa = false
             assertFalse(Planche.legende(si, "F4IOZ", avecTraitement = false).contains(ia))
@@ -162,8 +166,9 @@ class RetouchesGalerieTest {
             assertFalse(Planche.legende(sans, "F4IOZ", avecTraitement = true).contains(ia))
             assertTrue(sans.retoucheIa)                       // metadata / gallery badge unchanged
             assertTrue(Planche.legende(si, "F4IOZ", mentionIa = true).endsWith(ia))
-        } finally { Planche.mentionIa = true }
-        assertTrue(Planche.legende(si, "F4IOZ").endsWith(ia))
+            assertFalse(api.retouche(nom, "brute").getBoolean("mentionIa"))
+        } finally { Planche.mentionIa = false }
+        assertTrue(Planche.legende(si, "F4IOZ", mentionIa = true).endsWith(ia))
         // The viewer's analysis: what was found.
         val j = api.retouche(nom, "brute")
         assertTrue(j.getBoolean("ok"))

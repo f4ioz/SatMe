@@ -67,8 +67,8 @@ class PlancheWebPcTest {
         val png = pl.lit("/exporte", mapOf("id" to id))
         assertTrue(png.entetes.contains("SatMe_Planche_ISS_20261012.png"))
         assertEquals(2400, ImageIO.read(png.corps.inputStream()).width)
-        // « Mentionner « IA » sur les photos »: asked with the export (ia=0|1), preset on.
-        assertTrue(String(pl.lit("/mention-ia").corps).contains("true"))
+        // « Mentionner « IA » sur les images »: asked with the export (ia=0|1), preset off.
+        assertTrue(String(pl.lit("/mention-ia").corps).contains("false"))
         for (ia in listOf("0", "1")) assertEquals(2400, ImageIO.read(pl.lit("/exporte", mapOf("id" to id, "ia" to ia)).corps.inputStream()).width)
         // Only a picture of the gallery is ever served.
         assertEquals("404 Not Found", pl.lit("/vignette", mapOf("f" to "../../reglages.properties")).statut)

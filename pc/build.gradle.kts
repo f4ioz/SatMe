@@ -28,6 +28,8 @@ tasks.withType<Test>().configureEach {
     val tmp = layout.buildDirectory.dir("tmp/tests").get().asFile
     doFirst { tmp.mkdirs() }
     systemProperty("java.io.tmpdir", tmp.absolutePath)
+    // The SSTV channels' ring of 3 minutes (CanauxSstvPcTest): 381 MB.
+    maxHeapSize = "2g"
 }
 
 tasks.jar {
@@ -43,6 +45,24 @@ application {
     // and will refuse it one day; Java 17 accepts the option too.
     // Java Sound's own mixers opened to SatMe-PC (MixersJava): a card seen while another program held it is read again once free.
     applicationDefaultJvmArgs = listOf("-Xmx1g", "--enable-native-access=ALL-UNNAMED", "--add-opens=java.desktop/com.sun.media.sound=ALL-UNNAMED")
+}
+
+// The Linux/macOS launcher (bin/satme): 3 GB of Java memory on a machine with more than 8 GB, else the 1 GB above —
+// the SSTV channels keep up to 4 min of QO-100's transponder (~500 MB, CanauxSstvPc). JAVA_OPTS / SATME_OPTS still
+// come after and win. (The Windows .bat and packages keep their own.)
+tasks.startScripts {
+    doLast {
+        val f = unixScript
+        val ligne = Regex("(?m)^DEFAULT_JVM_OPTS='.*-Xmx1g.*'$")
+        val t = f.readText()
+        val m = ligne.find(t) ?: throw GradleException("bin/satme : DEFAULT_JVM_OPTS introuvable")
+        val ajout = "\n# SatMe: 3 GB of Java memory when the machine has more than 8 GB.\n" +
+            "satme_ko=\$( (awk '/^MemTotal:/ { print \$2 }' /proc/meminfo || expr \"\$(sysctl -n hw.memsize)\" / 1024) 2>/dev/null )\n" +
+            "if [ -n \"\$satme_ko\" ] && [ \"\$satme_ko\" -gt 8388608 ] 2>/dev/null; then\n" +
+            "    DEFAULT_JVM_OPTS=\$(printf '%s' \"\$DEFAULT_JVM_OPTS\" | sed 's/-Xmx1g/-Xmx3g/')\n" +
+            "fi\n"
+        f.writeText(t.substring(0, m.range.last + 1) + ajout + t.substring(m.range.last + 1))
+    }
 }
 
 dependencies {

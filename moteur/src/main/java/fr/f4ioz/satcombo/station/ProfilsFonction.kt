@@ -29,7 +29,7 @@ object ProfilsFonction {
         "sdr.recepteur", "sdr.mode", "sdr.mhz", "sdr.suit", "sdr.son", "sdr.actif",
         "datv.recepteur", "datv.actif",
         "son.entree",
-        "sstv.source", "sstv.actif", "ft8.mode", "ft8.actif", "cw.actif", "aprs.actif", "phonie.source", "phonie.actif",
+        "sstv.source", "sstv.actif", "ft8.mode", "ft8.source", "ft8.actif", "cw.actif", "aprs.actif", "phonie.source", "phonie.actif",
     )
 
     /** Settings that may be applied, with what each takes. */
@@ -42,6 +42,7 @@ object ProfilsFonction {
         "sstv.source" -> v in setOf("auto", "carte", "sdr")
         "phonie.source" -> v in setOf("auto", "carte", "sdr", "datv")
         "ft8.mode" -> v in setOf("FT8", "FT4")
+        "ft8.source" -> v in fr.f4ioz.satcombo.domain.SourceFt8.CHOIX
         "sdr.suit", "sdr.son", "sdr.actif", "datv.actif", "sstv.actif", "ft8.actif", "cw.actif", "aprs.actif", "phonie.actif" -> v == "0" || v == "1"
         else -> false
     }
@@ -68,7 +69,7 @@ object ProfilsFonction {
         if (i.sonPresent) {
             m["son.entree"] = if (!i.sonActif) "" else if (i.sonParSdr) "sdr" else i.sonAppareil
             m["sstv.source"] = i.sstvSource; m["sstv.actif"] = b(i.sstvActif)
-            m["ft8.mode"] = i.ft8Mode.ifBlank { "FT8" }; m["ft8.actif"] = b(i.ft8Actif)
+            m["ft8.mode"] = i.ft8Mode.ifBlank { "FT8" }; m["ft8.source"] = fr.f4ioz.satcombo.domain.SourceFt8.lit(i.ft8Source); m["ft8.actif"] = b(i.ft8Actif)
             m["cw.actif"] = b(i.cwActif); m["aprs.actif"] = b(i.aprsActif)
         }
         if (i.phoniePresent) { m["phonie.source"] = i.phonieSource; m["phonie.actif"] = b(i.phonieActif) }
@@ -99,6 +100,7 @@ object ProfilsFonction {
         "sstv.source" -> "SSTV : source " + nomSource(v)
         "sstv.actif" -> "SSTV réception " + if (oui(v)) "activée" else "coupée"
         "ft8.mode" -> "FT8 / FT4 : mode $v"
+        "ft8.source" -> "FT8 / FT4 : source " + fr.f4ioz.satcombo.domain.SourceFt8.nom(v)
         "ft8.actif" -> if (oui(v)) "Démarrer FT8 / FT4" else "Arrêter FT8 / FT4"
         "cw.actif" -> "Décodeur CW " + if (oui(v)) "activé" else "coupé"
         "aprs.actif" -> "APRS " + if (oui(v)) "activé" else "coupé"
@@ -128,7 +130,7 @@ object ProfilsFonction {
             etape(k, mini, if (mini) "Arrêter la réception DATV : dans l'onglet DATV (le MiniTiouner alimente le LNB)" else null)
         }
         // 2. Settings.
-        for (k in listOf("sdr.recepteur", "sdr.mode", "sdr.mhz", "sdr.suit", "sdr.son", "datv.recepteur", "sstv.source", "phonie.source", "ft8.mode")) etape(k)
+        for (k in listOf("sdr.recepteur", "sdr.mode", "sdr.mhz", "sdr.suit", "sdr.son", "datv.recepteur", "sstv.source", "phonie.source", "ft8.mode", "ft8.source")) etape(k)
         // 3. Receivers (DATV is never started from here: the LNB supply is set in its tab).
         if (v["sdr.actif"] == "1") etape("sdr.actif")
         // A new receiver chosen while the SDR runs: started again on it.

@@ -404,6 +404,27 @@ class DirectSitePcTest {
         assertTrue(envois.none { it.url.endsWith("sstv-image") && envois.indexOf(it) > 2 })
     }
 
+    @Test fun `QO-100's picture goes while it comes in, only when chosen, with its figures`() {
+        val (site, d) = direct()
+        var e: DirectSitePc.SstvQo100? = DirectSitePc.SstvQo100(jpeg(320, 256), "Martin M1", 10_489_614_649L, 64, 256)
+        d.sstvQo100 = { e }
+        d.tic()
+        assertTrue(envois.isEmpty())
+        site.sert("/api/site/direct", "POST") { k -> if (k == "on_sstv_qo100") "1" else "" }
+        d.tic()
+        assertEquals(listOf("https://example.org/api/publication/direct-qo100-sstv"), envois.map { it.url })
+        val corps = String(envois[0].corps!!, Charsets.ISO_8859_1)
+        assertTrue(corps.contains("\"freqHz\":10489614649")); assertTrue(corps.contains("\"lignes\":64")); assertTrue(corps.contains("\"hauteur\":256"))
+        // Not before its period; nothing between pictures; the next one at once.
+        t += 1_000L; d.tic(); assertEquals(1, envois.size)
+        t += 5_000L; d.tic(); assertEquals(2, envois.size)
+        e = null
+        t += 60_000L; d.tic(); assertEquals(2, envois.size)
+        e = DirectSitePc.SstvQo100(jpeg(320, 240), "Robot 36", 0L, 3, 240)
+        d.tic(); assertEquals(3, envois.size)
+        assertFalse(String(envois[2].corps!!, Charsets.ISO_8859_1).contains("freqHz"))
+    }
+
     @Test fun `the favourites go only when chosen, on change, else once an hour`() {
         val (site, d) = direct()
         var fav = listOf("SO-50" to 27607, "ISS" to 25544)

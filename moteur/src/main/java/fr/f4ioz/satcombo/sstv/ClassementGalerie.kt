@@ -83,7 +83,7 @@ class ClassementGalerie(private val charge: (File) -> Pixels?) {
             var l = LectureDiapo.litTout(p.px, p.w, p.h, appris, tous())
             // Nothing read: the zone the owner framed for this series, with the numbers learnt on it.
             if (l.diapo == 0) lireZone(s, l.serie, LectureDiapo.gris(p.px, p.w, p.h))?.let { l = l.copy(diapo = it, source = 1) }
-            ClassementSstv.avecLu(ClassementSstv.analyse(p.px, p.w, p.h, hm, s.complete), l)
+            ClassementSstv.avecLu(ClassementSstv.analyse(p.px, p.w, p.h, hm, s.complete, s.trous), l)
         }.getOrNull() ?: return null
         // Not read by the patterns: the AI is asked later, in the background (this runs apart from any decoding).
         if (a.lu == 0 && s.diapo == 0 && s.timeMs >= horloge() - FENETRE_IA_MS && iaDans(s)) ia?.let { if (it.actif()) it.demande(f) }

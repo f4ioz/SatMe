@@ -58,7 +58,7 @@ class SourcesSitePc(
             val v = if (f0 == null || s0 == null) null
                 else runCatching { src.corrections()?.pourSite(ref, f0 to s0, versionSstv()) }.getOrNull()
                     ?: fr.f4ioz.satcombo.demo.ApiCorrectionSstv.PourSite(f0, s0)
-            if (v == null) null else SitePc.Contenu(v.fichier.readBytes(), null, "image/png", metaSstv(v.shot, v.retouche, v.modeleIa))
+            if (v == null) null else SitePc.Contenu(v.fichier.readBytes(), null, "image/png", metaSstv(v.shot, v.retouche, v.modeleIa, runCatching { sstv.noteImage(ref) }.getOrNull()))
         }
         SitePc.Genre.PLANCHE -> planche.planches().firstOrNull { it.id == ref }?.let { m ->
             planche.image(ref, 1600)?.let { img ->
@@ -67,7 +67,7 @@ class SourcesSitePc(
                     val r = rapportLeger(m)
                     MetaSitePc.planche(o, m, r, shots(), campagneDe(r?.evenement ?: m.evenement), traces(), videos())
                 }
-                runCatching { planche.imagesIa(ref) }.getOrDefault(0).takeIf { it > 0 }?.let { o.put("ia", true).put("imagesIa", it) }
+                runCatching { planche.imagesIa(ref) }.getOrDefault(0).takeIf { it > 0 && Planche.mentionIa }?.let { o.put("ia", true).put("imagesIa", it) }
                 SitePc.Contenu(PlancheRenduPc.jpeg(PlancheRenduPc.rgb(img), 0.88f), null, "image/jpeg", o)
             }
         }
@@ -158,7 +158,10 @@ class SourcesSitePc(
         return SitePc.Contenu(jpeg, null, "image/jpeg", o)
     }
 
-    private fun metaSstv(s: SstvMeta.SstvShot, retouche: String = "", modeleIa: String = ""): JSONObject {
+    /** The sender read in a picture when it is sure, else "" ([LectureSstvPc]). */
+    @Volatile var emetteurLu: (String) -> String = { "" }
+
+    private fun metaSstv(s: SstvMeta.SstvShot, retouche: String = "", modeleIa: String = "", note: Int? = null): JSONObject {
         val o = JSONObject().put("satellite", s.satName).put("utc", iso(s.timeMs)).put("mode", s.mode)
             .put("station", listOf(s.callsign.ifBlank { station.settings.callsign }, s.locator.ifBlank { station.settings.manualLocator }).filter { it.isNotBlank() }.joinToString(" · "))
             .put("titre", listOf(s.satName, s.mode).filter { it.isNotBlank() }.joinToString(" · ").ifEmpty { s.fileName })
@@ -166,9 +169,14 @@ class SourcesSitePc(
         Regex("^Campagne\\s*:\\s*(.+)$").find(s.note.trim())?.let { o.put("evenement", it.groupValues[1].trim().take(80)) }
         if (s.diapo > 0) o.put("description", "Diapo " + s.diapo + (if (s.diapos > 0) "/" + s.diapos else ""))
         if (!s.complete) o.put("incomplete", true)
+        // Where it was received, its mark (0..100, the gallery's), its sender: each only when known.
+        if (s.freqHz > 0L) o.put("freqHz", s.freqHz)
+        if (note != null) o.put("note", note.coerceIn(0, 100))
+        // The sender read in the picture first (it also corrects a misheard FSK callsign), else the one heard in FSK.
+        runCatching { emetteurLu(s.fileName) }.getOrDefault("").ifBlank { s.idFin.trim() }.takeIf { it.isNotBlank() }?.let { o.put("indicatif", it.take(20)) }
         // Not as received: what was done (« couleur corrigée », « IA »), and the learnt denoiser said apart.
         if (s.traitement.isNotEmpty()) o.put("traitement", s.traitement)
-        if (s.retoucheIa) o.put("ia", true)
+        if (s.retoucheIa && Planche.mentionIa) o.put("ia", true)
         // The picture retouched: « couleurs » or « ia » (with its model), for the site to say so.
         MetaSitePc.retouche(o, retouche, modeleIa)
         // Its pass and the auto-pilot.

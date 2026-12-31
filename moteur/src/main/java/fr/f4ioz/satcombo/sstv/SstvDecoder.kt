@@ -56,6 +56,8 @@ class SstvDecoder(
     private val demod = Demodulator(sampleRate)
     /** The live sound's band-pass (null while the option is off) and the copy it works on. */
     private var bandeLive: BandePasseSstv.Causal? = null
+    /** The low edge [bandeLive] was made with (Hz). */
+    private var bandeBas = 0.0
     private var pcmBande = ShortArray(0)
 
     // ---- instantaneous frequency, linear buffer with an absolute origin ----
@@ -89,6 +91,21 @@ class SstvDecoder(
     /** Where the current picture's row 0 begins, in samples fed (its first block, as placed). */
     @Volatile var debutImage: Long = 0L
         private set
+
+    /**
+     * A picture begun without its header handed over by [Listener.onImage]:
+     * the rows put above what was received ([placeTardive]: its pulses
+     * stopped for good, so its end was the transmission's), 0 when none.
+     * [debutImage] is then where its true row 0 began, and [debutRecu]
+     * where the first row received did. Read in onImage.
+     */
+    @Volatile var lignesAvant: Int = 0
+        private set
+    @Volatile var debutRecu: Long = 0L
+        private set
+
+    /** The line period the picture was followed at, samples (the measured one). Read in [Listener.onImage]. */
+    val periodeLigne: Double get() = if (blockPeriod > 0) blockPeriod else 0.0
 
     /**
      * Rows of the picture handed over by [Listener.onImage] lost to a fade
@@ -193,6 +210,153 @@ class SstvDecoder(
     private fun bornee(p: Double) =
         p.coerceIn(periodeLongue * (1 - FIT_PPM * 1e-6), periodeLongue * (1 + FIT_PPM * 1e-6))
 
+    // ---- the transmitter's clock, measured on the pulses ----
+
+    /**
+     * **The line period the picture is followed around**, samples: the
+     * nominal one, or — when the pulses say the transmitter's clock is more
+     * than [HORLOGE_SEUIL_PPM] off — the one they measure, followed slowly.
+     * A transmitter whose sound card ran 0.7 % fast (QO-100, 26/12/2026:
+     * Scottie S1 lines of 425.3 ms instead of 428.2) was far beyond the
+     * [LONG_PPM] the long-run period may stray: each pulse was found early
+     * and the line placed on it, but every channel and pixel inside the line
+     * was cut at the nominal timing — green, blue and red side by side, the
+     * text doubled in colours.
+     */
+    private var periodeRef = 0.0
+
+    /** Pulses as found, before the locked tests (block, start in samples): what the clock is measured on. */
+    private val brutK = IntArray(BRUT)
+    private val brutP = DoubleArray(BRUT)
+    private var brutLen = 0
+    private var brutNext = 0
+
+    /** The decision is taken: corrected, or measured near the nominal (the early lines' sound is then let go). */
+    private var horlogeDecidee = false
+
+    /** Where block 0 begins, samples fed: kept in the buffer until [horlogeDecidee], to draw the first lines again. */
+    private var debutBloc0 = 0.0
+
+    /**
+     * The transmitter's clock error measured on the current picture's sync
+     * pulses (sound card and transmitter together), ppm; NaN until enough
+     * pulses are found. Read in [Listener.onImage].
+     */
+    @Volatile var ecartHorlogePpm: Double = Double.NaN
+        private set
+
+    /** That error passed [HORLOGE_SEUIL_PPM]: the timing inside each line followed it. Read in [Listener.onImage]. */
+    @Volatile var horlogeCorrigee: Boolean = false
+        private set
+
+    /** The block's inner timing over the nominal (1: the nominal): sync position, channels and pixels scale by it. */
+    private fun echelle(): Double = if (nominalPeriod > 0) blockPeriod / nominalPeriod else 1.0
+
+    /** Where the sync pulse sits in the block, samples, at the measured timing. */
+    private fun syncDans(m: SstvMode): Double = m.syncAtMs * spms * echelle()
+
+    private fun noteBrut(k: Int, pos: Double) {
+        brutK[brutNext] = k; brutP[brutNext] = pos
+        brutNext = (brutNext + 1) % BRUT
+        if (brutLen < BRUT) brutLen++
+    }
+
+    /**
+     * The line period the found pulses say, samples, or null with too few:
+     * the median of the slopes between each pulse and the next few ones. A
+     * misread pulse or a jump of the sound spoils only the few pairs across
+     * it; each pair spans up to [HORLOGE_ECART] lines, which keeps the noise
+     * of one pulse's placement from reading as a clock.
+     */
+    private fun penteBrute(): Double? {
+        if (brutLen < HORLOGE_POINTS) return null
+        val n = brutLen
+        val k = IntArray(n); val p = DoubleArray(n)
+        val premier = if (brutLen < BRUT) 0 else brutNext
+        for (i in 0 until n) { val j = (premier + i) % BRUT; k[i] = brutK[j]; p[i] = brutP[j] }
+        if (k[n - 1] - k[0] < HORLOGE_POINTS) return null
+        val pentes = ArrayList<Double>(n * HORLOGE_ECART)
+        for (i in 0 until n) for (j in i + 1 until minOf(n, i + 1 + HORLOGE_ECART)) {
+            val dk = k[j] - k[i]
+            if (dk <= 0 || dk > 2 * HORLOGE_ECART) continue
+            val s = (p[j] - p[i]) / dk
+            if (abs(s / nominalPeriod - 1) <= HORLOGE_MAX_PPM * 1e-6) pentes += s
+        }
+        if (pentes.size < HORLOGE_POINTS) return null
+        pentes.sort()
+        return pentes[pentes.size / 2]
+    }
+
+    /** Where block 0's sync would sit on a line of period [p] through the recent found pulses (median), samples. */
+    private fun origineBrute(p: Double, recents: Int = 12): Double {
+        val n = minOf(brutLen, recents)
+        val v = DoubleArray(n) { i -> val j = ((brutNext - 1 - i) % BRUT + BRUT) % BRUT; brutP[j] - p * brutK[j] }
+        v.sort()
+        return v[n / 2]
+    }
+
+    /**
+     * After each block: the clock measured on the found pulses; beyond
+     * [HORLOGE_SEUIL_PPM] the picture is followed on that period from now
+     * on (and its first lines drawn again), then the period is followed
+     * slowly. Near the nominal nothing changes.
+     */
+    private fun suisHorloge(m: SstvMode) {
+        if (!horlogeDecidee && !horlogeCorrigee && blockIndex > REDESSIN_MAX) horlogeDecidee = true
+        val p = penteBrute() ?: return
+        val ppm = (p / nominalPeriod - 1) * 1e6
+        if (!horlogeCorrigee) {
+            ecartHorlogePpm = ppm
+            if (abs(ppm) >= HORLOGE_SEUIL_PPM) corrigeHorloge(m, p)
+            else if (blockIndex >= 2 * HORLOGE_POINTS) horlogeDecidee = true
+        } else {
+            periodeRef += (p - periodeRef) * HORLOGE_GAIN
+            ecartHorlogePpm = (periodeLongue / nominalPeriod - 1) * 1e6
+        }
+    }
+
+    /** The clock found off by more than [HORLOGE_SEUIL_PPM]: the picture followed on period [p] from the next block. */
+    private fun corrigeHorloge(m: SstvMode, p: Double) {
+        horlogeCorrigee = true
+        periodeRef = p; periodeLongue = p; blockPeriod = p
+        val a = origineBrute(p)
+        // The fitted line starts again on the pulses that agree with the new one.
+        histLen = 0; histNext = 0
+        val n = minOf(brutLen, HIST)
+        for (i in n - 1 downTo 0) {
+            val j = ((brutNext - 1 - i) % BRUT + BRUT) % BRUT
+            if (abs(brutP[j] - (a + p * brutK[j])) <= 1.0 * spms) remember(brutK[j], brutP[j])
+        }
+        residual = 0.0; pendingStep = Double.NaN; missedRun = 0; lastSync = -1.0
+        if (!horlogeDecidee) redessine(m, a, p)
+        horlogeDecidee = true
+        blockStart = a + p * blockIndex - syncDans(m)
+        ecartHorlogePpm = (p / nominalPeriod - 1) * 1e6
+    }
+
+    /**
+     * The lines decoded before the clock was known, decoded again on the
+     * measured line: each on its own pulse when one was found there, else
+     * where the line puts it. Their sound is still buffered ([keepFrom]).
+     */
+    private fun redessine(m: SstvMode, a: Double, p: Double) {
+        val fin = blockIndex
+        val gardeBloc = blockStart
+        if (debutBloc0 - 0.5 * spms < freqBase) return
+        heldY = null; heldC = null; heldRow = -1
+        val parBloc = HashMap<Int, Double>()
+        for (i in 0 until brutLen) parBloc[brutK[i]] = brutP[i]
+        for (k in 0 until fin) {
+            val ligne = a + p * k
+            val vu = parBloc[k]?.takeIf { abs(it - ligne) <= 1.5 * spms }
+            blockIndex = k
+            blockStart = if (k == 0) debutBloc0 else (vu ?: ligne) - syncDans(m)
+            decodeOneBlock(m)
+        }
+        blockIndex = fin
+        blockStart = gardeBloc
+    }
+
     /** Kept points of the last [fitLine] (scratch). */
     private val garde = BooleanArray(HIST)
 
@@ -220,7 +384,7 @@ class SstvDecoder(
         val (a0, b) = res
         var kMin = Double.MAX_VALUE; var kMax = -Double.MAX_VALUE; var n = 0
         for (i in 0 until histLen) if (garde[i]) { n++; kMin = minOf(kMin, histK[i]); kMax = maxOf(kMax, histK[i]) }
-        if (n >= LONG_POINTS && kMax - kMin >= LONG_SPAN && abs(b / nominalPeriod - 1) <= LONG_PPM * 1e-6)
+        if (n >= LONG_POINTS && kMax - kMin >= LONG_SPAN && abs(b / periodeRef - 1) <= LONG_PPM * 1e-6)
             periodeLongue += (b - periodeLongue) * LONG_GAIN
         if (abs(b / periodeLongue - 1) <= FIT_PPM * 1e-6) return a0 to b
         // Implausible slope: the long-run period, placed on the kept pulses (weighted mean).
@@ -267,8 +431,21 @@ class SstvDecoder(
      */
     private val edgeGuard = demod.halfLength * 0.6
 
+    /** Tests only: the pixels' reading forced (1 wide, 2 narrow); 0, as live, by the noise. */
+    internal var lecturePixels = 0
+    /** Tests only: the live band-pass's edges and order (null: [BandePasseSstv]'s). */
+    internal var bandeEssai: Triple<Double, Double, Int>? = null
+    /** Tests only: the pixels' averaging span forced, ms, uncapped (negative: by the noise, as live). */
+    internal var lissageEssai = -1.0
+
     /** True when the frame was started by hand, without a VIS header. */
     private var forcedAnchor = false
+
+    /**
+     * The frame was started without its header on a picture joined midway ([forceStart] « en route »): once its
+     * first pulse is found, it is followed as a picture joined late ([startFromTrain]), not as one forced by hand.
+     */
+    private var enRoute = false
 
     /**
      * Mode forced by the operator, or null to follow the VIS header.
@@ -343,8 +520,39 @@ class SstvDecoder(
     @Synchronized
     fun recale(deltaHz: Double, resteHz: Double? = null) {
         val c = if (resteHz != null) resteHz.toFloat() else correction - deltaHz.toFloat()
-        correction = c.coerceIn(-MAX_OFFSET.toFloat(), MAX_OFFSET.toFloat())
+        correction = c.coerceIn(-limite(), limite())
+        // The pulses seen off before the move arrive that much lower now.
+        for (k in 0 until sautN) sautTons[k] -= deltaHz
     }
+
+    /**
+     * **The receiver retuned by SatMe under the picture** (the QO-100 analyser's wheel, the SSTV dial, « Aller
+     * écouter », a rig's dial read back): from the next sample fed on, every tone arrives [deltaHz] lower, and the
+     * correction moves by as much, so the picture sees nothing. Up to ±[ENTETE_MAX_HZ], as a header reaches: three
+     * steps of 100 Hz took it past [MAX_OFFSET] (QO-100, 27/12/2026).
+     *
+     * [retard]: the move was seen up to that many samples after its sound came (a dial read back): when the
+     * pulses' own jump ([sauteAccord]) already took it, only what is left is moved.
+     *
+     * Beyond reach, the correction stops at the edge (a little beyond), or goes back to 0 (far beyond: another
+     * signal, « Aller écouter »), and the next two steady pulses that agree retune it at once (not four). False then.
+     */
+    @Synchronized
+    fun suitAccord(deltaHz: Double, retard: Long = 0L): Boolean {
+        var d = deltaHz
+        val s = dernierSaut
+        if (retard > 0 && s != null && total - s.first <= retard && abs(s.second + d) <= Saut.ACCORD_HZ) { d += s.second; dernierSaut = null }
+        if (d == 0.0) return true
+        val c = correction - d
+        for (k in 0 until sautN) sautTons[k] -= d
+        val dedans = abs(c) <= ENTETE_MAX_HZ
+        correction = if (abs(c) > ENTETE_MAX_HZ + MAX_OFFSET) 0f else c.toFloat().coerceIn(-ENTETE_MAX_HZ, ENTETE_MAX_HZ)
+        sautVite = if (dedans) 0 else Saut.VITE_TOPS
+        return dedans
+    }
+
+    /** How far the correction may go: [MAX_OFFSET], or where a header or a followed retune put it (up to [ENTETE_MAX_HZ]). */
+    private fun limite(): Float = maxOf(MAX_OFFSET.toFloat(), abs(correction)).coerceAtMost(ENTETE_MAX_HZ)
 
     /** Rough audio level of the filtered signal — for a UI tuning indicator. */
     val level: Double get() = demod.level
@@ -384,6 +592,7 @@ class SstvDecoder(
         pulseCount = 0; pulseScan = 0L; wasIdle = true
         sansNette = 0; enLigneSansNette = 0; derniereNette = -1; nettes = 0; correctionDepart = 0f; idleDepuis = 0L
         suspendu = null; ancreA = 0.0; ancreP = 0.0; trousCadre = ArrayList()
+        sautVite = 0; dernierSaut = null
     }
 
     // A header read by the automatic tuning, beyond this decoder's reach: mode, end (samples fed), offset.
@@ -401,7 +610,7 @@ class SstvDecoder(
     private fun lisEntete(m0: SstvMode, fin: Long, ecartHz: Double) {
         if (forcedAnchor && state != State.IDLE) return
         if (fin < freqBase + (60 * spms).toLong() || fin > total) return
-        if (state != State.IDLE) emitPartial()
+        if (state != State.IDLE) emitPartial(finSignal = state == State.IMAGE && sansTopsNets())
         emitSuspendu()
         val m = forcedMode ?: m0
         val avant = correction
@@ -420,9 +629,16 @@ class SstvDecoder(
     fun feed(pcm: ShortArray, count: Int) {
         if (count <= 0) return
         if (scratch.size < count) { scratch = FloatArray(count); scratchN = FloatArray(count) }
-        // The band-pass 1000–2500 Hz first ([BandePasseSstv.Causal]; the caller's samples, which it may record, stay as they are).
+        // The band-pass first ([BandePasseSstv.Causal], 850 or 1000–2500 Hz: a station ±250 Hz off tune within it; the caller's samples, which it may record, stay as they are).
         val src = if (!RedecodageSstv.bandeParDefaut) { bandeLive = null; pcm } else {
-            val b = bandeLive ?: BandePasseSstv.Causal(sampleRate).also { bandeLive = it }
+            // Its low edge: wide ([BandePasseSstv.BAS_DIRECT]) while a header is hunted, the station's offset unknown; in a
+            // picture, [BandePasseSstv.BAS] moved down by the tuning error (a station 170 Hz low keeps its sync in band),
+            // no lower than needed — the wider band lets in more noise (a clean Robot 36: 2 points).
+            val bas = bandeEssai?.first ?: if (state == State.IDLE) BandePasseSstv.BAS_DIRECT
+                else (BandePasseSstv.BAS + minOf(0f, correction)).coerceIn(BandePasseSstv.BAS_DIRECT, BandePasseSstv.BAS)
+            if (bandeLive != null && abs(bas - bandeBas) >= 25.0) bandeLive = null
+            val b = bandeLive ?: (bandeEssai?.let { BandePasseSstv.Causal(sampleRate, it.first, it.second, it.third) }
+                ?: BandePasseSstv.Causal(sampleRate, bas, BandePasseSstv.HAUT_DIRECT)).also { bandeLive = it; bandeBas = bas }
             if (pcmBande.size < count) pcmBande = ShortArray(count)
             System.arraycopy(pcm, 0, pcmBande, 0, count); b.traite(pcmBande, count); pcmBande
         }
@@ -470,7 +686,7 @@ class SstvDecoder(
      * an ISS picture beats nothing; the Hub decides whether it has enough
      * lines to archive.
      */
-    private fun emitPartial() {
+    private fun emitPartial(finSignal: Boolean = false) {
         val m = mode ?: return
         // A Robot 36 line waiting for its chroma partner still gets drawn.
         val hy = heldY; val hc = heldC
@@ -478,9 +694,100 @@ class SstvDecoder(
             m, heldRow, hy, if (heldIsCr) hc else null, if (heldIsCr) null else hc)
         heldY = null; heldC = null; heldRow = -1
         finTrame = total; trous = trousCadre.toList()
-        if (blockIndex > 0) listener?.onImage(
+        // Its pulses stopped for good: a picture joined late ends where the transmission did.
+        val p = if (finSignal && !avecEntete && !forcedAnchor) placeTardive(m, pixels, derniereLigne, finFranche(), trousCadre, blockPeriod) else null
+        if (p != null) emetPlacee(m, p, debutImage)
+        else if (blockIndex > 0) listener?.onImage(
             m, pixels, (blockIndex * m.linesPerBlock).coerceAtMost(m.height), false)
         trous = emptyList()
+    }
+
+    // ------------------------------------------------- a picture joined late
+
+    /** A picture joined late, placed: its pixels at the mode's full height, the rows put above, its lost rows, the samples they span. */
+    private class Placee(val px: IntArray, val decalage: Int, val trous: List<IntRange>, val avantEchantillons: Double)
+
+    /**
+     * Pulses found in line (the locked search, not the wide one that takes
+     * noise for pulses) of the last blocks, one bit a block, the newest
+     * lowest: a picture whose pulses were there up to the last one stopped
+     * there (the transmission ended), one that faded thinned out first.
+     * Not the clean ones only: a station 170 Hz off sends few of those.
+     */
+    private var nettesBits = 0L
+    /** The last block with a pulse found in line, -1 none. */
+    private var derniereLigne = -1
+    /** The block of [nettesBits]' lowest bit. */
+    private var bitsBloc = -1
+
+    /**
+     * A header begins at [debutAbs] (samples fed): the blocks decoded over it are no part of the picture under
+     * way — its start and stop bits (1200 Hz, 30 ms) pass for clean pulses. Its clean pulses are counted up to
+     * the last block before it.
+     */
+    private fun oublieDepuis(debutAbs: Double) {
+        if (blockPeriod <= 0 || bitsBloc < 0) return
+        val k = blockIndex - Math.ceil((blockStart - debutAbs) / blockPeriod).toInt() - 1
+        if (k >= bitsBloc) return
+        val d = bitsBloc - maxOf(k, -1)
+        nettesBits = if (d >= 64) 0L else nettesBits ushr d
+        bitsBloc = maxOf(k, -1)
+        if (derniereLigne > bitsBloc) {
+            derniereLigne = -1
+            for (j in 0 until minOf(63, bitsBloc + 1)) if ((nettesBits ushr j) and 1L == 1L) { derniereLigne = bitsBloc - j; break }
+        }
+    }
+
+    /** The last [FIN_SANS_TOPS] blocks decoded had no clean pulse (noise or other tones may still pass for pulses). */
+    private fun sansTopsNets(): Boolean = derniereLigne >= 0 && bitsBloc - derniereLigne >= FIN_SANS_TOPS
+
+    /** The [FRANCHE_BLOCS] blocks up to the last clean pulse were nearly all clean: the pulses stopped at once. */
+    private fun finFranche(): Boolean {
+        val apres = bitsBloc - derniereLigne
+        if (derniereLigne < 0 || apres < 0 || apres >= 56) return false
+        val bits = (nettesBits ushr apres) and ((1L shl FRANCHE_BLOCS) - 1)
+        return java.lang.Long.bitCount(bits) >= FRANCHE_BLOCS - 2
+    }
+
+    /**
+     * **A picture begun without its header whose pulses stopped for good**
+     * (joined late: a pass picked up mid-picture, or its header swallowed):
+     * it was drawn from row 0 although its first rows were never heard, and
+     * the rows after its real end were filled with what followed — the
+     * identifier, noise, the next header (QO-100, 26/12/2026: 19 rows of
+     * them). When its pulses were clean up to the last one ([franche]),
+     * the last row received is the picture's last: the rows received go to
+     * the bottom, those never heard above them are marked lost, nothing is
+     * drawn after the last clean pulse. Null when there is nothing to move
+     * (too few clean pulses, a fade, the whole picture received).
+     */
+    private fun placeTardive(m: SstvMode, px: IntArray, derniere: Int, franche: Boolean, trousIn: List<IntRange>, p: Double): Placee? {
+        if (!franche || derniere + 1 < NETTES_MIN) return null
+        val l = m.linesPerBlock
+        val blocs = m.blocks - (derniere + 1)
+        if (blocs <= 0) return null
+        val recues = minOf(m.height, (derniere + 1) * l)
+        val dec = m.height - recues
+        if (dec <= 0) return null
+        val out = IntArray(m.width * m.height)
+        java.util.Arrays.fill(out, 0, dec * m.width, GRIS_PERDU)
+        System.arraycopy(px, 0, out, dec * m.width, recues * m.width)
+        val t = ArrayList<IntRange>()
+        t += 0..dec - 1
+        for (r in trousIn) {
+            val a = r.first + dec; val b = minOf(r.last + dec, m.height - 1)
+            if (r.first < recues && b >= a) t += a..b
+        }
+        return Placee(out, dec, t, blocs * p)
+    }
+
+    /** Hands over a picture joined late, placed ([placeTardive]); [debut]: where its first row received began. */
+    private fun emetPlacee(m: SstvMode, p: Placee, debut: Long) {
+        val di = debutImage
+        trous = p.trous; lignesAvant = p.decalage; debutRecu = debut
+        debutImage = (debut - p.avantEchantillons).toLong()
+        try { listener?.onImage(m, p.px, m.height, false) }
+        finally { lignesAvant = 0; debutImage = di; debutRecu = 0L }
     }
 
     // ------------------------------------------------------- a picture held
@@ -509,12 +816,21 @@ class SstvDecoder(
         val a0: Double, val p: Double,
         val debut: Long, val fin: Long, val debutImage: Long,
         val nettes: Int, val trous: List<IntRange>,
+        /** Its clock: the period followed around, the error measured, whether corrected. */
+        val ref: Double = 0.0, val ppm: Double = Double.NaN, val corrigee: Boolean = false,
+        /** Begun on its header (else joined late: see [placeTardive]); its pulses clean up to the last one ([finFranche]). */
+        val entete: Boolean = true, val franche: Boolean = false,
+        /** Its last block with a pulse found in line. */
+        val derniereLigne: Int = -1,
     ) {
         /** Where the picture would end, samples fed. */
         val finPrevue: Double get() = a0 + mode.blocks * p
     }
 
     private var suspendu: Suspendu? = null
+
+    /** A picture whose pulses were lost is held, in case they come back ([Suspendu]): not over yet. */
+    val tientImage: Boolean get() = suspendu != null
 
     /** The line grid of the last fit on a clean pulse: sync of block 0, and period (0: none yet). */
     private var ancreA = 0.0
@@ -528,7 +844,8 @@ class SstvDecoder(
         if (hy != null && hc != null) writeYuv(m, heldRow, hy, if (heldIsCr) hc else null, if (heldIsCr) null else hc)
         heldY = null; heldC = null; heldRow = -1
         val s = Suspendu(m, pixels.copyOf(), (blockIndex * m.linesPerBlock).coerceAtMost(m.height), decodes,
-            derniereNette + 1, ancreA, ancreP, debutTrame, total, debutImage, nettes, trousCadre.toList())
+            derniereNette + 1, ancreA, ancreP, debutTrame, total, debutImage, nettes, trousCadre.toList(),
+            periodeRef, ecartHorlogePpm, horlogeCorrigee, avecEntete, finFranche(), derniereLigne)
         if (s.finPrevue - s.p <= total) return false
         suspendu = s
         return true
@@ -538,10 +855,17 @@ class SstvDecoder(
     private fun emitSuspendu() {
         val s = suspendu ?: return
         suspendu = null
-        val d = debutTrame; val di = debutImage
+        val d = debutTrame; val di = debutImage; val hp = ecartHorlogePpm; val hc = horlogeCorrigee
         debutTrame = s.debut; finTrame = s.fin; trous = s.trous; debutImage = s.debutImage
-        try { if (s.lignes > 0) listener?.onImage(s.mode, s.pixels, s.lignes, false) }
-        finally { debutTrame = d; debutImage = di; trous = emptyList() }
+        ecartHorlogePpm = s.ppm; horlogeCorrigee = s.corrigee
+        val ae = avecEntete; avecEntete = s.entete
+        // Joined late, its pulses never came back: its end was the transmission's.
+        val p = if (!s.entete) placeTardive(s.mode, s.pixels, s.derniereLigne, s.franche, s.trous, s.p) else null
+        try {
+            if (p != null) emetPlacee(s.mode, p, s.debutImage)
+            else if (s.lignes > 0) listener?.onImage(s.mode, s.pixels, s.lignes, false)
+        }
+        finally { debutTrame = d; debutImage = di; trous = emptyList(); ecartHorlogePpm = hp; horlogeCorrigee = hc; avecEntete = ae }
     }
 
     /**
@@ -561,10 +885,13 @@ class SstvDecoder(
         if (k > s.perdu) trousCadre += (s.perdu * l)..minOf(m.height - 1, k * l - 1)
         debutTrame = s.debut; debutImage = s.debutImage
         periodeLongue = s.p; blockPeriod = s.p
+        if (s.ref > 0) periodeRef = s.ref
+        ecartHorlogePpm = s.ppm; horlogeCorrigee = s.corrigee; horlogeDecidee = true
         ancreA = s.a0; ancreP = s.p
-        nettes = s.nettes; derniereNette = s.perdu - 1
+        nettes = s.nettes; derniereNette = s.perdu - 1; nettesBits = 0L; derniereLigne = s.derniereLigne
+        avecEntete = s.entete
         blockIndex = k
-        blockStart = syncK - m.syncAtMs * spms
+        blockStart = syncK - syncDans(m)
         lastSync = -1.0
         forcedAnchor = false
         state = State.IMAGE
@@ -583,11 +910,12 @@ class SstvDecoder(
      * and runs the given mode.
      */
     @Synchronized
-    fun forceStart(m: SstvMode) {
+    fun forceStart(m: SstvMode, enRoute: Boolean = false) {
         if (state != State.IDLE) emitPartial()
         emitSuspendu()
         prepare(m)
         forcedAnchor = true
+        this.enRoute = enRoute
         avecEntete = false
         debutTrame = (total - (300 * spms).toLong()).coerceAtLeast(0L)
         huntFrom = total
@@ -646,7 +974,8 @@ class SstvDecoder(
         // Keep an extra half block: the widened sync search that recovers a
         // settled line offset looks that far back.
         val imgNeed = if (state == State.IMAGE || state == State.SYNC_HUNT)
-            (blockStart - 0.55 * blockPeriod - 40 * spms).toLong() else msNeed
+            (minOf(blockStart - 0.55 * blockPeriod, if (state == State.IMAGE && !horlogeDecidee) debutBloc0 else Double.MAX_VALUE) - 40 * spms).toLong()
+            else msNeed
         val pulseNeed = if ((continuous || suspendu != null) && state == State.IDLE)
             pulseScan - voteHalf - (40 * spms).toLong() else msNeed
         return minOf(msNeed, imgNeed, pulseNeed).coerceAtLeast(0L)
@@ -780,10 +1109,18 @@ class SstvDecoder(
             // noise taken for one, or the picture's own — not a new one (the
             // owner's rule). The picture goes on at the row the time gives.
             val finVis = ((s + VIS_MS) * spms)
-            if (state == State.IMAGE && m == mode && missedRun >= WIDE_AFTER && ancreP > 0 &&
-                finVis < ancreA + (m.blocks - 2) * ancreP) { nextTest = s + VIS_MS + 60; continue }
+            // **Except after a picture joined late** (begun on its pulses): its end is not where its timing says —
+            // it ended sooner, by the rows never heard. A steady header there is the next picture (QO-100, 26/12/2026:
+            // taken for the old picture's own, it was lost, and the next picture joined late in turn).
+            // **Nor a header at all after a picture joined late, steady or not, nor a steady one after any picture**: it
+            // starts the next picture at its row 0. Absorbed into a gap, the next picture went on inside the old one from
+            // row ~170, and so on for every picture after it (QO-100 in parallel, 27/12/2026 10:25–10:31).
             val sp = suspendu
-            if (state == State.IDLE && sp != null && m == sp.mode) {
+            val tardive = (state == State.IMAGE && !avecEntete) || (state == State.IDLE && sp != null && !sp.entete)
+            val apresTardive = tardive || enteteFranc(s)
+            if (!apresTardive && state == State.IMAGE && m == mode && missedRun >= WIDE_AFTER && ancreP > 0 &&
+                finVis < ancreA + (m.blocks - 2) * ancreP) { nextTest = s + VIS_MS + 60; continue }
+            if (!apresTardive && state == State.IDLE && sp != null && m == sp.mode) {
                 val k = blocSuspendu(sp, finVis + 0.5 * sp.p, 2)
                 if (k >= 0) {
                     nextTest = s + VIS_MS + 60
@@ -794,7 +1131,9 @@ class SstvDecoder(
                 }
             }
 
-            if (state != State.IDLE) emitPartial()
+            // Its pulses lost before the header: the picture under way had ended (the header's own 1200 Hz is no pulse of it).
+            if (state == State.IMAGE) oublieDepuis((s * spms).toDouble())
+            if (state != State.IDLE) emitPartial(finSignal = state == State.IMAGE && sansTopsNets())
             // Do not re-read the header just consumed.
             nextTest = s + VIS_MS + 60
             val avant = correction
@@ -807,15 +1146,89 @@ class SstvDecoder(
     }
 
     /**
+     * The header starting at [s] (ms) has steady leaders: each spreads less
+     * than [MENEUR_STABLE_HZ] over its millisecond means. Noise taken for a
+     * header has the leaders' mean right, by chance, not their steadiness.
+     */
+    private fun enteteFranc(s: Long): Boolean {
+        fun etale(a: Long, b: Long): Double {
+            val i = (a - msBase).toInt(); val j = (b - msBase).toInt()
+            if (i < 0 || j > msLen || j <= i) return Double.MAX_VALUE
+            var t = 0.0; var t2 = 0.0
+            for (k in i until j) { t += msBuf[k]; t2 += msBuf[k] * msBuf[k] }
+            val n = (j - i).toDouble()
+            return sqrt(maxOf(0.0, t2 / n - (t / n) * (t / n)))
+        }
+        return etale(s + 20, s + 290) < MENEUR_STABLE_HZ && etale(s + 330, s + 600) < MENEUR_STABLE_HZ
+    }
+
+    /**
      * Adds [delta] Hz to the tuning correction, and applies it to what is
      * already buffered from [fromAbs] on — the first sync is searched there.
      */
     private fun retune(delta: Double, fromAbs: Long) {
         if (delta == 0.0) return
         val d = delta.toFloat()
-        correction = (correction + d).coerceIn(-MAX_OFFSET.toFloat(), MAX_OFFSET.toFloat())
+        correction = (correction + d).coerceIn(-limite(), limite())
         val i0 = (fromAbs - freqBase).toInt().coerceAtLeast(0)
         for (i in i0 until freqLen) { freq[i] -= d; freqN[i] -= d }
+    }
+
+    /** A jump of the sound mid-picture, followed at once ([sauteAccord]). */
+    private object Saut {
+        /** Steady pulses in a row that must agree. */
+        const val TOPS = 4
+        /** Off 1200 Hz by at least this much (Hz): smaller, the tenth-a-pulse following does it. */
+        const val MIN_HZ = 60.0
+        /** Their tones within this of one another, Hz. */
+        const val ACCORD_HZ = 30.0
+        /** Each pulse's wide reading this steady (median deviation), Hz. */
+        const val MAD_HZ = 30.0
+        /** After a known move beyond reach ([suitAccord]): pulses that must agree, and for how many pulses at most. */
+        const val TOPS_VITE = 2
+        const val VITE_TOPS = 24
+    }
+
+    // The steady pulses lately seen off 1200 Hz, in a row: their tone in the sound as it arrives (Hz), and the block of the last one.
+    private val sautTons = DoubleArray(Saut.TOPS)
+    private var sautN = 0
+    private var sautBloc = -1
+    // Pulses left during which two agreeing pulses retune at once ([suitAccord] beyond reach).
+    private var sautVite = 0
+    // The last jump taken on the pulses: samples fed then, and the Hz added to the correction.
+    private var dernierSaut: Pair<Long, Double>? = null
+
+    /**
+     * **A jump of the sound** (the station, or a receiver retuned under the
+     * picture): [Saut.TOPS] steady pulses in a row agreeing on one tone more
+     * than [Saut.MIN_HZ] from 1200 Hz are taken at once. A tenth a pulse took
+     * seconds, and beyond 150 Hz nothing: the automatic tuning then brought the
+     * sound back while the correction stayed where it was, and the picture went
+     * magenta, then green (QO-100, 27/12/2026). One pulse alone, or noisy ones,
+     * never move it. True when retuned.
+     */
+    private fun sauteAccord(i0: Long, i1: Long, start: Long): Boolean {
+        if (blockIndex <= sautBloc) sautN = 0
+        sautBloc = blockIndex
+        val vite = sautVite > 0
+        if (vite) sautVite--
+        val tops = if (vite) Saut.TOPS_VITE else Saut.TOPS
+        val (med, mad) = mesureLarge(i0, i1) ?: run { sautN = 0; return false }
+        if (mad > Saut.MAD_HZ || abs(med - SstvTone.SYNC) < Saut.MIN_HZ) { sautN = 0; return false }
+        if (sautN == Saut.TOPS) { System.arraycopy(sautTons, 1, sautTons, 0, Saut.TOPS - 1); sautN-- }
+        sautTons[sautN++] = med + correction
+        if (sautN < tops) return false
+        val v = sautTons.copyOfRange(sautN - tops, sautN).sorted()
+        if (v.last() - v.first() > Saut.ACCORD_HZ) return false
+        val e = (v[tops / 2 - 1] + v[tops / 2]) / 2 - SstvTone.SYNC - correction
+        sautN = 0
+        // Beyond the decoder's reach: left to the automatic tuning (its header move), as a header would be.
+        // Right after a known move beyond reach, as far as a header reaches.
+        if (abs(e) < Saut.MIN_HZ || abs(correction + e) > (if (vite) ENTETE_MAX_HZ.toDouble() else MAX_OFFSET)) return false
+        retune(e, start)
+        sautVite = 0
+        dernierSaut = total to e
+        return true
     }
 
     /**
@@ -842,6 +1255,22 @@ class SstvDecoder(
         }
         val n = (i1 - i0).toDouble()
         val mean = s / n
+        // **A picture joined late, tuned on its first steady pulse**, as a header would tune it: followed, the pulses
+        // move the tuning only by small errors, and a station 170 Hz off (QO-100, 26/12/2026) was decoded that far
+        // off to its end — no pulse ever clean, its colours off. Read wide: the narrow reading sits on its filter's
+        // edge down there.
+        // The median of its first [ACCORD_PULSES] pulses: one is too noisy down there to go by.
+        if (!avecEntete && !forcedAnchor && !accordePulse) {
+            mesureLarge(i0, i1)?.let { (med, mad) -> if (mad < ACCORD_PULSE_MAD_HZ) accordLu += med }
+            if (accordLu.size >= ACCORD_PULSES || blockIndex > 3 * ACCORD_PULSES) {
+                accordePulse = true
+                val v = accordLu.sorted()
+                if (v.size >= ACCORD_PULSES && v[v.size - 2] - v[1] < ACCORD_PULSE_MAD_HZ) {
+                    val e = v[v.size / 2] - SstvTone.SYNC
+                    if (abs(e) >= ACCORD_TRAIN_MIN_HZ && abs(correction + e) <= MAX_OFFSET) { retune(e, start); return false }
+                }
+            }
+        }
         // For the automatic tuning: the wide and narrow readings must agree, or the pulse is distorted (a weak sync under
         // another tone read 400 Hz low on one, 200 on the other, both steady).
         mesureSync?.let { f -> runCatching { mesureLarge(i0, i1)?.let { (med, mad) ->
@@ -854,7 +1283,8 @@ class SstvDecoder(
         // Only a clean pulse is a reference. Receiver noise sits mostly above
         // 1200 Hz and pulls a noisy reading up: followed, it shifted every
         // colour of a weak picture to "correct" an error that was not there.
-        if (s2 / n - mean * mean > NOISY_SYNC_HZ * NOISY_SYNC_HZ) return nette
+        if (s2 / n - mean * mean > NOISY_SYNC_HZ * NOISY_SYNC_HZ) { sautN = 0; return nette }
+        if (sauteAccord(i0, i1, start)) return nette
         val err = mean - SstvTone.SYNC
         if (abs(err) > 150.0) return nette
         retune(err * 0.1, start)
@@ -1001,6 +1431,7 @@ class SstvDecoder(
         val syncLen = m.syncMs * spms
         val lastStart = pulseEnd[PULSES - 1] - syncLen
         debutTrame = (pulseEnd[PULSES - TRAIN] - syncLen - 500 * spms).toLong().coerceAtLeast(0L)
+
         var k = 0
         remember(0, lastStart)
         for (j in PULSES - 2 downTo PULSES - TRAIN) {
@@ -1011,6 +1442,7 @@ class SstvDecoder(
         for (i in 0 until histLen) histK[i] -= 1.0
         blockStart = lastStart + period - m.syncAtMs * spms
         debutImage = blockStart.toLong()
+        debutBloc0 = blockStart
         avecEntete = false
         lastSync = lastStart
         pulseCount = 0
@@ -1019,18 +1451,27 @@ class SstvDecoder(
         decodeBlocks()
     }
 
+    /** The picture joined late was tuned on its first steady pulse already ([followTuning]). */
+    private var accordePulse = false
+    private val accordLu = ArrayList<Double>()
+
     /** Resets all per-frame state. */
     private fun prepare(m: SstvMode) {
         mode = m
+        enRoute = false
+        accordePulse = false; accordLu.clear()
         if (pixels.size != m.width * m.height) pixels = IntArray(m.width * m.height)
         java.util.Arrays.fill(pixels, 0xFF101418.toInt())
         nominalPeriod = m.blockMs * spms
         blockPeriod = nominalPeriod
         periodeLongue = nominalPeriod
+        periodeRef = nominalPeriod
+        brutLen = 0; brutNext = 0
+        horlogeDecidee = false; horlogeCorrigee = false; ecartHorlogePpm = Double.NaN
         blockIndex = 0
         lastSync = -1.0
         missedRun = 0
-        sansNette = 0; enLigneSansNette = 0; derniereNette = -1; nettes = 0
+        sansNette = 0; enLigneSansNette = 0; derniereNette = -1; nettes = 0; nettesBits = 0L; bitsBloc = -1; derniereLigne = -1
         correctionDepart = correction
         heldY = null; heldC = null; heldRow = -1
         histLen = 0; histNext = 0
@@ -1189,8 +1630,14 @@ class SstvDecoder(
             else visEnd + m.firstBlockOffsetMs * spms
         }
         debutImage = blockStart.toLong()
+        debutBloc0 = blockStart
         lastSync = -1.0
         state = State.IMAGE
+        // **Joined midway (« prise en route »), not forced by hand.** The mode read by the search, the first pulse
+        // found: from there it is a picture joined late like any other — tuned on its first pulses, ended when its
+        // pulses stop, its rows put back at their true height ([placeTardive]), a header that comes taken. Forced by
+        // hand it ran to its computed end from row 0: the picture drawn shifted up, the next header swallowed.
+        if (forcedAnchor && enRoute) { forcedAnchor = false; enRoute = false }
         decodeBlocks()
     }
 
@@ -1223,7 +1670,7 @@ class SstvDecoder(
             // trailing edge of the header, and a search window opened around it
             // would run straight back into the VIS stop bit — 1200 Hz as well —
             // and drag the whole frame several milliseconds early.
-            var expected = blockStart + m.syncAtMs * spms
+            var expected = blockStart + syncDans(m)
             // While locked, ±10 ms avoids mistaking something else for sync.
             // After a few misses in a row the line is unlocked: a constant
             // offset that ±10 ms can't recover, seen as a colour band on one
@@ -1270,6 +1717,8 @@ class SstvDecoder(
                     hit = if (syncSpread > CENTRE_SYNC_HZ)
                         ((hit + lastRunEnd) / 2.0 - syncLen / 2).roundToLong()
                     else (lastRunEnd - syncLen).roundToLong()
+                // As found, before the locked tests: the clock is measured on these.
+                noteBrut(blockIndex, hit.toDouble())
                 // **A step, or a misread pulse?** Audio glitches (samples lost
                 // or played twice by a busy phone or a USB sound card) move
                 // every following pulse by the same amount. The fitted line kept
@@ -1335,14 +1784,18 @@ class SstvDecoder(
             // cost PD 120 about 4 dB at ±300 ppm.
             if (!wide) fitLine()?.let { (a, b) ->
                 blockPeriod = bornee(b)
-                blockStart = a + blockPeriod * blockIndex - m.syncAtMs * spms
+                blockStart = a + blockPeriod * blockIndex - syncDans(m)
                 if (netteBloc) { ancreA = a; ancreP = blockPeriod }
             }
 
+            val enLigne = hit >= 0 && !wide && blockIndex > 0
+            nettesBits = (nettesBits shl 1) or (if (enLigne) 1L else 0L); bitsBloc = blockIndex
+            if (enLigne) derniereLigne = blockIndex
             decodeOneBlock(m)
             mesureLigne?.let { f -> runCatching { f(blockIndex, m.linesPerBlock, hit >= 0, netteBloc, etaleBloc) } }
             blockIndex++
             blockStart += blockPeriod
+            suisHorloge(m)
 
             val done = (blockIndex * m.linesPerBlock).coerceAtMost(m.height)
             listener?.onProgress(m, pixels, done)
@@ -1364,7 +1817,7 @@ class SstvDecoder(
                     if (nettes < NETTES_MIN) correction = correctionDepart
                 }
                 // Held, in case its pulses come back before its end ([Suspendu]).
-                if (!suspend(m, decodes)) emitPartial()
+                if (!suspend(m, decodes)) emitPartial(finSignal = true)
                 state = State.IDLE
                 mode = null
                 forcedAnchor = false
@@ -1373,7 +1826,11 @@ class SstvDecoder(
         }
         if (blockIndex >= m.blocks) {
             finTrame = total; trous = trousCadre.toList()
-            listener?.onImage(m, pixels, m.height, true)
+            // Joined late, it ran past its real end: its last rows were no pulse at all ([placeTardive]).
+            val p = if (!avecEntete && !forcedAnchor && blockIndex - 1 - derniereLigne >= FIN_SANS_TOPS)
+                placeTardive(m, pixels, derniereLigne, finFranche(), trousCadre, blockPeriod) else null
+            if (p != null) emetPlacee(m, p, debutImage)
+            else listener?.onImage(m, pixels, m.height, true)
             trous = emptyList()
             state = State.IDLE
             mode = null
@@ -1462,7 +1919,7 @@ class SstvDecoder(
     private fun robot36Chroma(m: SstvMode, seg: Segment): Role {
         // The separator sits 6 ms before the chroma scan (4.5 ms separator plus
         // a 1.5 ms porch): 1500 Hz means R-Y, 2300 Hz means B-Y.
-        val sepEnd = blockStart + (seg.startMs - 1.5) * spms
+        val sepEnd = blockStart + (seg.startMs - 1.5) * spms * echelle()
         val f = meanFreq(sepEnd - 3.5 * spms, sepEnd - 0.5 * spms, freqN)
         return if (f > 1900.0) Role.CB else Role.CR
     }
@@ -1480,7 +1937,9 @@ class SstvDecoder(
         // Pixels whose span reaches into the filter's blend with the next (or
         // previous) tone take the nearest clean span instead.
         val lo = start + edgeGuard; val hi = end - edgeGuard
-        val half = maxOf(step, smoothingMs() * spms) / 2
+        val lisse = if (lissageEssai >= 0) lissageEssai * spms
+            else minOf(smoothingMs() * spms, maxOf(LISSAGE_MAX_PX * step, LISSAGE_PLANCHER_MS * spms))
+        val half = maxOf(step, lisse) / 2
         for (x in 0 until m.width) {
             val c = start + (x + 0.5) * step
             var a = c - half; var b = c + half
@@ -1502,6 +1961,16 @@ class SstvDecoder(
      * lasts 0.46 ms, a PD 120 one 0.19 ms. Spreads measured by [noiseSpread]:
      * 0 Hz clean, 2-8 overdriven, 12 at 30 dB SNR, 39 at 20, 68 at 15, 83 at
      * 12, 103 at 10.
+     *
+     * Never more than [LISSAGE_MAX_PX] pixels, unless that is under
+     * [LISSAGE_PLANCHER_MS] ([readSegment]): QO-100 over SSB (27/12/2026)
+     * runs at 90–105 Hz of spread, and a Martin M1 picture was averaged
+     * over 1.27 ms, 2.8 of its pixels — the text and the edges visibly soft.
+     * Capped at 2 pixels (0.92 ms), its gradient energy rose 29 % and its
+     * gallery mark stayed (96.6 → 96.5 over 14 pictures). The fast modes
+     * (PD 120, Robot 36) keep 0.9 ms, 3 to 5 of their pixels: their grain at
+     * 10 dB SNR, already halved by the smoothing, rises by 40 % instead of
+     * doubling with a 2-pixel cap.
      */
     private fun smoothingMs(): Double =
         if (syncSpread < 0) 0.0 else ((syncSpread - 20.0) / 60.0).coerceIn(0.0, 1.4)
@@ -1520,7 +1989,7 @@ class SstvDecoder(
         if (i1 > freqBase + freqLen) i1 = freqBase + freqLen
         if (i1 <= i0) return SstvTone.CARRIER
         val lo = (SstvTone.BLACK - 300.0).toFloat(); val hi = (SstvTone.WHITE + 300.0).toFloat()
-        val buf = if (syncSpread > NARROW_PIXELS_HZ) freqN else freq
+        val buf = when (lecturePixels) { 1 -> freq; 2 -> freqN; else -> if (syncSpread > NARROW_PIXELS_HZ) freqN else freq }
         var s = 0.0
         var mn = Float.MAX_VALUE; var mx = -Float.MAX_VALUE
         for (i in i0 until i1) {
@@ -1582,6 +2051,9 @@ class SstvDecoder(
         private const val MATCH_MAX_HZ = 1400.0
         /** Noise spread above which a sync is placed by its middle, Hz. */
         private const val CENTRE_SYNC_HZ = 30.0
+        /** A pixel is averaged over at most this many pixels' span, but never cut under [LISSAGE_PLANCHER_MS] ([smoothingMs]). */
+        private const val LISSAGE_MAX_PX = 2.0
+        private const val LISSAGE_PLANCHER_MS = 0.9
         /** Noise spread above which pixels are read from the narrow reading, Hz. */
         private const val NARROW_PIXELS_HZ = 30.0
         /** Smallest sync step adopted, ms (see the step detection in decodeBlocks). */
@@ -1610,7 +2082,33 @@ class SstvDecoder(
         private const val NETTES_MIN = 8
         /** Rows lost and never decoded, in a picture that went on after them. */
         private const val GRIS_PERDU = 0xFF7F7F7F.toInt()
+        /** Pulses as found kept for measuring the clock. */
+        private const val BRUT = 32
+        /** Pulses (and lines spanned) before the clock is measured. */
+        private const val HORLOGE_POINTS = 10
+        /** Each found pulse is paired with up to this many following ones. */
+        private const val HORLOGE_ECART = 4
+        /** A clock this far off (ppm) is followed: the timing inside each line scaled to it. */
+        const val HORLOGE_SEUIL_PPM = 1000.0
+        /** Largest clock error believed, ppm. */
+        private const val HORLOGE_MAX_PPM = 20_000.0
+        /** How much of each new measure the followed period takes, per line. */
+        private const val HORLOGE_GAIN = 0.1
+        /** Lines decoded before the clock is known that may be drawn again (their sound kept meanwhile). */
+        private const val REDESSIN_MAX = 40
         /** Idle this long, the tuning correction is forgotten, s. */
         private const val OUBLI_ACCORD_S = 60L
+        /** Blocks up to a picture's last clean pulse looked at to tell an end from a fade ([finFranche]). */
+        private const val FRANCHE_BLOCS = 8
+        /** A picture joined late is tuned on its first steady pulse when it sits at least this far off, Hz. */
+        private const val ACCORD_TRAIN_MIN_HZ = 25.0
+        /** ...each pulse's spread (median deviation of the wide reading) under this, and their medians within it, Hz. */
+        private const val ACCORD_PULSE_MAD_HZ = 120.0
+        /** Pulses the tuning of a picture joined late is read on. */
+        private const val ACCORD_PULSES = 5
+        /** A picture joined late that reaches its end with this many blocks without a clean pulse ran past its real end. */
+        private const val FIN_SANS_TOPS = 3
+        /** A header's leaders spread less than this (ms means, Hz) to end a picture joined late ([enteteFranc]). */
+        private const val MENEUR_STABLE_HZ = 45.0
     }
 }

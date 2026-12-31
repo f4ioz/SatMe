@@ -123,7 +123,9 @@ object ApiQo100 {
 
     /** The receiver as the QO-100 cockpit shows it. */
     class Recepteur(val present: Boolean, val actif: Boolean, val nom: String, val statut: String, val erreur: String,
-                    val niveauDb: Double, val mode: String, val son: Boolean, val squelch: Int, val agc: Boolean?)
+                    val niveauDb: Double, val mode: String, val son: Boolean, val squelch: Int, val agc: Boolean?,
+                    /** The passband's width (Hz); 0 when the server does not say. */
+                    val largeurHz: Int = 0)
 
     /**
      * The cockpit's state (`api/qo100/trafic`): the context (what the log
@@ -142,7 +144,7 @@ object ApiQo100 {
                 .put("demod", ctx.demod).put("mode", ctx.modeCarnet))
             .put("recepteur", JSONObject().put("present", r.present).put("actif", r.actif).put("nom", r.nom).put("statut", r.statut)
                 .put("erreur", r.erreur).put("niveau", r.niveauDb).put("mode", r.mode).put("son", r.son).put("squelch", r.squelch)
-                .put("agc", r.agc ?: JSONObject.NULL))
+                .put("agc", r.agc ?: JSONObject.NULL).put("largeur", r.largeurHz))
             .put("enCours", enCours).put("reprendre", TraficQo100.aReprendre(enCours, recoit))
             .put("classifieur", classifieur)
             .put("conseilCalage", TraficQo100.conseilCalage(ecartBaliseHz, calageAuto ?: false) && calageAuto != null)

@@ -71,6 +71,12 @@ class SonPc {
     /** Who gets each block: (samples, count, rate). */
     val auditeurs = CopyOnWriteArrayList<(ShortArray, Int, Int) -> Unit>()
 
+    /**
+     * Told right before a card is opened (its name; true when it becomes the decoders' common input, false for a listener of its own,
+     * [capture]): whoever holds that card apart (FT8's own capture of the rig's card, [SourceFt8Pc]) lets go of it first.
+     */
+    val avantOuverture = CopyOnWriteArrayList<(String, Boolean) -> Unit>()
+
     @Volatile private var ligne: TargetDataLine? = null
     @Volatile private var lecture: CaptureSon? = null
 
@@ -161,6 +167,7 @@ class SonPc {
             return true
         }
         ModeDemo.refus("une vraie carte son")?.let { e -> _etat.update { it.copy(erreur = e) }; return false }
+        for (a in avantOuverture) runCatching { a(nom, true) }
         val info = CartesJava.info(nom)
             ?: run {
                 // Not listed by Java: held by another program (told so) or really not there.
@@ -204,6 +211,7 @@ class SonPc {
     fun capture(voulu: String, recoit: (ShortArray, Int, Int) -> Unit): Pair<Pair<Int, () -> Unit>?, String> {
         ModeDemo.refus("une vraie carte son")?.let { return null to it }
         val nom = nomActuel(voulu)
+        for (a in avantOuverture) runCatching { a(nom, false) }
         val info = CartesJava.info(nom) ?: return null to "carte son introuvable : $nom"
         // The decoders' card on the same card: let go first (one line a card on some systems).
         if (_etat.value.appareil == nom && lecture != null) arrete()

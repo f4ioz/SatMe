@@ -46,6 +46,21 @@ class FskIdTest {
         }
     }
 
+    @Test fun `enLecture is true while the text comes in, false before and after`() {
+        val rate = 48_000
+        val d = FskId(rate) { }
+        val pcm = son("F4IOZ", rate)
+        var vu = false; var avantEntete = true
+        // The picture-like second first: no header yet.
+        var i = 0
+        while (i < rate) { d.ajoute(pcm.copyOfRange(i, i + 480), 480); i += 480; avantEntete = avantEntete && !d.enLecture }
+        assertTrue("rien avant l'identifiant", avantEntete)
+        while (i + 480 <= pcm.size) { d.ajoute(pcm.copyOfRange(i, i + 480), 480); i += 480; if (d.enLecture) vu = true }
+        assertTrue("vu pendant l'identifiant", vu)
+        d.ajoute(ShortArray(rate), rate)
+        assertFalse("fini après", d.enLecture)
+    }
+
     @Test fun `prefixes and suffixes come through`() {
         assertEquals(listOf("EA8/DL1ABC"), lus(son("EA8/DL1ABC", 48_000), 48_000).map { it.texte })
         assertEquals(listOf("F4XYZ/P"), lus(son("f4xyz/p", 12_000), 12_000).map { it.texte })

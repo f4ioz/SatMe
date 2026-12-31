@@ -661,8 +661,21 @@ internal fun DetailScreen(ui: UiState, vm: MainViewModel, onBack: () -> Unit) {
                             ui.carnet.cle.isNotBlank() && ui.carnet.profil.isNotBlank()
                         if (e.callsign.isNotBlank() && carnetPret) {
                             if (e.envoyeMs > 0L) {
+                                // Marked as sent (maybe by mistake at an import): a tap sends it again, after a question.
+                                var renvoi by remember { mutableStateOf(false) }
                                 Text("✓", color = Aurora, fontSize = 14.sp,
-                                    modifier = Modifier.padding(horizontal = 10.dp))
+                                    modifier = Modifier.clickable { renvoi = true }.padding(horizontal = 10.dp, vertical = 6.dp))
+                                if (renvoi) {
+                                    AlertDialog(
+                                        onDismissRequest = { renvoi = false },
+                                        text = { Text(tf("carnet_renvoyer_q", e.callsign)) },
+                                        confirmButton = {
+                                            TextButton(onClick = { renvoi = false; vm.deposeUnContact(e.timeMs) }) { Text(t("carnet_renvoyer")) }
+                                        },
+                                        dismissButton = {
+                                            TextButton(onClick = { renvoi = false }) { Text(t("cancel")) }
+                                        })
+                                }
                             } else {
                                 TextButton(onClick = { vm.deposeUnContact(e.timeMs) },
                                     contentPadding = androidx.compose.foundation.layout

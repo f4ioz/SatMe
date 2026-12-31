@@ -21,6 +21,8 @@ object SstvQo100 {
     const val AUTO = "auto"
     const val CARTE = "carte"
     const val SDR = "sdr"
+    /** No source: the main decoder hears nothing ([partage]). */
+    const val AUCUN = ""
 
     /**
      * The dial (suppressed carrier, sky Hz, USB) the « SSTV » gesture goes to
@@ -74,6 +76,42 @@ object SstvQo100 {
             SDR -> SDR
             else -> if (sdrJoue && (!posteEntend || (cleSurQo100 && !satelliteLeve))) SDR else CARTE
         }
+    }
+
+    /** Who hears what: the main decoder's source ([CARTE] or [SDR]), and whether the second decoder takes the receiver's QO-100 sound. */
+    data class Partage(val principal: String, val second: Boolean)
+
+    /**
+     * The receiver's sound shared between the main SSTV decoder and a second one kept on QO-100 ([parallele]: on, the
+     * second decoder exists). Without it, [source] as ever and no second decoder.
+     *
+     * With it, the main decoder keeps the priority and follows the passes:
+     * - a source chosen by hand stays the main decoder's ([SDR] included: then it hears QO-100 itself, the second waits);
+     * - « Auto » no longer goes to the receiver for QO-100 ([cleSurQo100]): QO-100 is the second's, the main decoder
+     *   stays on the card, ready for a pass; with the receiver on anything else, « Auto » is as before;
+     * - [geste] no longer moves the main decoder: it asks the second ([demande] too), which goes on whatever the main one does.
+     *
+     * The second decoder hears the receiver only while it is on QO-100 and playing, when asked ([AUTO], [geste],
+     * [demande]), and never what the main decoder hears (the receiver itself; the card when it carries QO-100 too, fed by
+     * the receiver or the rig being on QO-100: [carteEntendQo100]): no picture twice.
+     *
+     * **The card being the receiver itself** ([carteEstLaCle]: the Son tab fed by the receiver) in « Auto », the
+     * receiver on QO-100: the card carries QO-100 and nothing else, no pass can come through it — QO-100 is the
+     * second's, the main decoder hears nothing ([AUCUN]) until the receiver leaves QO-100. Before (QO-100, 27/12/2026),
+     * the main decoder took QO-100 through the card and the second never heard a thing for 54 minutes.
+     */
+    fun partage(reglage: String, sdrJoue: Boolean, posteEntend: Boolean, cleSurQo100: Boolean, satelliteLeve: Boolean, geste: Boolean,
+                parallele: Boolean, demande: Boolean, carteEntendQo100: Boolean, carteEstLaCle: Boolean = false): Partage {
+        if (!parallele) return Partage(source(reglage, sdrJoue, posteEntend, cleSurQo100, satelliteLeve, geste), false)
+        val qo = sdrJoue && cleSurQo100
+        if (qo && reglage == AUTO && carteEstLaCle) return Partage(AUCUN, true)
+        val principal = when (reglage) {
+            CARTE -> CARTE
+            SDR -> SDR
+            else -> if (!qo && sdrJoue && !posteEntend) SDR else CARTE
+        }
+        val memeSon = principal == SDR || carteEntendQo100
+        return Partage(principal, qo && (reglage == AUTO || geste || demande) && !memeSon)
     }
 
     /** Why the decoder is on the receiver's sound, for the page ("" when it is not QO-100's doing). */

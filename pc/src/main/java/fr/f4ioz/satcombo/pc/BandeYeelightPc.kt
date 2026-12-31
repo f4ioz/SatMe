@@ -97,7 +97,10 @@ class BandeYeelightPc(
         set(v) { stockage.edit().putString(CLE_ADRESSE, v.trim()).apply() }
 
     private val effets = EffetsLed()
-    private val pilote = PiloteYeelight({ ouvre(adresse) }, horloge)
+    private val pilote = PiloteYeelight({ ouvre(adresse) }, horloge, memoire = object : fr.f4ioz.satcombo.led.MemoirePose {
+        override fun lis() = stockage.getString(CLE_POSE, null)
+        override fun ecris(v: String?) { stockage.edit().putString(CLE_POSE, v).apply() }
+    })
     @Volatile private var recherchee = ""
 
     private fun cle(nom: String) = "pc_led_opt_$nom"
@@ -166,5 +169,6 @@ class BandeYeelightPc(
     companion object {
         const val CLE_ACTIF = "pc_led_actif"
         const val CLE_ADRESSE = "pc_led_adresse"
+        const val CLE_POSE = "pc_led_pose"
     }
 }

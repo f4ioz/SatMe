@@ -46,7 +46,7 @@ object FonctionsMontage {
         val sonParSdr: Boolean = false, val cartes: List<String> = emptyList(), val sonErreur: String = "",
         // The decoders.
         val sstvActif: Boolean = false, val sstvSource: String = "auto", val sstvSourceActive: String = "",
-        val ft8Actif: Boolean = false, val ft8Mode: String = "FT8", val cwActif: Boolean = false, val aprsActif: Boolean = false,
+        val ft8Actif: Boolean = false, val ft8Mode: String = "FT8", val ft8Source: String = "auto", val cwActif: Boolean = false, val aprsActif: Boolean = false,
         val phoniePresent: Boolean = false, val phonieActif: Boolean = false, val phonieSource: String = "auto", val phonieSourceActive: String = "",
         val meteorPresent: Boolean = false,
         // The rig.
@@ -132,7 +132,7 @@ object FonctionsMontage {
         Fonction("datv-rx", "DATV réception", Sens2.RX, Son.EMET, Raccourci("datv", ancre = "d-recepteur"), 0, "l'image et le son DVB-S/S2"),
         Fonction("poste", "Poste (CAT)", Sens2.AUCUN, Son.EMET, Raccourci("reglages", "materiel"), 0, "la fréquence du poste pilotée, son son vers la carte son"),
         Fonction("son", "Carte son (onglet Son)", Sens2.RX, Son.EMET, Raccourci("son", ancre = "s-carte"), 1, "l'entrée son qui nourrit les décodeurs"),
-        Fonction("sstv-rx", "SSTV réception", Sens2.RX, Son.RECOIT, Raccourci("sstv", "sx-p-rx", "sstv-source"), 2, "les images SSTV entendues"),
+        Fonction("sstv-rx", "SSTV réception", Sens2.RX, Son.RECOIT, Raccourci("sstv", "sx-p-reg", "sstv-source"), 2, "les images SSTV entendues"),
         Fonction("ft8", "FT8 / FT4", Sens2.RX, Son.RECOIT, Raccourci("ft8"), 2, "les messages FT8 et FT4"),
         Fonction("cw", "Décodeur CW", Sens2.RX, Son.RECOIT, Raccourci("carnet", ancre = "cw-on"), 2, "la télégraphie écrite"),
         Fonction("aprs", "APRS (réception)", Sens2.RX, Son.RECOIT, Raccourci("aprs"), 2, "les trames AX.25 à 1200 bauds"),

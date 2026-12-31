@@ -63,15 +63,13 @@ object EncartSstvJs {
   .es-infos .es-t { grid-column:1 / -1; color:var(--cyan); font-weight:600; font-size:12px; }
   .es-vide { margin-top:6px; color:var(--gris); }
   .es.plie .es-corps, .es.plie .es-vide { display:none; }
-  /* Beside the live picture, above the sub-tabs; on a short screen a little smaller. */
+  /* In the SSTV tab's side column, above the sub-tabs: the sky and the globe side by side, the times under them in two
+     columns; on a short screen a little smaller. */
   @media (min-width:1101px) {
-    .sx > .es { grid-column:2; grid-row:1; }
-    .sx > .st { grid-column:2; grid-row:2; }
-    .sx > .sx-direct { grid-row:1 / span 2; }
-    .sx:has(> .es[hidden]) { row-gap:0; }
+    .es-ciel, .es-globe { width:118px; height:118px; }
+    .es-infos { grid-column:1 / -1; grid-template-columns:repeat(2, minmax(0,1fr)); gap:1px 10px; font-size:12px; }
   }
-  @media (min-width:1101px) and (min-height:600px) { #v-sstv .sx { grid-template-rows:auto minmax(0,1fr); } }
-  @media (min-width:1101px) and (max-height:820px) { .es-ciel, .es-globe { width:118px; height:118px; } .es-infos { font-size:12px; gap:1px 12px; } }
+  @media (min-width:1101px) and (max-height:820px) { .es-ciel, .es-globe { width:96px; height:96px; } }
   /* Stacked under the live picture on a narrow screen. */
   @media (max-width:600px) {
     .es-corps { grid-template-columns:1fr 1fr; }

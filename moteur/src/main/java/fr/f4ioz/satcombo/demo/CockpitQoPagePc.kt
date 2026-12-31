@@ -33,6 +33,9 @@ object CockpitQoPagePc {
   /* Folded: the title on one line, what does not fit cut off. */
   #v-qo100 .tq-cote .carte.tqc-plie > .t:first-child { flex-wrap:nowrap; overflow:hidden; white-space:nowrap; }
   #v-qo100 .tq-cote .carte.tqc-plie > .t:first-child > * { flex:none; }
+  /* Its state and its profile give way (cut with an ellipsis) rather than push the title out of the card. */
+  #v-qo100 .tq-cote .carte.tqc-plie > .t:first-child > .ptx-etat, #v-qo100 .tq-cote .carte.tqc-plie > .t:first-child > .petit { flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; }
+  #v-qo100 .tq-cote .carte.tqc-plie > .t:first-child > .petit:empty { display:none; }
   #v-qo100 .tq-cote .carte.tqc-plie > :not(:first-child) { display:none !important; }
   #v-qo100 .tq-cote .carte.tqc-plie { padding-bottom:8px; }
   #v-qo100 .tq-cote .carte.tqc-plie > .t:first-child { margin-bottom:0; }

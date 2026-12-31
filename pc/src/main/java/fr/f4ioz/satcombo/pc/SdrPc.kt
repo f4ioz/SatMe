@@ -462,6 +462,8 @@ class SdrPc(val station: StationPc, private val son: SonPc, private val stockage
 
     /** The mode demodulated now (the chosen one, or the transmitter's). */
     fun modeEffectif(): String = mode().name
+    /** The passband's width now (Hz): the analyser draws it. */
+    fun largeurEffective(): Int = largeur()
 
     // ------------------------------------------------------------ the waterfall's scale
 
@@ -524,6 +526,22 @@ class SdrPc(val station: StationPc, private val son: SonPc, private val stockage
     private var suivi: Job? = null
     /** The dongle frequency wanted (Hz, after converters), set by the Doppler loop. */
     @Volatile private var voulueHz = 0L
+    /**
+     * The Doppler's share of [voulueHz] (dongle Hz: where it is wanted less where it rests), set just before it; for
+     * the rig's IF, the CAT loop's share of the dial read. Taken out of [accordSonHz].
+     */
+    @Volatile private var dopplerVouluHz = 0L
+
+    /**
+     * Where the operator and SatMe had the receiver listen for the block of sound just handed out (dongle Hz: the PLL,
+     * the fine offset, the operator's offset, the QO-100 dial and calibration; the Doppler followed taken out; for the
+     * rig's IF, the dial read back and the offset; for a recording or the generator, the offset alone). Set by the
+     * receiver's own loop before the block's decoders are given it; only its changes count, for the SSTV decoder
+     * ([fr.f4ioz.satcombo.sstv.SuiviVfoSstv]).
+     */
+    @Volatile var accordSonHz = 0L; private set
+    /** What [accordSonHz] is made of (a recording, the rig's dial read or not, the dongle): from one to another is no step. */
+    @Volatile var accordSonBase = 0; private set
 
     /**
      * The whole band the dongle sees (16k bins over 1.0584 MHz, around the
@@ -553,12 +571,19 @@ class SdrPc(val station: StationPc, private val son: SonPc, private val stockage
      * which returns at once unless a page asked lately.
      */
     @Volatile var iqQo100: ((ByteArray?, ShortArray?, Int, Long) -> Unit)? = null
+    /** Where the main receiver listens in its raw IQ (Hz from the PLL, the stream's own sense): the Doppler's fine share and the operator's offset. */
+    @Volatile var ecouteIqHz = 0.0; private set
     /** The dongle's sound for « Phonie → texte » ([Dsp.AUDIO_RATE]), with the squelch's gate when one is set. */
     @Volatile var ecouteVoix: ((ShortArray, Int, Boolean?) -> Unit)? = null
     /** The dongle's sound for the SSTV decoder ([Dsp.AUDIO_RATE]), whatever the Son tab's source. */
     @Volatile var ecouteSstv: ((ShortArray, Int) -> Unit)? = null
     /** HamDRM's: the dongle's sound (it takes it only when the card does not already carry it). */
     @Volatile var ecouteHamDrm: ((ShortArray, Int) -> Unit)? = null
+    /**
+     * FT8/FT4 when its source is « SDR » ([SourceFt8Pc]): the sound heard (the channel listened in place of the main receiver, as the
+     * decoders' input gets it), whatever the decoders' common input carries.
+     */
+    @Volatile var ecouteFt8: ((ShortArray, Int) -> Unit)? = null
     /** The dongle's sound off QO-100 ([Dsp.AUDIO_RATE]), for the 1200 bit/s BPSK telemetry ([TelemesurePc]). */
     @Volatile var ecouteTelemesure: ((ShortArray, Int) -> Unit)? = null
     /**
@@ -598,6 +623,8 @@ class SdrPc(val station: StationPc, private val son: SonPc, private val stockage
     /** The running chain's lock on the middle beacon (null before the receiver first runs). */
     @Volatile var verrou: fr.f4ioz.satcombo.sdr.VerrouBalise? = null
         private set
+    /** An SSTV picture under way on this receiver's sound (set by Main): the beacon lock's reference waits for its end. */
+    @Volatile var imageSstv: () -> Boolean = { false }
 
     /** The middle beacon in the last panorama: its offset and how far above the noise. */
     fun mesureBalise(): fr.f4ioz.satcombo.domain.MesureBalise.Mesure? {
@@ -878,6 +905,8 @@ class SdrPc(val station: StationPc, private val son: SonPc, private val stockage
             val lu = cadranPoste()
             cadranLu = lu != null
             val dial = lu ?: e?.let { if (settings.sdrDopplerTrack) it.cibleHz else it.reposHz } ?: pas?.hz ?: manuelleHz
+            // The dial read back follows the CAT loop's Doppler while a satellite is followed: that share is not a step.
+            dopplerVouluHz = if (lu != null && e != null) e.cibleHz - e.reposHz else 0L
             cadranFiHz = dial
             voulueHz = 0L
             // « Recentrer le poste »: the tuning moves the rig's RX dial instead, the IF's listening point back in the middle.
@@ -888,6 +917,7 @@ class SdrPc(val station: StationPc, private val son: SonPc, private val stockage
         }
         if (pourSonde) {
             val f = settings.sondeFreqHz
+            dopplerVouluHz = 0L
             voulueHz = f
             _etat.update { it.copy(cielHz = f, reposHz = f, satellite = "Radiosonde") }
             return
@@ -895,6 +925,7 @@ class SdrPc(val station: StationPc, private val son: SonPc, private val stockage
         if (pourQo100()) {
             val q = station.qo100.etat.value
             val ciel = q.descenteHz + q.calageHz
+            dopplerVouluHz = 0L
             voulueHz = station.versCle(ciel)
             _etat.update { it.copy(cielHz = ciel, reposHz = ciel, satellite = "QO-100") }
             return
@@ -904,6 +935,7 @@ class SdrPc(val station: StationPc, private val son: SonPc, private val stockage
         val (repos, ciel) = if (e != null) {
             if (settings.sdrDopplerTrack) e.reposHz to e.cibleHz else e.reposHz to e.reposHz
         } else (pas?.hz ?: manuelleHz).let { it to it }
+        dopplerVouluHz = if (ciel == repos) 0L else station.versCle(ciel) - station.versCle(repos)
         voulueHz = station.versCle(ciel)
         _etat.update { it.copy(cielHz = ciel, reposHz = repos, satellite = e?.satellite.orEmpty()) }
     }
@@ -967,6 +999,19 @@ class SdrPc(val station: StationPc, private val son: SonPc, private val stockage
                 if (chaine.squelch.thresholdDb != sq) chaine.squelch.thresholdDb = sq
                 val dec = decalageHz.toDouble()
                 if (chaine.offsetHz != dec) chaine.offsetHz = dec
+                // Where this block is heard, for the SSTV decoder: what is applied to it, the Doppler followed taken out.
+                val base = when {
+                    fichier != null || essai -> 1
+                    fi != null -> if (cadranLu) 2 else 3
+                    voulue > 0 -> 4
+                    else -> 5
+                }
+                accordSonHz = Math.round(dec) + when (base) {
+                    2, 4 -> pll + fine - dopplerVouluHz
+                    5 -> pll + fine
+                    else -> 0L
+                }
+                accordSonBase = base
                 val deemph = !sonde && settings.sdrDeemph
                 if (chaine.deemphasis != deemph) chaine.deemphasis = deemph
                 // A sonde's bits, METEOR's samples: never cleaned.
@@ -997,6 +1042,7 @@ class SdrPc(val station: StationPc, private val son: SonPc, private val stockage
                 if (pourMeteor) meteor?.recepteur?.let { m ->
                     if (iq16 != null) m.iq16(iq16, n, (fine + decalageHz).toDouble()) else m.iq(iq, n, (fine + decalageHz).toDouble())
                 }
+                ecouteIqHz = (fine + decalageHz).toDouble()
                 iqQo100?.let { if (pourQo100()) it(if (iq16 == null) iq else null, iq16, n, pll) }
                 if (!pourMeteor && !sonde && !pourQo100()) iqPaquets?.let { runCatching { it(if (iq16 == null) iq else null, iq16, n, (fine + decalageHz).toDouble(), essai || fichier != null) } }
                 val maintenant = horloge()
@@ -1010,6 +1056,8 @@ class SdrPc(val station: StationPc, private val son: SonPc, private val stockage
                 val vb = chaine.verrou
                 val verrouVoulu = settings.qo100VerrouBalise && !sonde && !pourMeteor && pll > 0 && pourQo100() && fi == null
                 if (verrouVoulu != vb.actif) { vb.reset(); vb.actif = verrouVoulu }
+                // Its reference held while an SSTV picture is decoded on this sound (a step of the whole stream).
+                vb.tenu = verrouVoulu && runCatching { imageSstv() }.getOrDefault(false)
                 if (verrouVoulu) {
                     val (c, e) = axeQo100(pll)
                     vb.decalageHz = (fr.f4ioz.satcombo.domain.Qo100.BALISE_MEDIANE_HZ - c) * Math.signum(e)
@@ -1061,6 +1109,7 @@ class SdrPc(val station: StationPc, private val son: SonPc, private val stockage
                     hp.gain = gainHautParleur
                     if (settings.sdrAudio && (fichier == null || fichier.vitesse == 1.0)) hp.pousse(ePcm, eN)
                     if (son.etat.value.appareil == NOM_SOURCE && son.etat.value.actif) son.distribue(ePcm, eN, Dsp.AUDIO_RATE)
+                    ecouteFt8?.let { runCatching { it(ePcm, eN) } }
                     if (pourQo100()) ecouteQo100?.invoke(pcm, produit)
                     if (!canauxVoix) ecouteVoix?.invoke(pcm, produit,
                         if (settings.sdrSquelchDb > -120 || chaine.toneSquelchHz > 0.0) chaine.squelch.open && !chaine.toneSquelchClosed else null)

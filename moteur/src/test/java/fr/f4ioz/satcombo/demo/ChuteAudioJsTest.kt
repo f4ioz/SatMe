@@ -78,7 +78,8 @@ class ChuteAudioJsTest {
         essai("""
             const hz = (m, o) => caRepere(m, o).map(x => x.hz + (x.hz2 ? '-' + x.hz2 : '')).join(',');
             assert.strictEqual(hz('aprs'), '1200,2200');
-            assert.strictEqual(hz('sstv'), '1100-2300,1200,1500,2300');
+            assert.strictEqual(hz('sstv'), '1500-2300,1200,1500,2300');
+            assert.deepStrictEqual(caRepere('sstv').filter(x => x.tirets).map(x => x.hz), [1500, 2300]);
             assert.strictEqual(hz('ft8'), '200-3000');
             assert.strictEqual(hz('ft4'), '200-3000');
             assert.strictEqual(hz('cw', { ton: 650 }), '550-750,650');
@@ -101,5 +102,88 @@ class ChuteAudioJsTest {
             assert.strictEqual(rgba.length, 12); assert.strictEqual(rgba[3], 255);
             assert.deepStrictEqual(Array.from(caDecode('AQL/')), [1, 2, 255]);
         """)
+    }
+
+    @Test fun `la palette va du noir au blanc par le bleu nuit, le bleu, le cyan, le jaune et le rouge`() {
+        essai("""
+            const p = caPalette();
+            assert.strictEqual(p.length, 256);
+            assert.deepStrictEqual(p[0], [0, 0, 0]); assert.deepStrictEqual(p[255], [255, 255, 255]);
+            const a = x => p[Math.round(x * 255)];
+            const nuit = a(0.14), bleu = a(0.32), cyan = a(0.5), jaune = a(0.68), rouge = a(0.86);
+            assert.ok(nuit[2] > nuit[0] + 30 && nuit[0] + nuit[1] + nuit[2] < 110, 'bleu nuit ' + nuit);
+            assert.ok(bleu[2] > 180 && bleu[0] < 60, 'bleu ' + bleu);
+            assert.ok(cyan[1] > 180 && cyan[2] > 180 && cyan[0] < 40, 'cyan ' + cyan);
+            assert.ok(jaune[0] > 220 && jaune[1] > 200 && jaune[2] < 80, 'jaune ' + jaune);
+            assert.ok(rouge[0] > 200 && rouge[1] < 80 && rouge[2] < 80, 'rouge ' + rouge);
+            // The noise (the first tenth) stays near black.
+            for (let i = 0; i < 26; i++) assert.ok(p[i][0] + p[i][1] + p[i][2] < 70, 'bruit ' + i + ' ' + p[i]);
+            // Not a dull ramp: every tenth of the scale moves the colour a lot.
+            const d = (u, v) => Math.abs(u[0] - v[0]) + Math.abs(u[1] - v[1]) + Math.abs(u[2] - v[2]);
+            for (let i = 26; i + 26 < 256; i += 26) assert.ok(d(p[i], p[i + 26]) > 60, 'pas ' + i + ' ' + p[i] + ' ' + p[i + 26]);
+        """)
+    }
+
+    @Test fun `le niveau automatique pose le noir sur le bruit et le blanc 25 a 45 dB plus haut`() {
+        essai("""
+            // 100 dB in the byte range: 0.01 of it is a dB.
+            assert.strictEqual(caDynamique(0.5), 35); assert.strictEqual(caDynamique(0), 45); assert.strictEqual(caDynamique(1), 25);
+            const e = caEchelle({ contraste: 0.5, plancher: 0.3 });
+            assert.ok(Math.abs(e.bas - 0.34) < 1e-9, 'bas ' + e.bas);
+            assert.ok(Math.abs((e.haut - e.bas) - 0.35) < 1e-9, 'plage ' + (e.haut - e.bas));
+            assert.ok(Math.abs(caEchelle({ plancher: 0.3, decalage: -10 }).bas - 0.2) < 1e-9);
+            assert.ok(Math.abs(caEchelle({ plancher: 0.3, decalage: 99 }).bas - 0.5) < 1e-9, 'décalage borné à +20 dB');
+            // The floor is a low percentile of the bins shown, not of the whole row.
+            const row = new Uint8Array(200);
+            for (let i = 0; i < 200; i++) row[i] = i < 100 ? 80 + (i % 5) : 10;
+            for (let i = 40; i < 50; i++) row[i] = 220;
+            assert.strictEqual(caPercentile(row, 0.2, 0, 99), 81);
+            assert.ok(Math.abs(caPlancher(row, null, 0, 99) - 81 / 255) < 1e-9);
+            assert.ok(caPlancher(row, null) < 0.05, 'toute la rangée : tiré vers le bas par la bande muette');
+            // It rises slowly (a picture filling the band) and falls fast.
+            const haut = caPlancher(new Uint8Array(50).fill(200), 0.3), bas = caPlancher(new Uint8Array(50).fill(10), 0.3);
+            assert.ok(haut - 0.3 < 0.03 && haut > 0.3, 'monte ' + haut);
+            assert.ok(0.3 - bas > 0.05, 'descend ' + bas);
+            // Pure noise around the floor stays dark; a signal 20 dB over it is bright and coloured.
+            const pl = caPlancher(row, null, 0, 99), ech = caEchelle({ contraste: 0.5, plancher: pl });
+            const bruit = caCouleur(83, ech), sig = caCouleur(81 + 20 * 2.55, ech);
+            assert.ok(bruit[0] + bruit[1] + bruit[2] < 60, 'bruit ' + bruit);
+            assert.ok(sig[0] + sig[1] + sig[2] > 300, 'signal ' + sig);
+        """)
+    }
+
+    @Test fun `la rangee est dessinee a la taille reelle du canevas, au moins un pixel pour 4 Hz`() {
+        essai("""
+            // 900..2600 Hz on 700 CSS px at devicePixelRatio 2: 1400 device pixels, 1.2 Hz a pixel.
+            const pas = 23.4375, c = caCarte(1400, 900, 2600, pas);
+            assert.strictEqual(c.length, 1400);
+            assert.ok((2600 - 900) / c.length <= 4);
+            assert.ok(Math.abs(c[0] * pas - 900) < 1 && Math.abs(c[1399] * pas - 2600) < 1.5);
+            const row = new Uint8Array(171); row[51] = 255; // 1195 Hz
+            const ech = caEchelle({ contraste: 0.5, plancher: 0.05 });
+            const px = caLignePixels(row, c, ech);
+            assert.strictEqual(px.length, 1400 * 4);
+            // The brightest pixels (white, saturated) are centred on the bin.
+            const som = x => px[4 * x] + px[4 * x + 1] + px[4 * x + 2];
+            let m = 0; for (let x = 0; x < 1400; x++) m = Math.max(m, som(x));
+            let n = 0, sx = 0; for (let x = 0; x < 1400; x++) if (som(x) === m) { n++; sx += x; }
+            const mx = Math.round(sx / n);
+            assert.ok(Math.abs(900 + (mx + 0.5) / 1400 * 1700 - 51 * pas) < 3, 'pic à ' + mx);
+            // Interpolated, not blocks: the pixels between two bins change smoothly.
+            let distinct = new Set(); for (let x = mx; x < mx + 40; x++) distinct.add(px[4 * x] + ',' + px[4 * x + 1] + ',' + px[4 * x + 2]);
+            assert.ok(distinct.size > 6, 'dégradé ' + distinct.size);
+            for (let x = 0; x < 1400; x++) assert.strictEqual(px[4 * x + 3], 255);
+        """)
+    }
+
+    @Test fun `les deux glissieres sont gardees et le dessin suit la densite de pixels`() {
+        val p = ChuteAudioJs.PAGE
+        assertTrue(p.contains("class=\"ca-contraste\"")); assertTrue(p.contains("class=\"ca-plancher\""))
+        assertTrue(p.contains("JSON.stringify({ contraste: c, plancher: d })") && p.contains("function caRegleTous(c, d)"))
+        assertTrue(p.contains("window.devicePixelRatio"))
+        assertTrue(p.contains("co.setTransform(dpr, 0, 0, dpr, 0, 0)"))
+        assertTrue(p.contains("caLignePixels(") && p.contains("caCarte("))
+        // The axis ink no longer comes from the page's theme (dark text on the dark strip in the light theme).
+        assertFalse(p.contains("getPropertyValue('--texte-2')"))
     }
 }

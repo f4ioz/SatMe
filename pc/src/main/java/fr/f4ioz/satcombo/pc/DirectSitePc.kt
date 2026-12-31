@@ -90,7 +90,9 @@ class DirectSitePc(
          * The phone heard, written out by « Phonie → texte », as subtitles ([PhonieSitePc], type `direct-phonie`): one over at most every
          * 2 s, text only, never while the station transmits, nothing while « Phonie → texte » is off; to a site only (never to a folder).
          */
-        PHONIE("phonie", "Sous-titres de la phonie", 2, 2, 2);
+        PHONIE("phonie", "Sous-titres de la phonie", 2, 2, 2),
+        /** QO-100's SSTV picture coming in ([SstvQo100], type `direct-qo100-sstv`): every [periode] s while one draws itself, nothing else. */
+        SSTV_QO100("sstv_qo100", "Image SSTV QO-100 en cours", 5, 3, 30);
 
         companion object { fun de(n: String) = values().firstOrNull { it.nom == n } }
     }
@@ -127,6 +129,10 @@ class DirectSitePc(
      * when none. Sent with « Auto-pilote », every [PERIODE_SSTV_MS] while the pass lasts.
      */
     @Volatile var imageSstv: (Long) -> ByteArray? = { null }
+    /** A picture coming in on QO-100, on whichever decoder: a PNG, its mode, where it is heard (sky Hz, 0 not known), its lines. */
+    class SstvQo100(val image: ByteArray, val mode: String, val freqHz: Long, val lignes: Int, val hauteur: Int)
+    /** QO-100's picture coming in (the one furthest on), null between pictures. */
+    @Volatile var sstvQo100: () -> SstvQo100? = { null }
     /** The last SSTV picture received on the air: satellite, UTC ms, mode. */
     @Volatile var derniereImage: () -> Triple<String, Long, String>? = { null }
     @Volatile var datv: () -> Datv? = { null }
@@ -250,6 +256,7 @@ class DirectSitePc(
             if (c == Canal.LARGE) { runCatching { large(s, t) }.onFailure { e -> echec(s, t, 0, e.message ?: e.javaClass.simpleName) }; continue }
             if (c == Canal.PHONIE) { runCatching { phonie(s, t) }.onFailure { e -> echec(s, t, 0, e.message ?: e.javaClass.simpleName) }; continue }
             if (c == Canal.NUMERIQUE) { runCatching { numerique(s, t) }.onFailure { e -> echec(s, t, 0, e.message ?: e.javaClass.simpleName) }; continue }
+            if (c == Canal.SSTV_QO100) { runCatching { sstvQo100(s, t) }.onFailure { e -> echec(s, t, 0, e.message ?: e.javaClass.simpleName) }; continue }
             if (t < s.prochainMs) continue
             s.prochainMs = t + periode(c) * 1000L
             runCatching { envoie(c, s, t) }.onFailure { e -> echec(s, t, 0, e.message ?: e.javaClass.simpleName) }
@@ -293,6 +300,7 @@ class DirectSitePc(
             Canal.BALISES -> balises(s, t)
             Canal.LARGE -> large(s, t)
             Canal.NUMERIQUE -> numerique(s, t)
+            Canal.SSTV_QO100 -> sstvQo100(s, t)
             Canal.PHONIE -> phonie(s, t)
             Canal.DATV -> {
                 val d = datv()
@@ -444,6 +452,25 @@ class DirectSitePc(
     }
 
     /**
+     * « Image SSTV QO-100 en cours »: the picture coming in, a small JPEG with its mode, frequency and lines (`direct-qo100-sstv`), at most
+     * every [periode] s; nothing between pictures (the site forgets it by itself). A site that does not know the type is left alone for a day.
+     */
+    private fun sstvQo100(s: Suivi, t: Long) {
+        if (t < s.prochainMs) return
+        val e = sstvQo100() ?: return
+        s.prochainMs = t + periode(Canal.SSTV_QO100) * 1000L
+        val j = jpegReduit(e.image) ?: return
+        val meta = JSONObject().put("t", t).put("mode", e.mode).put("lignes", e.lignes).put("hauteur", e.hauteur)
+        if (e.freqHz > 0L) meta.put("freqHz", e.freqHz)
+        val r = site.envoieDirect("direct-qo100-sstv", meta, j) ?: run { s.erreur = "site non réglé"; return }
+        when {
+            r.first in 200..299 -> { s.okMs = t; s.erreur = ""; s.delaiMs = 0L; s.nonPris = false }
+            r.first == 400 || r.first == 404 || r.first == 415 -> { s.nonPris = true; s.erreur = ""; s.prochainMs = t + NON_PRIS_MS }
+            else -> echec(s, t, r.first, raison(r.second))
+        }
+    }
+
+    /**
      * « Réception numérique »: the SSDV picture grown since the last word, at most every [periode] s (its JPEG so far, missing blocks grey,
      * with the packets heard and the reception's figures); and, apart (libcodec2 runs), each Codec2 voice message ended and not sent yet.
      * A site that does not know the types answers 400/404/415: left alone for a day.
@@ -556,6 +583,7 @@ class DirectSitePc(
             .also { o -> if (c == Canal.PHONIE) o.put("cadence", "chaque passage de voix transcrit (un toutes les 2 s au plus)").put("nonPris", on(c) && s.nonPris)
                 .put("etatPhonie", if (on(c)) phonie?.etat ?: "phonie" else "coupe").put("envoyes", phonie?.envoyes ?: 0L) }
             .also { o -> if (c == Canal.NUMERIQUE) o.put("cadence", "image à chaque paquet (au plus toutes les " + periode(c) + " s), voix à chaque message fini").put("nonPris", on(c) && s.nonPris) }
+            .also { o -> if (c == Canal.SSTV_QO100) o.put("nonPris", on(c) && s.nonPris) }
     })).also { o -> rapide?.let { o.put("rapide", it.json()) }; video?.let { o.put("video", it.json()) } }
 
     /** `api/site/direct`: `on_<part>=0|1`, `periode_<part>=<s>`. */

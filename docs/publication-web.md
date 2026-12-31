@@ -156,6 +156,9 @@ not published (yet) on your site.
 | `elMax` | number | `62.4` | its highest elevation (degrees) |
 | `autopilote` | boolean | `true` | received by the SSTV auto-pilot (Agenda › SSTV) |
 | `campagne` | string | `"ARISS série 34"` | the auto-pilot's campaign that received it |
+| `freqHz` | number | `10489614649` | sstv-image: the frequency received (Hz), when known (QO-100) |
+| `note` | number | `87` | sstv-image: its mark, 0 to 100, the gallery's |
+| `indicatif` | text | `"F4XYZ"` | sstv-image: the callsign sent in FSK after the picture, when decoded |
 | `diapo`, `diapos` | number | `3`, `12` | sstv-image: its slide, set by hand (3 of 12) |
 | `planches` | list of keys | `["planche:serie34"]` | journal-video: the planches of the event it belongs to |
 
@@ -273,7 +276,7 @@ Content-Type: image/png
 | `qso` | multipart | ADIF (`.adi`, one record) | a contact of the log; in Automatique, each contact added |
 | `journal-video` | multipart | MP4 | a video made by the journal's editor (can be hundreds of MB) |
 | `retrait` | JSON | — | withdraw an item (no button in SatMe-PC yet; part of the API) |
-| `direct`, `direct-spectre`, `direct-datv-image`, `direct-sstv-image`, `direct-station`, `direct-efface` | JSON or multipart | JPEG | [live data](#live-data-optional), only when ticked |
+| `direct`, `direct-spectre`, `direct-datv-image`, `direct-sstv-image`, `direct-qo100-sstv`, `direct-station`, `direct-efface` | JSON or multipart | JPEG | [live data](#live-data-optional), only when ticked |
 | `favoris` | JSON | — | the [favourite satellites](#favourite-satellites), only when ticked |
 | `montage` | JSON | — | the [station hardware](#station-hardware), only when ticked |
 | `diplomes` | JSON | — | the [awards](#awards) followed and your progress, only when ticked |
@@ -399,6 +402,7 @@ password or a key.
 | `direct` | JSON `{"type","version","t": <UTC ms>, "pilote": {…} \| null}` or `{…, "datv": {…} \| null}` or `{…, "balises": {…} \| null}`: each part present replaces the previous one, `null` clears it | Auto-pilot: 10 s (once a minute when unchanged); DATV: 3 to 30 s; QO-100 beacons: as soon as a state changes, otherwise every 5 min |
 | `direct-spectre` | JSON `{"type","version","centreHz","largeurHz","minDb","maxDb","bins"}`: `bins` = 1024 bytes in base64, 0 = `minDb`, 255 = `maxDb` | 1 to 10 s, while the SDR is on QO-100 |
 | `direct-datv-image` | multipart, `fichier` = JPEG ≤ 190 KB, 640 px | while the DATV receiver is locked |
+| `direct-qo100-sstv` | multipart, `meta` (`t`, `mode`, `freqHz` when known, `lignes`, `hauteur`) + `fichier` = JPEG ≤ 190 KB, 640 px | « Image SSTV QO-100 en cours »: every 5 s (3 to 30) while an SSTV picture comes in from QO-100, nothing between pictures: the site forgets it by itself (25 s without a word, say) |
 | `direct-sstv-image` | multipart, `fichier` = JPEG | every 5 s during an auto-pilot pass, when the picture changed |
 | `direct-ssdv` | multipart, `meta` (`sat`, `indicatif`, `cle`, `numeroImage`, `recus`, `total`, `pourcent`, `paquets`, `lignes`, `mode`, `debit`, `freqHz`, `niveauDb`, `snrDb`, `tele`…) + `fichier` = JPEG so far | « Digital reception »: each SSDV packet received, at most every 3 s |
 | `direct-voix` | multipart, `meta` (`nom`, `sat`, `debut`, `duree`, `manquants`) + `fichier` = Ogg/Opus (`audio/ogg`, 24 kb/s) or, without ffmpeg's libopus, WAV (8 kHz) | « Digital reception »: each Codec2 voice message once ended (made by libcodec2, never played by itself on the site) |

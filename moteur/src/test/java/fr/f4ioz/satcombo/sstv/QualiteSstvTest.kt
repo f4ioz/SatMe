@@ -11,6 +11,7 @@ package fr.f4ioz.satcombo.sstv
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -83,5 +84,32 @@ class QualiteSstvTest {
         assertEquals(1.0, QualiteSstv.gache(false, 5.0), 0.0)
         assertEquals(0.0, QualiteSstv.gache(true, 8.0), 0.0)
         assertEquals(30.0, QualiteSstv.snrDb(350.0 / Math.pow(10.0, 1.5)), 1e-6)
+    }
+
+    @Test fun une_seule_note_celle_de_la_galerie_puis_oubliee_apres_deux_minutes() {
+        // QO-100, 27/12/2026: 91 live, 95 in the gallery for one picture (D3); « note 24 » shown 47 min after its picture (D7).
+        var t = 1_000_000L
+        val q = QualiteSstv(11_025) { t }
+        q.debut(r36)
+        repeat(20) { q.ligne(1, true, true, 15.0) }
+        q.fin()
+        val live = q.etat.noteFinale!!
+        q.fixeNote(live + 4)
+        assertEquals(live + 4, q.etat.noteFinale)
+        assertEquals(live + 4, q.etat.noteEstimee)
+        assertEquals(live, q.etat.noteDecodeur)
+        // A minute of sound later: still shown.
+        val bloc = ShortArray(11_025) { (Math.sin(it * 0.3) * 3000).toInt().toShort() }
+        t += 60_000L; q.son(bloc, bloc.size)
+        assertEquals(live + 4, q.etat.noteFinale)
+        // Past two minutes with no picture: forgotten.
+        t += 61_000L; q.son(bloc, bloc.size)
+        assertNull(q.etat.noteFinale)
+        assertNull(q.etat.noteEstimee)
+        assertEquals("", q.etat.mode)
+        // A new picture's mark is never overwritten while it comes.
+        q.debut(r36)
+        q.fixeNote(12)
+        assertNull(q.etat.noteFinale)
     }
 }

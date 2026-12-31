@@ -11,6 +11,7 @@ package fr.f4ioz.satcombo.sstv
 import java.io.File
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.abs
 
 /**
  * « Re-décoder chaque image à la fin »: each picture received live, once
@@ -45,17 +46,19 @@ class RedecodageAuto(
     /**
      * Picture [s] of gallery [galerie] just saved: queued to be decoded again
      * (true), or not (the option off, no sound kept, the queue full). Returns
-     * at once.
+     * at once. [force]: decoded again even with the option off — a picture
+     * whose transmitter's clock was found far off ([horlogeAFaire]).
      */
-    fun demande(galerie: File, s: SstvMeta.SstvShot): Boolean {
-        if (!runCatching(actif).getOrDefault(false)) return false
+    fun demande(galerie: File, s: SstvMeta.SstvShot, force: Boolean = false): Boolean {
+        val voulu = { force || runCatching(actif).getOrDefault(false) }
+        if (!voulu()) return false
         if (!corrections.aUnSon(galerie, s)) return false
         if (attente.get() >= MAX_ATTENTE) return false
         attente.incrementAndGet()
         try {
             lance(Runnable {
                 try {
-                    val i = if (!runCatching(actif).getOrDefault(false)) CorrectionsGalerie.Issue(null, COUPE)
+                    val i = if (!voulu()) CorrectionsGalerie.Issue(null, COUPE)
                             else runCatching { corrections.corrigeSiMieux(galerie, s) }.getOrElse { CorrectionsGalerie.Issue(null, it.javaClass.simpleName) }
                     runCatching { fini(s.fileName, i) }
                 } finally { attente.decrementAndGet() }
@@ -67,6 +70,16 @@ class RedecodageAuto(
     companion object {
         /** The option was switched off (or the battery saver on) before the picture's turn. */
         const val COUPE = "coupe"
+        /** A clock error beyond which a picture is always decoded again at its end, ppm (0.2 %). */
+        const val HORLOGE_PPM = 2000
+
+        /**
+         * Picture [s]'s transmitter clock was found so far off that the whole
+         * sound, its period measured over every line, is worth decoding again
+         * whatever the option says.
+         */
+        fun horlogeAFaire(s: SstvMeta.SstvShot): Boolean = abs(s.horlogePpm) > HORLOGE_PPM
+
         /** Pictures waiting at most (a pass gives one every two minutes; a backlog is not worth the battery). */
         const val MAX_ATTENTE = 8
 

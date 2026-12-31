@@ -368,6 +368,12 @@ class SstvAfc(private val rate: Int, /** Small steps during a picture too (else 
     /** The correction applied so far (Hz of sound). */
     val totalHz: Int get() = total
 
+    /**
+     * The receiver moved by someone else and the decoder told ([SuiviVfoSstv]): from now on every tone arrives [hz]
+     * lower; what was measured before is moved as much, so no step is taken on the old sound.
+     */
+    fun sonDecale(hz: Double) { if (hz != 0.0) ecart.decale(hz) }
+
     companion object {
         const val ZONE_MORTE_HZ = 15
         const val PAS_MAX_HZ = 20

@@ -13,6 +13,7 @@ import fr.f4ioz.satcombo.demo.ReponseWeb
 import fr.f4ioz.satcombo.domain.CampagneSstv
 import fr.f4ioz.satcombo.domain.JournalPassage
 import fr.f4ioz.satcombo.sstv.AlerteDiapo
+import fr.f4ioz.satcombo.sstv.EnregContinu
 import fr.f4ioz.satcombo.sstv.OptionsSstv
 import fr.f4ioz.satcombo.sstv.PackAriss
 import fr.f4ioz.satcombo.sstv.Planche
@@ -34,7 +35,8 @@ import java.io.File
  * notices; GET `/qualite`, `/qsl?nom=&dispo=&jpeg=`, `/ariss.zip?noms=`,
  * `/ia` (the model, the automatic IA, the trial), `/ia/essai-avant.png`,
  * `/ia/essai-apres.png`; POST `/reglage?k=&v=`, `/retention` (applied now),
- * `/garde?nom=&on=`, `/ia/installer`, `/ia/supprimer`, `/ia/essai?nom=`.
+ * `/garde?nom=&on=`, `/ia/installer`, `/ia/supprimer`, `/ia/essai?nom=`,
+ * `/lecture/installer`, `/lecture/supprimer`, `/lecture/actif?on=`, `/lecture/relire`, `/lecture/arreter`.
  */
 class OptionsSstvPc(
     private val station: StationPc,
@@ -54,9 +56,14 @@ class OptionsSstvPc(
     /** The pictures' « IA » ([IaSstvPc]), set by Main; [iaPrete] told when it is installed or removed. */
     @Volatile var ia: IaSstvPc? = null
     @Volatile var iaPrete: (Boolean) -> Unit = {}
+    /** What is written in the pictures ([LectureSstvPc]), set by Main. */
+    @Volatile var lecture: LectureSstvPc? = null
     /** The pictures' finish and the automatic IA, set by Main (« Tester sur une image », what the automatic IA did last). */
     @Volatile var retouches: fr.f4ioz.satcombo.sstv.RetouchesGalerie? = null
     @Volatile var iaAuto: fr.f4ioz.satcombo.sstv.IaAuto? = null
+
+    /** The pulses of a picture left undecoded in the continuous recordings ([ZonesEnregPc]), set by Main. */
+    @Volatile var zonesEnreg: ZonesEnregPc? = null
 
     /** A sentence said aloud (when the announcements are on), set by Main. */
     @Volatile var annonce: (String) -> Unit = {}
@@ -94,7 +101,12 @@ class OptionsSstvPc(
             derniereRetention = t
             runCatching { if (options.reglagesRetention.actif) appliqueRetention("réglage") }
         }
+        if (t - derniereContinu > 3_600_000L) {
+            derniereContinu = t
+            runCatching { appliqueContinu("réglage") }
+        }
     }
+    private var derniereContinu = 0L
 
     /** The recording under way while the series' satellite is followed: an SSTV pass's, noted. */
     private fun notesEnregistrement() {
@@ -156,6 +168,43 @@ class OptionsSstvPc(
         val raison = listOfNotNull(if (r.jours > 0) "plus de ${r.jours} jours" else null, if (r.maxMo > 0) "au-delà de ${r.maxMo} Mo" else null).joinToString(", ") + " ($pourquoi)"
         val n = RetentionSon.applique(p, son.dossierEnregistrements, journalRetention, raison, horloge())
         if (n > 0) println("rétention SSTV : $n enregistrement(s) supprimé(s), voir ${journalRetention.name}")
+        return n
+    }
+
+    // ------------------------------------------------------------------ the continuous recording's retention
+
+    /**
+     * What the purge of the recordings made in continuous ([SonStation.fichierContinu]) would delete: only those, never a
+     * pass's recording; never one holding a picture kept, marked to keep, named by the passage journal or being written.
+     */
+    fun planContinu(t: Long = horloge()): EnregContinu.Plan {
+        val noms = EnregContinu.lit(runCatching { son.fichierContinu.readText() }.getOrNull())
+        val fichiers = son.enregistrements().filter { it.name in noms }.map { RetentionSon.Fichier(it.name, it.length(), it.lastModified()) }
+        val liees = RetentionSon.liees(runCatching { son.sstv.imagesToutes() }.getOrDefault(emptyList()))
+        // A picture kept in the gallery marked to keep protects its recording too.
+        val gardes = RetentionSon.litGardes(fichierGardes)
+        val journal = runCatching { JournalPassage.Rangement(File(dossier, "journal")).passages().flatMap { it.enregistrements }.map { File(it).name }.toSet() }
+            .getOrDefault(emptySet())
+        val ouverts = (son.continusOuverts() + son.etat.value.enregistrement).filter { it.isNotBlank() }.toSet()
+        return EnregContinu.plan(options.reglagesContinu, fichiers, liees, gardes, journal, ouverts, t)
+    }
+
+    @Synchronized fun appliqueContinu(pourquoi: String): Int {
+        val r = options.reglagesContinu
+        if (!r.actif) return 0
+        val p = planContinu()
+        if (p.supprimer.isEmpty()) return 0
+        val raison = "enregistrement continu : " + listOfNotNull(if (r.jours > 0) "plus de ${r.jours} jours" else null, if (r.maxGo > 0) "au-delà de ${r.maxGo} Go" else null)
+            .joinToString(", ") + " ($pourquoi)"
+        val n = RetentionSon.applique(RetentionSon.Plan(p.supprimer, emptyMap(), p.total, p.octets), son.dossierEnregistrements, journalRetention, raison, horloge())
+        if (n > 0) {
+            println("enregistrement continu : $n fichier(s) supprimé(s), voir ${journalRetention.name}")
+            // The names of those gone leave the list.
+            runCatching {
+                val restants = EnregContinu.lit(son.fichierContinu.readText()).filter { File(son.dossierEnregistrements, it).isFile }
+                son.fichierContinu.writeText("# SatMe : enregistrements faits en continu pendant le décodage SSTV\n" + restants.joinToString("\n") + "\n")
+            }
+        }
         return n
     }
 
@@ -331,6 +380,7 @@ class OptionsSstvPc(
         if (methode != "POST") return when (route) {
             "", "/" -> json(json())
             "/qualite" -> json(qualite())
+            "/continu" -> json(zonesEnreg?.json()?.put("plan", planContinuJson()) ?: JSONObject().put("ok", false).put("erreur", "absent"))
             "/qsl" -> {
                 val d = runCatching { QslSstv.Disposition.valueOf(p("dispo")) }.getOrDefault(options.qslDisposition)
                 val jpeg = if (p("jpeg").isNotBlank()) p("jpeg") == "1" else options.qslJpeg
@@ -338,6 +388,8 @@ class OptionsSstvPc(
                 if (p("voir") == "1") ReponseWeb("200 OK", if (jpeg) "image/jpeg" else "image/png", b) else fichier(b, n, if (jpeg) "image/jpeg" else "image/png")
             }
             "/ia" -> json(ia?.etat()?.put("ok", true)?.put("auto", etatAuto())?.put("essai", essai.json())?.put("images", imagesEssai()) ?: JSONObject().put("ok", false).put("erreur", "absent"))
+            // What is written in the pictures: the reader's state, and with `images=1` what each says.
+            "/lecture" -> json(lecture?.json(p("images") == "1") ?: JSONObject().put("ok", false).put("erreur", "absent"))
             "/ia/essai-avant.png", "/ia/essai-apres.png" -> {
                 val f = File(ia?.dossier ?: return refus("absent"), route.removePrefix("/ia/"))
                 if (!f.isFile) refus("pas d’essai") else ReponseWeb("200 OK", "image/png", f.readBytes(), "Cache-Control: no-store\r\n")
@@ -358,6 +410,12 @@ class OptionsSstvPc(
                     "avant" -> o.alerteAvantMin = v.toIntOrNull() ?: 15
                     "note" -> o.alerteNoteMin = v.toIntOrNull() ?: 60
                     "enreg" -> o.enregistrePassages = on
+                    "continu" -> o.toujoursEnregistrer = on
+                    "parallele" -> son.sstvQo100.actif = on
+                    "canaux" -> v.toIntOrNull()?.let { son.canauxSstv.limite = it }
+                    "tampon" -> v.toIntOrNull()?.let { son.canauxSstv.tamponS = it }
+                    "continu_jours" -> o.continuJours = v.toIntOrNull() ?: 0
+                    "continu_go" -> o.continuMaxGo = v.toIntOrNull() ?: 0
                     "jours" -> o.retentionJours = v.toIntOrNull() ?: 0
                     "mo" -> o.retentionMaxMo = v.toIntOrNull() ?: 0
                     "journal" -> o.retentionJournal = on
@@ -386,6 +444,14 @@ class OptionsSstvPc(
                 json(json())
             }
             "/retention" -> json(JSONObject().put("ok", true).put("supprimes", appliqueRetention("à la main")))
+            "/continu/purge" -> json(JSONObject().put("ok", true).put("supprimes", appliqueContinu("à la main")))
+            // « Décoder cette zone en SSTV »: the decoder on a stretch of a continuous recording (de, a: ms from its start).
+            "/continu/decode" -> {
+                val z = zonesEnreg ?: return refus("absent")
+                val f = son.fichierEnregistrement(p("nom")) ?: return refus("enregistrement introuvable")
+                val e = z.decode(f, p("de").toLongOrNull() ?: return refus("zone"), p("a").toLongOrNull() ?: return refus("zone"))
+                if (e != null) refus(e) else json(JSONObject().put("ok", true))
+            }
             // The « IA »'s model: downloaded (checked) in the background, or taken away.
             "/ia/installer" -> {
                 val x = ia ?: return refus("absent")
@@ -397,6 +463,10 @@ class OptionsSstvPc(
                 iaPrete(false)
                 if (!x.supprime()) { if (x.installe()) iaPrete(true); return refus("modèle en cours d’utilisation : le supprimer après un redémarrage de SatMe-PC") }
                 json(JSONObject().put("ok", true))
+            }
+            "/lecture/installer", "/lecture/supprimer", "/lecture/actif", "/lecture/relire", "/lecture/arreter" -> {
+                val e = (lecture ?: return refus("absent")).action(route.substringAfterLast('/'), p)
+                if (e != null) refus(e) else json(JSONObject().put("ok", true))
             }
             // « Tester sur une image »: the picture without and with the IA as now set, in the background; nothing kept in the gallery.
             "/ia/essai" -> {
@@ -419,8 +489,15 @@ class OptionsSstvPc(
             .put("ecretes", q.ecretes).put("niveau", q.niveau.name).put("image", q.image).put("mode", q.mode).put("lignes", q.lignes)
             .put("hauteur", q.hauteur).put("trouvees", q.trouvees).put("nettes", q.nettes).put("snr", q.snrDb ?: JSONObject.NULL)
             .put("snrSous", q.snrSousSeuil).put("qualites", JSONArray(q.qualites)).put("note", q.noteEstimee ?: JSONObject.NULL)
-            .put("noteFinale", q.noteFinale ?: JSONObject.NULL)
+            .put("noteFinale", q.noteFinale ?: JSONObject.NULL).put("lignesImage", q.lignesImage)
+            .put("noteDecodeur", q.noteDecodeur ?: JSONObject.NULL).put("reprise", son.sstv.repriseJson() ?: JSONObject.NULL)
     }
+
+    private fun planContinuJson(): JSONObject = runCatching {
+        val p = planContinu()
+        JSONObject().put("total", p.total).put("octets", p.octets).put("supprimer", JSONArray(p.supprimer.map { it.nom }))
+            .put("octetsLiberes", p.octetsLiberes).put("proteges", p.proteges.size)
+    }.getOrDefault(JSONObject())
 
     fun json(): JSONObject {
         val o = options
@@ -428,7 +505,10 @@ class OptionsSstvPc(
         val plan = runCatching { planRetention(t) }.getOrNull()
         return JSONObject().put("ok", true)
             .put("reglages", JSONObject().put("alerte", o.alerteDiapo).put("avant", o.alerteAvantMin).put("note", o.alerteNoteMin)
-                .put("enreg", o.enregistrePassages).put("jours", o.retentionJours).put("mo", o.retentionMaxMo).put("journal", o.retentionJournal)
+                .put("enreg", o.enregistrePassages).put("continu", o.toujoursEnregistrer).put("parallele", son.sstvQo100.actif)
+                .put("canaux", son.canauxSstv.limite).put("tampon", son.canauxSstv.tamponS).put("tamponMoParS", Math.round(son.canauxSstv.octets(10) / 1e5) / 100.0)
+                .put("tamponConseil", son.canauxSstv.conseilTampon()).put("continu_jours", o.continuJours).put("continu_go", o.continuMaxGo)
+                .put("jours", o.retentionJours).put("mo", o.retentionMaxMo).put("journal", o.retentionJournal)
                 .put("redecode", o.redecodeFin).put("dispo", o.qslDisposition.name).put("satme", o.qslSatme).put("jpeg", o.qslJpeg)
                 .put("couleur", o.couleurDefaut).put("c_dominante", o.couleurDominante).put("c_chroma", o.couleurChroma)
                 .put("c_niveaux", o.couleurNiveaux).put("c_saturation", o.couleurSaturation)

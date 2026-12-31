@@ -117,6 +117,13 @@ open class Ft8EmissionCoeur(
     var tient: Boolean
         get() = stockage.getBoolean("pc_ft8_tx_tient", false)
         set(v) { stockage.edit().putBoolean("pc_ft8_tx_tient", v).apply() }
+    /**
+     * « Aller sur la fréquence du correspondant »: during a contact, aim at the column where the partner was last heard.
+     * Off (the default, 27/12/2026): we stay on our own frequency — the partner decodes the whole passband.
+     */
+    var suitPartenaire: Boolean
+        get() = stockage.getBoolean("pc_ft8_tx_suit", false)
+        set(v) { stockage.edit().putBoolean("pc_ft8_tx_suit", v).apply() }
     /** The audio level sent (dBFS of the peak), −30 to 0. */
     var niveauDb: Int
         get() = stockage.getInt("pc_ft8_tx_niveau", -12).coerceIn(-30, 0)
@@ -384,6 +391,15 @@ open class Ft8EmissionCoeur(
     var autoMarche: Boolean
         get() = stockage.getBoolean(CLE_DEROULE, true)
         private set(v) { stockage.edit().putBoolean(CLE_DEROULE, v).apply() }
+    /**
+     * « Rester en auto après Arrêter »: **unticked by default** (the operator, 24/12/2026). The FT8/FT4 card's own stop ([arreteBouton]) cuts
+     * the transmission and drops the contact, but does not pause the automation. Échap, the header's TX light and every guard pause as before.
+     */
+    var autoReste: Boolean
+        get() = stockage.getBoolean("pc_ft8_tx_auto_reste", false)
+        set(v) { stockage.edit().putBoolean("pc_ft8_tx_auto_reste", v).apply() }
+    /** After [arreteBouton] with [autoReste]: the automation decides nothing before this instant (the slot under way stays silent). */
+    private var autoPasAvantMs = 0L
     /** STOP or an error: nothing starts or goes on by itself until the operator's next click (or the box ticked again). */
     @Volatile var pause = false; private set
     /** Why the automation is paused and since when (ms), for the page's « AUTO EN PAUSE » and the journal; empty when not paused. */
@@ -684,7 +700,10 @@ open class Ft8EmissionCoeur(
 
     // ------------------------------------------------------------ the frequency's correction (twin of the time's)
 
-    private fun cleCalageFreq(mode: String) = "pc_ft8_calage_freq_" + mode.lowercase()
+    // Kept per receive chain (the receiver's offset is not the rig's); the rig's keeps the key used before the choice existed.
+    private fun cleCalageFreq(mode: String, cle: String = ft8.sourceRx) = "pc_ft8_calage_freq_" + mode.lowercase() + fr.f4ioz.satcombo.domain.SourceFt8.suffixe(cle)
+    private fun cleChaine() = CLE_CHAINE + fr.f4ioz.satcombo.domain.SourceFt8.suffixe(ft8.sourceRx)
+    private fun cleChaineSat() = CLE_CHAINE_SAT + fr.f4ioz.satcombo.domain.SourceFt8.suffixe(ft8.sourceRx)
 
     /** The offset (audio Hz, inside ±[Ft8CalageFreq.BORNE_HZ]) added to the tone really keyed on a satellite, by mode; the chosen frequency is never touched. */
     var calageFreqHz: Int
@@ -698,8 +717,14 @@ open class Ft8EmissionCoeur(
 
     /** Back to zero for both modes (the satellite or the transmitter changed, or the operator's button). */
     @Synchronized fun remetCalageFreq() {
-        for (m in listOf("FT4", "FT8")) { stockage.edit().putInt(cleCalageFreq(m), 0).apply(); calageFreqChangeMs[m] = horloge() }
-        stockage.edit().remove(CLE_CHAINE).apply(); cleCorrigee = null
+        // Both chains: the satellite changed for each of them.
+        for (m in listOf("FT4", "FT8")) {
+            for (c in listOf(fr.f4ioz.satcombo.domain.SourceFt8.POSTE, fr.f4ioz.satcombo.domain.SourceFt8.SDR)) stockage.edit().putInt(cleCalageFreq(m, c), 0).apply()
+            calageFreqChangeMs[m] = horloge()
+        }
+        for (c in listOf(fr.f4ioz.satcombo.domain.SourceFt8.POSTE, fr.f4ioz.satcombo.domain.SourceFt8.SDR))
+            stockage.edit().remove(CLE_CHAINE + fr.f4ioz.satcombo.domain.SourceFt8.suffixe(c)).apply()
+        cleCorrigee = null
     }
 
     /** The offset in force: only on a satellite (terrestrial: the tone is the chosen one). */
@@ -714,7 +739,8 @@ open class Ft8EmissionCoeur(
         val mode = modeTx(); val moiB = Ft8Qso.base(moi())
         if (moiB.isBlank()) return emptyList()
         val entendus = ft8.entendus.filter { it.mode == mode }
-        val depuis = maxOf(calageFreqChangeMs[mode] ?: 0L, t - 40 * 60_000L)
+        // Only what the chain heard now heard back: the other chain's returns sit at its own offset.
+        val depuis = maxOf(calageFreqChangeMs[mode] ?: 0L, t - 40 * 60_000L, ft8.sourceDepuisMs)
         return Ft8CalageFreq.recentes(envoyes.filter { it.mode == mode && it.satellite && it.tranche >= depuis }.mapNotNull { e ->
             // Our own message, not another operator's with our callsign: the same slot, the same text.
             val moi = entendus.firstOrNull { it.tranche == e.tranche && it.appelant?.let { a -> Ft8Qso.base(a) } == moiB && Ft8Calage.memeMessage(it.texte, e.texte) } ?: return@mapNotNull null
@@ -730,6 +756,7 @@ open class Ft8EmissionCoeur(
 
     /** The column aimed at and where it comes from: « partenaire » (its latest line heard) or « choisie » (the red line). */
     private fun colonne(t: Long): Pair<Int, String> {
+        if (!suitPartenaire || tient) return frequenceHz to "choisie"
         val p = qso.partenaire?.takeIf { qso.etape != Ft8Qso.Etape.REPOS && qso.etape != Ft8Qso.Etape.FINI }?.let { Ft8Qso.base(it) }
         val moiB = Ft8Qso.base(moi())
         if (p != null) {
@@ -754,8 +781,8 @@ open class Ft8EmissionCoeur(
 
     /** The chain offset last measured on this satellite (Hz, when), kept for a few minutes after a pause or a restart. */
     private fun chaineMemorisee(sat: String): Pair<Int, Long>? {
-        if (stockage.getString(CLE_CHAINE_SAT, null) != sat) return null
-        val p = stockage.getString(CLE_CHAINE, null)?.split(",") ?: return null
+        if (stockage.getString(cleChaineSat(), null) != sat) return null
+        val p = stockage.getString(cleChaine(), null)?.split(",") ?: return null
         if (p.size != 2) return null
         return (p[0].toIntOrNull() ?: return null) to (p[1].toLongOrNull() ?: return null)
     }
@@ -774,7 +801,7 @@ open class Ft8EmissionCoeur(
         if (sat == null || !calageFreqAuto || (enCours != null && !force) || (!force && t - calageFreqVerifieMs < 1_000L)) return
         calageFreqVerifieMs = t
         val mes = mesuresCalageFreq(t)
-        mes.lastOrNull()?.let { stockage.edit().putString(CLE_CHAINE_SAT, sat).putString(CLE_CHAINE, it.chaineHz.toString() + "," + it.tranche).apply() }
+        mes.lastOrNull()?.let { stockage.edit().putString(cleChaineSat(), sat).putString(cleChaine(), it.chaineHz.toString() + "," + it.tranche).apply() }
         val cible = colonneCibleHz(t)
         val partenaire = qso.partenaire?.takeIf { qso.etape != Ft8Qso.Etape.REPOS && qso.etape != Ft8Qso.Etape.FINI }?.let { Ft8Qso.base(it) }
         val cle = listOf(mes.lastOrNull()?.tranche, cible, frequenceHz, sat, partenaire)
@@ -847,7 +874,7 @@ open class Ft8EmissionCoeur(
         val mode = modeTx(); val moiB = Ft8Qso.base(moi())
         if (moiB.isBlank()) return emptyList()
         val entendus = ft8.entendus.filter { it.mode == mode }
-        val depuis = maxOf(calageChangeMs[mode] ?: 0L, t - 40 * 60_000L)
+        val depuis = maxOf(calageChangeMs[mode] ?: 0L, t - 40 * 60_000L, ft8.sourceDepuisMs)
         // The receiver's clock, from the others: the group's DT when no other station shares our slot.
         val horlogeS = Ft8Veille.horloge(entendus.filter { it.appelant?.let { a -> Ft8Qso.base(a) } != moiB }.map { it.tranche to it.decalageS }, t)?.decalageS ?: 0.0
         return envoyes.filter { it.mode == mode && it.tranche >= depuis }.mapNotNull { e ->
@@ -1043,6 +1070,23 @@ open class Ft8EmissionCoeur(
         if (reglagePhase == PhaseReglage.DONNEES || reglagePhase == PhaseReglage.EMISSION) termineReglage("réglage interrompu ($pourquoi) : niveau inchangé", false)
     }
 
+    /**
+     * « Arrêter l'émission » of the FT8/FT4 page: TX off now, as [arrete]. With [autoReste] the automation stays on: the CQ repeats, the call that
+     * waited and the contact under way are dropped (its station left alone a few minutes: else the same message would go again), nothing
+     * is decided before the next slot, then the callers are answered as usual.
+     */
+    @Synchronized fun arreteBouton(pourquoi: String = "arrêt demandé") {
+        if (!autoReste || !autoMarche || pause) { arrete(pourquoi); return }
+        val t = horloge()
+        arrete(pourquoi, pauseAuto = false)
+        cqRestant = 0
+        if (attente != null) annuleAttente(pourquoi)
+        // A finished contact still to note stays there.
+        if (qso.etape != Ft8Qso.Etape.FINI) fermeContact("")
+        autoPasAvantMs = t - Math.floorMod(t, duree()) + duree()
+        dit(t, "émission arrêtée : l'automatique reste en marche ($pourquoi)")
+    }
+
     /** The message over or cancelled, the automation untouched (the end of a message is not a stop). */
     @Synchronized private fun desarme(pourquoi: String, estErreur: Boolean = false) {
         val e = enCours
@@ -1194,7 +1238,7 @@ open class Ft8EmissionCoeur(
         if (e != null) { poursuit(e, t); return }
         attenteAuTic(t)
         // The page gone: the automation arms nothing (it is not paused for that: the page back, it goes on).
-        if (autoMarche && !pause && t - vieMs <= VIE_MS) { if (!arme) autoPrepare(t, lignes) else autoRemplaceCq(t, lignes) }
+        if (autoMarche && !pause && t >= autoPasAvantMs && t - vieMs <= VIE_MS) { if (!arme) autoPrepare(t, lignes) else autoRemplaceCq(t, lignes) }
         if (!arme) return
         // The clock read again: the tick's own instant may be stale by what the decisions above took (the log read, a slow lambda), and a start
         // judged « on time » by it went out past the slot's limit.
@@ -2134,7 +2178,7 @@ open class Ft8EmissionCoeur(
                 .put("genere", qso.genere(i + 1)).put("type", Ft8Pliage.genre(m) ?: if (m.isBlank()) "" else "impossible") }))
             .put("son", poste?.sonVers() ?: JSONObject())
             .put("menusPoste", menusJson(t)).put("reglageNiveau", reglageJson(t)).put("sonTx", sonTxJson(t))
-            .put("hz", frequenceHz).put("tient", tient).put("niveau", niveauDb).put("rrr", rrr)
+            .put("hz", frequenceHz).put("tient", tient).put("suit", suitPartenaire).put("niveau", niveauDb).put("rrr", rrr)
             .put("prochaineMs", prochaine ?: JSONObject.NULL)
             .put("horloge", d?.let { Math.round(it * 10) / 10.0 } ?: JSONObject.NULL).put("horlogeMax", Ft8Qso.horlogeMaxS(ft4()))
             .put("refus", if (arme && e == null) "" else refusPermanent(t) ?: "")
@@ -2151,7 +2195,7 @@ open class Ft8EmissionCoeur(
             .put("phonie", phonie).put("alertePhonie", alerte)
             .put("auto", JSONObject().put("marche", autoMarche).put("pause", pause).put("pauseRaison", pauseRaison).put("pauseMs", pauseMs).put("actif", autoActif).put("reponse", autoReponse).put("enchaine", autoEnchaine)
                 .put("reessais", reessais).put("cqMot", motCq).put("cqRepete", cqRepete).put("cqMax", cqMax).put("cqRestant", cqRestant).put("compte", autoCompte)
-                .put("max", autoMax).put("tuneS", tuneS).put("raison", autoRaison)
+                .put("max", autoMax).put("reste", autoReste).put("tuneS", tuneS).put("raison", autoRaison)
                 .put("guet", guet?.cible ?: "").put("guetLocator", guet?.locator == true)
                 .put("cqPays", autoCqPays).put("cqCarre", autoCqCarre))
         // The call that waits for the end of its station's contact, the stations in a contact with another one, the journal of what went by itself.
@@ -2212,6 +2256,7 @@ open class Ft8EmissionCoeur(
         fun non(m: String) = json().put("ok", false).put("erreur", m)
         q["hz"]?.toIntOrNull()?.let { synchronized(this) { frequenceHz = it } }
         q["tient"]?.let { tient = it == "1" }
+        q["suit"]?.let { suitPartenaire = it == "1" }
         q["niveau"]?.toIntOrNull()?.let { niveauDb = it }
         q["noterAuto"]?.let { noterAuto = it == "1" }
         q["pair"]?.let { synchronized(this) { pairCq = it == "1"; if (qso.etape == Ft8Qso.Etape.CQ) qso.appelleCq(pairCq, horloge()) } }
@@ -2221,6 +2266,7 @@ open class Ft8EmissionCoeur(
         q["cqmot"]?.let { motCq = it; synchronized(this) { qso.motCq = motCq } }
         q["ar"]?.let { autoReponse = it == "1" }
         q["ae"]?.let { autoEnchaine = it == "1" }
+        q["reste"]?.let { autoReste = it == "1" }
         q["re"]?.toIntOrNull()?.let { reessais = it }
         q["cqr"]?.let { cqRepete = it == "1" }
         q["acp"]?.let { autoCqPays = it == "1" }

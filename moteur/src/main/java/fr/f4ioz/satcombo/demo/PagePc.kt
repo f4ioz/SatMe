@@ -456,7 +456,7 @@ ${RailPagePc.STYLE}"""
   }
   // The light: only stops (never starts anything).
   const htx = g('h-tx');
-  if (htx) htx.onclick = () => Promise.all(['api/ft8/tx?arret=1', 'api/trafic-sat?arret=1', 'api/datv/emission/arrete', 'api/sstv/emission/arrete', 'api/mire/stop', 'api/iq/arrete', 'api/poste/emission/arrete', 'api/be/emission/arrete', 'api/cw/tx/stop', 'api/aprs/auto?arret=1']
+  if (htx) htx.onclick = () => Promise.all(['api/ft8/tx?arret=1', 'api/trafic-sat?arret=1', 'api/datv/emission/arrete', 'api/sstv/emission/arrete', 'api/sstv/cockpit/arrete', 'api/mire/stop', 'api/iq/arrete', 'api/poste/emission/arrete', 'api/be/emission/arrete', 'api/cw/tx/stop', 'api/aprs/auto?arret=1']
     .map(u => fetch(u, { method: 'POST' }).catch(() => null))).then(radio);
   heure(); setInterval(heure, 1000); etat(); setInterval(etat, 15000); radio(); setInterval(radio, 3000);
   // The tabs the server offers (the phone some of them): the others hidden, an empty workspace too.
@@ -478,6 +478,17 @@ ${RailPagePc.SCRIPT}"""
      * the same in the SDR tab ([p] "r", with its fine settings) and the
      * QO-100 receiver card ("tq"). Its « ? » explains each button.
      */
+    /**
+     * One of the SSTV tab's places 2 to 4 ([n]), free: the same frame as a stream's card (title, waterfall greyed, the
+     * picture's room, the bar, the pills, a line), so that a stream coming or going changes nothing around it.
+     */
+    private fun placeLibre(n: Int): String = """    <div class="sx-place" id="sx-place-$n" data-place="$n">
+      <div class="sx-carte sx-vide" id="sx-vide-$n"><div class="sx-rc-t"><span class="sx-num">$n</span><b>Libre</b><span class="petit"></span></div>
+        <div class="sx-ch sx-ch-vide" aria-hidden="true">chute audio</div><div class="sx-vide-img" id="sx-vide-t-$n">libre</div>
+        <div class="sx-barre"></div><div class="sx-pas"></div><div class="sx-ligne petit"></div></div>
+    </div>
+"""
+
     private fun ligneNettoyage(p: String): String = """<div class="nt" id="$p-nt" hidden>
   <span class="t nt-t">Nettoyage <span class="petit" id="$p-nt-mode"></span></span>
   <div class="aide"><b>NB</b> (antiparasite) : les claquements très courts d'une alimentation à découpage ou de l'alimentation du LNB, repérés sur les échantillons I/Q bruts (bien au-dessus du niveau moyen) et effacés avant tout filtre.</div>
@@ -733,6 +744,9 @@ ${ApparencePagePc.THEMES}
   .f8-diag.ambre { background:color-mix(in srgb, var(--warn) 12%, transparent); border-color:color-mix(in srgb, var(--warn) 50%, transparent); }
   .f8-diag b { color:var(--rose); } .f8-diag.ambre b { color:var(--ambre); }
   .f8-diag .ico { font-size:16px; }
+  .f8-src { display:inline-flex; gap:5px; align-items:center; white-space:nowrap; max-width:200px; overflow:hidden; }
+  .f8-src .petit { overflow:hidden; text-overflow:ellipsis; }
+  .f8-src.non .petit { color:var(--ambre); }
   .f8-diag.fait { background:color-mix(in srgb, var(--ok) 10%, transparent); border-color:color-mix(in srgb, var(--ok) 45%, transparent); } .f8-diag.fait b { color:var(--ok); }
   tr.f8-guettee td { background:color-mix(in srgb, var(--rx) 10%, transparent); } tr.f8-guettee td:first-child { box-shadow:inset 3px 0 0 var(--cyan); }
   .m8-bulle.guettee { box-shadow:0 0 0 2px color-mix(in srgb, var(--rx) 55%, transparent); }
@@ -746,6 +760,12 @@ ${ApparencePagePc.THEMES}
   .ftv-seq { order:0; } .f8-cascade-boite { order:1; } .f8tx { order:2; } .f8-bas { order:3; } .f8-radar-boite { order:4; }
   .f8-cascade { width:100%; height:clamp(180px, 42vh, 420px); display:block; border-radius:var(--r2); background:var(--creux); cursor:crosshair; }
   .f8-spectre { width:100%; height:40px; display:block; margin-top:2px; }
+  [id="8-grand"] { margin-left:auto; flex:none; }
+  .f8 .f8-cascade-boite.flotte { position:fixed; z-index:45; display:flex; flex-direction:column; box-sizing:border-box; resize:both; overflow:hidden; min-width:340px; min-height:220px; max-width:100vw; box-shadow:0 10px 40px rgba(0,0,0,.55); border:1px solid var(--rx); }
+  .f8-cascade-boite.flotte > .f8-t { cursor:move; touch-action:none; user-select:none; }
+  .f8-cascade-boite.flotte > .f8-casc-z { flex:1; min-height:0; }
+  .f8 .f8-cascade-boite.flotte .f8-cascade { position:absolute; inset:0; height:100%; }
+  .f8-cascade-boite.flotte > .aide { display:none; }
   .f8-radar { width:100%; height:clamp(220px, 80vw, 420px); display:block; border-radius:var(--r2); background:var(--creux); }
   .f8-tableau { display:flex; flex-direction:column; gap:8px; min-width:0; }
   .f8-tableau[hidden] { display:none; }
@@ -818,6 +838,40 @@ ${ApparencePagePc.THEMES}
     .f8-titre { font-size:13px; }
     .f8-anneau { width:34px; height:34px; }
     .f8 .f8-liste-defile td, .f8 .f8-liste-defile th { font-size:11px; padding:1px 4px; line-height:1.25; }
+    /* The waterfall across the whole page, on top; under it the list, the transmit card, then « Qui appeler » over the radar. */
+    .f8 .f8-grille { gap:5px; grid-template-rows:auto minmax(0,1fr) minmax(0,1fr) auto; }
+    .f8 .f8-cascade-boite { grid-column:1 / -1; }
+    .f8 .f8-cascade { height:clamp(120px, calc(42vh - 135px), 560px); }
+    .f8 .f8-spectre { height:24px; }
+    .f8 .f8-cascade-boite .paire.f8-t { margin:0 0 2px; }
+    .f8 .f8-cascade-boite .f8-t button { padding-top:0; padding-bottom:0; }
+    .f8 .f8-liste-boite, .f8 .m8 { grid-row:2 / 4; }
+    .f8 .ftv-seq { grid-row:4; flex-wrap:nowrap; }
+    .f8 .ftv-seq > * { flex:none; white-space:nowrap; } .f8 .ftv-seq > .ftv-freq { flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; }
+    .f8 .f8tx { grid-row:2 / 5; }
+    .f8 .f8-radar-boite { grid-row:3 / 5; min-height:0; }
+    /* Fewer and smaller words: the clock beside its ring, the big buttons on one low line. */
+    .f8-horloge-boite { flex-direction:row; gap:6px; }
+    .f8-horloge { font-size:10.5px; max-width:120px; overflow:hidden; text-overflow:ellipsis; }
+    .f8-anneau { width:28px; height:28px; }
+    .f8 .f8-diag { padding:2px 10px; font-size:11px; }
+    .f8 [id="8-etat"] { max-width:170px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .f8 .f8tx .f8tx-boutons .ftv-gb { flex-direction:row; min-height:34px; padding:3px 6px; gap:6px; font-size:11.5px; }
+    .f8 .f8tx .f8tx-boutons .ftv-gb .ftv-ico { width:18px; height:18px; }
+    .f8 .f8tx .ftv-b-action { padding:3px; margin-top:3px; }
+    .f8 .f8tx .f8tx-onglets { margin-top:3px; }
+    .f8 .ftv-btns button { padding:3px 12px; font-size:12px; }
+  }
+  @media (min-width:1101px) and (max-width:1500px) and (min-height:600px) {
+    .f8 [id="8-etat"] { display:none; }
+    .f8-horloge { max-width:56px; }
+    .f8 [id="8-mode"] { min-width:64px; } .f8 [id="8-pre-sel"] { max-width:170px !important; }
+  }
+  /* Wide enough: the radar takes a column of its own beside « Qui appeler ». */
+  @media (min-width:1600px) and (min-height:600px) {
+    .f8 .f8-grille { grid-template-columns:minmax(0,1fr) clamp(380px, 23vw, 470px) clamp(230px, 14vw, 300px) clamp(250px, 17vw, 360px); }
+    .f8 .f8-opport-boite, .f8 .f8-site-boite { grid-row:2 / 5; }
+    .f8 .f8-radar-boite { grid-column:4; grid-row:2 / 5; }
   }
   .f8-op .f8-call { font-size:13px; letter-spacing:.2px; } .f8-op .petit { font-size:11px; line-height:1.2; }
   .f8-op .f8-tag { font-size:9px; margin:1px 3px 0 0; padding:0 4px; } .f8-op .f8-dr { font-size:16px; }
@@ -1324,9 +1378,10 @@ ${OngletPlanning.CSS}
     #v-qo100 .tq-cote .st { min-height:280px; }
     .st-pan { flex:1; min-height:0; overflow:auto; }
     #v-datv .d-grille { height:100%; box-sizing:border-box; }
-    #v-sstv .sx { height:100%; box-sizing:border-box; grid-template-rows:minmax(0,1fr); }
-    #v-sstv .sx-direct { min-height:0; max-height:100%; overflow:auto; box-sizing:border-box; }
-    #v-sstv .sx > .st { min-height:0; display:flex; flex-direction:column; }
+    /* SSTV: one screen. The four places take the height the QO-100 zone and the strip leave; the side column cuts nothing, its frames scroll. */
+    #v-sstv .sx { height:100%; box-sizing:border-box; grid-template-rows:auto minmax(0,1fr) auto; }
+    #v-sstv .sx-flux { min-height:0; }
+    #v-sstv .sx-cote { min-height:0; overflow:hidden; }
     #v-datv .d-ecran { margin:0; min-height:0; overflow:auto; display:flex; flex-direction:column; }
     /* The strip takes the height the picture leaves (the picture is bound by its width too). */
     #v-datv .d-haut { flex:none; }
@@ -1483,6 +1538,7 @@ ${FtVisuelJs.CSS}
 ${MoteursIaJs.CSS}
 ${AprsCarteJs.CSS}
 ${AprsSecondeChanceJs.CSS}
+${LogMeJs.CSS}
 ${AprsPassageJs.CSS}
 ${AprsDefisJs.CSS}
 ${LieuxJs.CSS}
@@ -1529,10 +1585,23 @@ ${TraficLeoJs.CSS}  .ck-l select, .ck-l input[type=number] { flex:none; padding:
   .st-pan > .carte:last-child { margin-bottom:0; }
   /* The IC-9700's TX panel: PTT held, the microphone, the power. */
   .ptx .t { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .c-freq { display:flex; gap:14px; align-items:center; height:20px; line-height:20px; margin:0 0 6px; overflow:hidden; white-space:nowrap; font-family:var(--mono, ui-monospace, monospace); font-size:var(--fs-xs); font-variant-numeric:tabular-nums; }
+  .c-freq span { min-width:14ch; }
+  .c-freq .tx { color:var(--tx); font-weight:700; }
   .ptx-etat { font-size:var(--fs-xs); font-weight:700; padding:1px 8px; border-radius:var(--r3); border:1px solid var(--ligne); color:var(--texte-2); }
   .ptx-etat.ok { color:var(--ok); border-color:color-mix(in srgb, var(--ok) 40%, transparent); }
   .ptx-etat.tx { color:#fff; background:var(--tx); border-color:var(--tx); }
   .ptx.emet { border-color:var(--tx); box-shadow:0 0 0 2px color-mix(in srgb, var(--tx) 35%, transparent); }
+  /* Stable panel: nothing above the PTT may change size between RX and TX (title on one line, fixed-width state pill, message in a reserved box). */
+  #ptx > .t { white-space:nowrap; }
+  /* The rig's power line (its figures and messages come and go with the transmission): its own row, always there, a fixed height. */
+  #ptx .pw-aff, #ptx .pw-aff:empty { display:flex; flex:1 0 100%; flex-wrap:nowrap; height:24px; overflow:hidden; white-space:nowrap; }
+  #ptx .pw-aff > * { flex:none; } #ptx .pw-aff > .pw-msg { flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; }
+  #ptx .ptx-etat { flex:none; min-width:92px; text-align:center; box-sizing:border-box; font-variant-numeric:tabular-nums; }
+  #ptx-qui { flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; }
+  #ptx-info { min-height:2.6em; max-height:2.6em; overflow:hidden; }
+  /* The header's TX banner never changes the header's height: on a narrow screen (the header wraps) it hangs under it, over the page's corner. */
+  @media (max-width:1100px) { #tete > #h-tx:not([hidden]) { position:absolute; top:100%; right:10px; margin-top:4px; z-index:31; } }
   .ptx:focus-visible { outline:2px solid var(--info); outline-offset:2px; }
   .ptx-l { display:flex; gap:10px; align-items:stretch; margin-top:6px; }
   .ptx-l2 { display:flex; gap:6px; align-items:center; margin-top:6px; flex-wrap:wrap; }
@@ -1542,8 +1611,33 @@ ${TraficLeoJs.CSS}  .ck-l select, .ck-l input[type=number] { flex:none; padding:
   .ptx-ptt.on { background:var(--tx); color:#fff; }
   .ptx-ptt:disabled { border-color:var(--ligne); color:var(--texte-3); }
   .ptx-mic { flex:1; min-width:0; }
-  .ptx-vu { height:8px; border-radius:var(--r1); background:var(--creux); overflow:hidden; margin-top:6px; }
+  .ptx-vu { position:relative; height:12px; border-radius:var(--r1); overflow:hidden; margin-top:6px;
+    background:linear-gradient(90deg, color-mix(in srgb, var(--ok) 20%, var(--creux)) 0 80%, color-mix(in srgb, var(--warn) 24%, var(--creux)) 80% 95%, color-mix(in srgb, var(--danger) 28%, var(--creux)) 95% 100%); }
   .ptx-vu i { display:block; height:100%; width:0; background:var(--ok); }
+  .ptx-vu .ptx-vu-pic { position:absolute; top:0; bottom:0; left:0; width:2px; margin-left:-2px; background:var(--texte); opacity:.8; }
+  .ptx-sat { font-size:var(--fs-xs); font-weight:800; padding:0 6px; border-radius:var(--r3); background:var(--danger); color:#fff; }
+  .ptx-src { font-size:var(--fs-xs); font-weight:700; padding:1px 8px; border-radius:var(--r3); border:1px solid var(--ligne); color:var(--texte-2); }
+  .ptx-src.nav { color:var(--info); border-color:color-mix(in srgb, var(--info) 45%, transparent); }
+  .ptx-compact .aide, .ptx-compact .ptx-pre { display:none; }
+  /* The log's panel kept low (the owner's request of 23/12/2026: « Nouveau contact » without scrolling): no help line, the microphone's
+     state only when something is wrong, one line of message, tighter rows. The keys' help is in the PTT button's tooltip. */
+  .ptx-compact #ptx-espace, .ptx-compact #ptx-mic-etat:not(.avert) { display:none; }
+  .ptx-compact { padding-top:6px; padding-bottom:6px; }
+  .ptx-compact .ptx-l, .ptx-compact .ptx-l2 { margin-top:3px; }
+  .ptx-compact .ptx-l2[style] { margin-top:0; }
+  .ptx-compact .ptx-ptt { min-height:46px; font-size:16px; }
+  .ptx-compact .ptx-vu { height:9px; margin-top:3px; }
+  .ptx-compact #ptx .pw-aff, #ptx.ptx-compact .pw-aff, #ptx.ptx-compact .pw-aff:empty { height:18px; }
+  #ptx.ptx-compact #ptx-info { min-height:1.35em; max-height:1.35em; white-space:nowrap; text-overflow:ellipsis; }
+  /* Title and its « ? » on one line, the power figures on the next; the microphone's row never wraps (a long device name is cut). */
+  #ptx.ptx-compact > .t { font-size:var(--fs-s); line-height:1.25; flex-wrap:wrap; row-gap:0; }
+  #ptx.ptx-compact > .t > .pw-aff, #ptx.ptx-compact > .t > .pw-aff:empty { order:2; }
+  #ptx.ptx-compact > .t > .q { flex:none; }
+  #ptx.ptx-compact .ptx-l2 { flex-wrap:nowrap; }
+  #ptx.ptx-compact .ptx-l2[style] { min-width:0; }
+  #ptx.ptx-compact .ptx-l2[style] > * { flex:none; }
+  #ptx.ptx-compact #ptx-mic-dev { flex:0 1 auto; min-width:0; max-width:150px; text-overflow:ellipsis; }
+  #ptx.ptx-compact .ptx-cag { display:none; }
   .ptx-pre button { padding:2px 8px; font-size:var(--fs-xs); }
   #ptx-info.avert, #ptx-mic-etat.avert { color:var(--warn); }
   .btx-bandeau { margin-top:6px; padding:4px 8px; border-radius:var(--r2); font-weight:700; font-size:var(--fs-xs); border:1px solid var(--tx); color:var(--tx); background:color-mix(in srgb, var(--tx) 10%, transparent); }
@@ -1569,13 +1663,109 @@ ${TraficLeoJs.CSS}  .ck-l select, .ck-l input[type=number] { flex:none; padding:
   :where(#v-qo100, #v-datv, #v-sstv) .ligne { margin-top:6px; gap:6px; }
   :where(#v-qo100, #v-datv, #v-sstv) input, :where(#v-qo100, #v-datv, #v-sstv) select, :where(#v-qo100, #v-datv, #v-sstv) button { font-size:13px; padding:5px 8px; }
   :where(#v-qo100, #v-datv, #v-sstv) .val { font-size:17px; }
-  /* SSTV: the live column beside the sub-tabs; stacked on a narrow screen. */
-  .sx { display:grid; grid-template-columns:minmax(280px,400px) minmax(0,1fr); gap:10px; padding:10px 14px; }
-  @media (max-width:1100px) { .sx { grid-template-columns:minmax(0,1fr); } .sx-image { max-height:clamp(150px, 30vh, 320px); } }
-  .sx-direct { margin:0; align-self:start; }
-  .sx-image { width:100%; aspect-ratio:5/4; max-height:clamp(150px, 40vh, 320px); background:var(--creux); border-radius:var(--r2); overflow:hidden; }
-  .sx-image img { display:block; width:100%; height:100%; object-fit:contain; }
-  .sx-image img:not([src]) { visibility:hidden; }
+  /* SSTV: one screen where nothing moves (SstvPageStable). The QO-100 zone on top and the strip of last pictures under,
+     each a fixed height; between them four places of one size (2×2; 4 in a row on a wide and tall screen): the main
+     decoder first, then QO-100 in parallel (during a pass) and the channels. A place never changes size whatever comes
+     or goes in it: free, it shows « libre » in the same frame. The side column a fixed width, whatever the sub-tab: the
+     decoder's state in a frame of its own, the sub-tab's contents in another, each scrolling inside. Stacked on a narrow screen. */
+  .sx { display:grid; grid-template-columns:minmax(0,1fr); gap:8px; padding:8px 12px; }
+  .sx > * { margin:0; min-width:0; }
+  @media (min-width:1101px) {
+    .sx { --sx-cote:clamp(360px, 30vw, 560px); grid-template-columns:minmax(0,1fr) var(--sx-cote); grid-template-areas:"qo cote" "flux cote" "vign cote"; }
+    .sx > .sx-qo { grid-area:qo; } .sx > .sx-flux { grid-area:flux; } .sx > .sx-cote { grid-area:cote; } .sx > .sx-vign { grid-area:vign; }
+  }
+  /* The four places. */
+  .sx-flux { --sx-ch-h:clamp(36px, 5vh, 60px); display:grid; gap:8px; grid-template-columns:repeat(2, minmax(0,1fr)); grid-template-rows:repeat(2, minmax(0,1fr)); min-width:0; min-height:0; }
+  @media (max-width:1100px) { .sx-flux { grid-template-rows:repeat(2, minmax(300px,1fr)); } }
+  .sx-place { position:relative; display:grid; grid-template:minmax(0,1fr) / minmax(0,1fr); min-width:0; min-height:0; overflow:hidden; contain:size layout; }
+  .sx-place > * { grid-area:1 / 1; min-width:0; min-height:0; }
+  /* One kind of card for every stream (and for a free place): the decoder's colour on its edge and in its number (as
+     its mark on the QO-100 spectrum); the title, its waterfall, the picture, the bar, the pills, a line of words — each a
+     fixed height but the picture, which takes what is left. */
+  .sx-direct { --sx-c:#FFB454; } #sq2-sstv { --sx-c:#FF6FB5; } .csg-c { --sx-c:#FF7F50; } .sx-vide { --sx-c:var(--bord); }
+  .sx-carte { display:flex; flex-direction:column; gap:4px; margin:0 !important; box-sizing:border-box; background:var(--carte); border:1px solid var(--bord); border-left:4px solid var(--sx-c); border-radius:var(--r3); padding:6px 9px 7px; overflow:hidden; }
+  .sx-carte > *, .sx-carte > .sq2-corps > * { flex:none; margin:0 !important; min-width:0; }
+  /* In a place, every card the same frame, whatever its own style elsewhere (.sq2, .csg-c, .carte): the same edges, the same gaps. */
+  .sx-place > .sx-carte { padding:6px 9px 7px; border:1px solid var(--bord); border-left:4px solid var(--sx-c); border-radius:var(--r3); gap:4px; background:var(--carte); flex-direction:column; align-items:stretch; }
+  .sx-rc-t, .sx-carte .sq2-tete, .sx-carte .csg-t { display:flex; gap:7px; align-items:center; height:22px; min-width:0; white-space:nowrap; overflow:hidden; font-size:13px; flex-wrap:nowrap; }
+  .sx-rc-t b, .sx-carte .sq2-tete b, .sx-carte .csg-t b { overflow:hidden; text-overflow:ellipsis; flex:none; }
+  .sx-rc-t .petit, .sx-carte .csg-t .petit { overflow:hidden; text-overflow:ellipsis; min-width:0; font-variant-numeric:tabular-nums; }
+  .sx-carte .sq2-tete .pastille { flex:none; }
+  .sx-carte .sq2-inter { margin-left:auto; flex:none; }
+  .sx-num { flex:none; display:inline-grid; place-items:center; min-width:20px; height:20px; padding:0 4px; box-sizing:border-box; border-radius:10px; background:var(--sx-c); color:#06131A; font-weight:800; font-size:12px; }
+  /* Each stream's SSTV waterfall: the same height in every place, the same marks, the same scale (SstvSpectreJs, ChuteAudioJs). */
+  .sx-ch { height:var(--sx-ch-h); margin:0 !important; display:flex; flex-direction:column; }
+  .sx-ch.ca { gap:0; }
+  .sx-ch .ca-zone { flex:1 1 0; min-height:0; }
+  .sx-ch-vide { border-radius:var(--r2); border:1px solid var(--ligne); background:repeating-linear-gradient(90deg, var(--creux) 0 12px, color-mix(in srgb, var(--creux) 80%, var(--gris)) 12px 13px); opacity:.55; display:grid; place-items:center; color:var(--gris); font-size:11px; }
+  /* The picture: what the card leaves; reserved before it comes (its frame), drawn by whole pixels (sstvNet), else sharp. */
+  .sx-carte .sx-image, .sx-carte .sq2-vignette, .sx-carte .csg-img, .sx-vide-img { position:relative; flex:1 1 0; min-height:0; width:auto; height:auto; max-height:none; aspect-ratio:auto;
+    background:var(--creux); border-radius:var(--r2); overflow:hidden; display:block; }
+  .sx-carte .sx-image img, .sx-carte .sq2-vignette img, .sx-carte .csg-img img { position:absolute; inset:0; margin:auto; width:100%; height:100%; object-fit:contain; image-rendering:pixelated; }
+  .sx-image img:not([src]), .sx-carte .sq2-vignette img:not([src]), .sx-carte .csg-img img:not([src]) { visibility:hidden; }
+  /* Nothing over the main picture, so that it is seen as it comes in: the countdown in the title, the callsign sent after it
+     beside the pills, a piece of advice on the line of words. Each in a line of fixed height: the picture never changes size. */
+  .sx-rc-t > .pi-compte { margin:0 0 0 auto; padding:0; gap:6px; border:0; background:none; flex:0 1 auto; min-width:0; }
+  .sx-rc-t > .pi-compte .pi-rond, .sx-rc-t > .pi-compte .pi-note { display:none; }
+  .sx-rc-t > .pi-compte .pi-leg { font-size:12.5px; overflow:hidden; text-overflow:ellipsis; font-variant-numeric:tabular-nums; }
+  .sx-rc-t > .pi-compte .pi-bip { flex:none; align-self:center; margin:0; padding:0 5px; line-height:18px; font-size:11px; }
+  .sx-pas-l, .sx-mots { display:flex; gap:8px; align-items:center; overflow:hidden; }
+  .sx-pas-l { height:22px; } .sx-pas-l > .sx-pas { flex:0 1 auto; min-width:0; }
+  .sx-pas-l > .sx-idfin { margin:0 0 0 auto; padding:0 6px; border-width:1px; flex:none; display:flex; align-items:center; gap:6px; height:22px; box-sizing:border-box; white-space:nowrap; font-size:12px; }
+  .sx-pas-l > .sx-idfin b { font-size:13px; letter-spacing:0; } .sx-rc-t:has(> .pi-compte.EN_COURS) > #i-mode { display:none; }
+  .sx-pas-l > .sx-idfin[hidden] { display:none; }
+  .sx-pas-l > .sx-idfin button { margin:0; padding:0 5px; line-height:16px; } .sx-pas-l > .sx-idfin > .petit { display:none; }
+  .sx-mots { height:20px; } .sx-mots > #sstv-statut { flex:none; max-width:100%; } .sx-mots > #sstv-statut[hidden] { display:none; } .sx-mots:has(> .avert:not([hidden])) > #sstv-statut { max-width:42%; }
+  .sx-mots > .avert { flex:1 1 0; min-width:0; margin:0; padding:0; border:0; background:none; line-height:20px; font-size:12.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .sx-carte { position:relative; }
+  .sx-carte .sq2-vue { position:absolute; left:9px; right:9px; bottom:5px; height:24px; margin:0 !important; padding:0; flex-wrap:nowrap; white-space:nowrap; background:var(--carte); }  /* over the line of words, never over the picture */
+  .sx-carte .sq2-vue > span { overflow:hidden; text-overflow:ellipsis; } .sx-carte .sq2-vue > button { flex:none; margin:0; padding:0 8px; line-height:20px; font-size:12px; }
+  .sx-barre { position:relative; height:16px; background:var(--creux); border-radius:3px; overflow:hidden; }
+  .sx-carte .sq2-barre.sx-barre, .sx-carte .csg-barre { height:16px; border-radius:3px; }
+  .sx-barre > span, .sx-carte .csg-barre > span { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font-size:11.5px; font-variant-numeric:tabular-nums; color:var(--clair); text-shadow:0 0 3px var(--creux); white-space:nowrap; }
+  .sx-pas { display:flex; flex-wrap:nowrap; gap:4px; height:22px; overflow:hidden; align-items:center; }
+  .sx-pas .pastille { font-size:12px; flex:none; font-variant-numeric:tabular-nums; }
+  .sx-pas .pastille.ok { color:var(--ok); } .sx-pas .pastille.warn { color:var(--warn); } .sx-pas .pastille.danger { color:var(--danger); }
+  /* The line of words: one line, cut if too long (its whole text in its title). */
+  .sx-ligne, .sx-carte #sstv-statut, .sx-carte .sq2-etat, .sx-carte .csg-p { height:20px; line-height:20px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:13px !important; font-variant-numeric:tabular-nums; }
+  .sx-carte .csg-p { display:flex; gap:6px; align-items:center; }
+  .sx-carte .csg-p .csg-e { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; margin:0; }
+  .sx-carte .csg-p button { flex:none; padding:0 8px; line-height:18px; font-size:12px; }
+  /* QO-100 in parallel in a place: its title on top, as the others. */
+  .sx-place > .sq2.sx-carte { align-items:stretch; }
+  .sx-place > .sq2 .sq2-corps { display:contents; }
+  .sx-place > .sq2 .sq2-tete { order:-2; } .sx-place > .sq2 .sx-ch { order:-1; }
+  .sx-place > .sq2 .sq2-vignette { order:0; } .sx-place > .sq2 .sq2-barre { order:1; } .sx-place > .sq2 .sx-pas { order:2; } .sx-place > .sq2 .sq2-etat { order:3; }
+  /* QO-100 in parallel when it is not listening (no pass): a line in the decoder's state, no waterfall, no picture. */
+  .sx-repos .sq2 .sx-ch, .sx-repos .sq2 .sx-pas, .sx-repos .sq2 .sq2-vignette, .sx-repos .sq2 .sq2-barre { display:none; }
+  .sx-repos .sq2.sx-carte { margin:4px 0 0 !important; padding:4px 8px; gap:2px; }
+  .sx-repos:empty { display:none; }
+  /* A free place: the same frame, its waterfall greyed, « libre » where the picture would be. */
+  .sx-vide { opacity:.8; }
+  .sx-vide .sx-rc-t b { color:var(--gris); }
+  .sx-vide-img { display:grid; place-items:center; color:var(--gris); font-size:13px; text-align:center; padding:8px; box-sizing:border-box; }
+  /* The side column: a fixed width; the decoder's state, its own frame (scrolls); the sub-tabs, a frame that scrolls inside;
+     the satellite followed under them, a fixed height (folded: one line). */
+  .sx-cote { display:flex; flex-direction:column; gap:8px; min-width:0; }
+  .sx-cote > * { flex:none; margin:0 !important; }
+  .sx-cote > .es { order:2; }
+  @media (min-width:1101px) {
+    .sx-cote > .st { flex:1 1 0; min-height:0; display:flex; flex-direction:column; }
+  }
+  .sx-etat .sv-voy-l { margin:0 0 4px; flex-wrap:nowrap; }
+  .sx-etat .sv-voy { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:13px; }
+  .sx-chreg { display:flex; align-items:center; gap:8px; font-size:12px; color:var(--gris); margin-top:4px; }
+  .sx-chreg input[type=range] { width:72px; margin:0; padding:0; height:12px; }
+  /* The last pictures: a strip of thumbnails that scrolls sideways by itself; its height fixed (scroll bar or not). */
+  .sx-vign { --sx-vg-h:clamp(44px, 6vh, 90px); display:flex; align-items:center; gap:10px; padding:6px 10px; }
+  .sx-vign-t { flex:none; display:flex; flex-direction:column; gap:2px; }
+  .sx-vign-t .t { margin:0; }
+  .sx-vign-n { display:flex; flex-direction:column; gap:2px; }
+  .sx-vign-l { flex:1; min-width:0; display:flex; align-items:flex-start; gap:6px; overflow-x:auto; overflow-y:hidden; scrollbar-width:thin; height:calc(var(--sx-vg-h) + 12px); box-sizing:border-box; }
+  .sx-vg { flex:none; position:relative; padding:0; margin:0; width:calc(var(--sx-vg-h) * 1.25); height:var(--sx-vg-h); border:1px solid var(--bord); border-radius:var(--r1); background:var(--creux); overflow:hidden; cursor:zoom-in; }
+  .sx-vg img { display:block; width:100%; height:100%; object-fit:cover; }
+  .sx-vg span { position:absolute; left:0; right:0; bottom:0; font-size:10px; line-height:14px; padding:0 3px; background:rgba(0,0,0,.6); color:#E8EEF3; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; text-align:left; }
+  .sx-vg:hover, .sx-vg:focus-visible { border-color:var(--cyan); }
   /* The countdown to the next SSTV picture: a ring filling up, mm:ss in it, what it rests on beside. */
   .pi-compte { display:flex; align-items:center; gap:12px; margin-top:8px; padding:8px 10px; border-radius:var(--r3); background:var(--creux); border:1px solid var(--bord); }
   .pi-compte[hidden] { display:none; }
@@ -1600,9 +1790,7 @@ ${TraficLeoJs.CSS}  .ck-l select, .ck-l input[type=number] { flex:none; padding:
   .pi-compte.bientot .pi-rond { animation:pi-pouls 1s ease-in-out infinite; }
   @keyframes pi-pouls { 50% { transform:scale(1.07); filter:drop-shadow(0 0 6px var(--cyan)); } }
   @media (max-width:600px) { .pi-compte { gap:8px; padding:6px 8px; } .pi-rond { width:54px; height:54px; } .pi-grand { font-size:14px; } .pi-leg { font-size:13px; } }
-  #v-sstv #sstv-spectre { max-width:720px; }
-  @media (min-width:1101px) { #v-sstv #xs-apercu, #v-sstv #mi-apercu { float:right; margin:6px 0 6px 12px; } #v-sstv #xs-carte, #v-sstv #mi-carte { display:flow-root; } }
-  .sx-tx { padding-top:6px; border-top:1px solid var(--bord); }
+  @media (min-width:1101px) { #v-sstv #mi-apercu { float:right; margin:6px 0 6px 12px; } #v-sstv #mi-carte:not([hidden]) { display:flow-root; } }
   #v-sstv button.emettre, #v-sstv button.arret-tx { font-size:14px; padding:6px 16px; }
   #v-sstv .sx-tx button.emettre, #v-sstv .sx-tx button.arret-tx { font-size:13px; padding:5px 12px; }
 ${fr.f4ioz.satcombo.cw.skimmer.SkimmerCommun.CSS}${SkimmerPagePc.CSS}${OngletCwPc.CSS}${FicheCwPc.CSS}${FenetreCwPc.CSS}${OngletEmePc.CSS}${OngletHamDrmPc.CSS}${EncartSstvJs.CSS}${DirectTlmJs.CSS}  #i-galerie .petit { font-size:11px; line-height:1.3; }
@@ -2238,6 +2426,9 @@ ${ApparencePagePc.CSS}
 ${FacilePagePc.CSS}
 ${FacileDecodeurPc.CSS}${FacileCwEmissionPc.CSS}
 ${ChuteAudioJs.STYLE}
+${SstvSpectreJs.STYLE}
+${SstvQo100Js.CSS}
+${CanauxSstvJs.CSS}${SstvZoneQo100Js.CSS}${CockpitSstvJs.CSS}
 ${BandeauEtatJs.STYLE}
 ${PuissancePosteJs.CSS}
 ${AssistantSonJs.CSS}
@@ -2653,21 +2844,24 @@ ${ApparencePagePc.TUILE_ECOUTE}
       </div>
     </div>
 
-    <div id="ptx-slot-st" data-tuile="ptx" data-pli-nom="Émission IC-9700"><div class="carte ptx" id="ptx" hidden tabindex="0" aria-label="Émission IC-9700 : maintenir PTT, ou la barre d’espace le panneau sélectionné">
+    <div id="ptx-slot-st" data-bloc="ptt" data-tuile="ptx" data-pli-nom="Émission IC-9700"><div class="carte ptx" id="ptx" hidden tabindex="0" aria-label="Émission IC-9700 : maintenir PTT, ou la barre d’espace le panneau sélectionné">
       <div class="t">Émission IC-9700 <span class="ptx-etat" id="ptx-etat">—</span><span class="petit" id="ptx-qui"></span><span class="pw-aff"></span></div>
       <div class="ptx-l">
-        <button type="button" class="ptx-ptt" id="ptx-ptt" title="Maintenir pour émettre (ou la barre d’espace, le panneau sélectionné) ; relâcher : réception">PTT</button>
+        <button type="button" class="ptx-ptt" id="ptx-ptt" title="Maintenir pour émettre (ou la barre d’espace, le curseur hors d’un champ de saisie) ; relâcher : réception. Dans Carnet et Suivi : ← → tournent le VFO (Maj : dix pas)">PTT</button>
         <div class="ptx-mic">
-          <div class="ptx-l2" style="margin-top:0"><label class="petit"><input type="checkbox" id="ptx-mic-on" onchange="pxMicChange(this.checked)"> micro de ce navigateur</label>
-            <label class="petit" title="Le contrôle de gain du navigateur, en plus du compresseur léger de SatMe"><input type="checkbox" id="ptx-cag" onchange="pxCag(this.checked)"> CAG</label></div>
-          <div class="ptx-vu" title="Niveau du micro après le compresseur (crête)"><i id="ptx-vu"></i></div>
-          <div class="ptx-l2"><span class="petit">Niveau</span><input type="range" id="ptx-gain" min="0" max="200" value="100" title="Gain du micro (100 % : tel quel)" oninput="pxGainRegle(this.value)"><span class="petit" id="ptx-mic-db" style="min-width:52px">—</span></div>
+          <div class="ptx-l2" style="margin-top:0"><span class="ptx-src" id="ptx-src" title="D’où vient la voix émise">micro de la station</span><label class="petit"><input type="checkbox" id="ptx-mic-on" onchange="pxMicChange(this.checked)"> micro de ce navigateur</label>
+            <button type="button" class="petit" id="ptx-mic-act" hidden title="Autoriser et ouvrir le micro du navigateur pour voir son niveau avant d’émettre">Activer le micro</button>
+            <label class="petit ptx-cag" title="Le contrôle de gain du navigateur, en plus du compresseur léger de SatMe"><input type="checkbox" id="ptx-cag" onchange="pxCag(this.checked)"> CAG</label>
+            <select id="ptx-mic-dev" class="petit" hidden aria-label="Micro de ce navigateur" title="Le micro que ce navigateur utilise (la liste vient de l’appareil)" onchange="pxMicDev(this.value)"></select></div>
+          <div class="ptx-vu" title="Niveau du micro après le compresseur (crête, dBFS) : vert jusqu’à −12, ambre jusqu’à −3, rouge au-delà"><i id="ptx-vu"></i><b class="ptx-vu-pic" id="ptx-vu-pic" hidden></b></div>
+          <div class="ptx-l2"><span class="petit">Niveau</span><input type="range" id="ptx-gain" min="0" max="200" value="100" title="Gain du micro (100 % : tel quel)" oninput="pxGainRegle(this.value)"><span class="petit" id="ptx-mic-db" style="min-width:52px">—</span><span class="ptx-sat" id="ptx-sat" hidden>SATURÉ</span></div>
         </div>
       </div>
       <div class="ptx-l2"><span class="petit">Puissance</span><input type="range" id="ptx-p" min="1" max="100" value="10" title="Puissance RF du poste (% du réglage du poste ; les watts sont une estimation pour la bande)" oninput="txt('ptx-pv', this.value + ' %')" onchange="pxPuissance(this.value)"><b class="val" id="ptx-pv" style="font-size:14px;min-width:90px">—</b></div>
       <div class="ptx-l2 ptx-pre" id="ptx-pre"><span class="petit">Préréglages</span><button type="button" data-pp="5">5 %</button><button type="button" data-pp="10">10 %</button><button type="button" data-pp="25">25 %</button><button type="button" data-pp="50">50 %</button><button type="button" data-pp="100">100 %</button></div>
       <div class="petit" id="ptx-mic-etat"></div>
       <div class="petit" id="ptx-info"></div>
+      <div class="petit ptx-espace" id="ptx-espace" hidden>Barre d’espace = PTT quand le curseur n’est pas dans un champ de saisie. <span class="ptx-fl" title="Flèche gauche : le VFO baisse d’un pas, droite : il monte ; Maj : dix pas. Comme la molette.">← → : VFO</span> <b class="petit" id="vfo-geste"></b></div>
       <div class="petit aide">Le PTT de l’IC-9700 par CI-V (USB ou réseau), tenu tant que le bouton (ou la barre d’espace, le panneau sélectionné) reste enfoncé. Relâché tout seul : 2 s sans nouvelles de la page qui le tient (onglet caché, liaison perdue), la minuterie écoulée (Réglages › Émission), le poste qui ne répond plus, SatMe-PC fermé. Un seul client tient le PTT ; tout le monde peut l’arrêter (bandeau TX, Échap).</div>
       <div class="petit aide">Le micro de ce navigateur part vers le poste seulement pendant le PTT : par sa carte son USB, ou par le réseau. Il faut une page sûre (ce PC, ou HTTPS depuis une autre machine : Réglages › Accès à distance). Sur le poste, la source de modulation doit être USB (ou LAN par le réseau) et le VOX coupé.</div>
       <div class="petit aide">La molette (USB ou de la souris sur les fréquences) accorde pendant l’émission comme en réception : sur un satellite linéaire elle déplace la position dans le transpondeur, montée et descente liées, le Doppler continue ; sans satellite suivi, elle accorde le cadran du poste (BLU terrestre).</div>
@@ -2700,6 +2894,9 @@ ${TraficLeoJs.HTML}
 <div class="vue" id="v-carnet" hidden>
 <div class="grille3c">
   <div id="csa-col">
+    <div id="ptx-slot-carnet" data-bloc="ptt"></div>
+    <div class="c-freq petit" id="c-freq" data-bloc="cfreq" title="Fréquences du poste (celles de Suivi, Doppler compris) : réception, émission"><span id="c-freq-rx">RX —</span><span id="c-freq-tx">TX —</span></div>
+    ${PuissancePosteJs.reglage("pcar")}
     <div id="c-saisie-slot"><div class="carte" id="c-saisie">
       <div class="t">Nouveau contact <span class="petit" id="c-sat"></span></div>
       <div class="ligne" id="c-satligne" style="margin-top:0;margin-bottom:6px"><span class="petit">Satellite</span>
@@ -2729,7 +2926,7 @@ ${TraficLeoJs.HTML}
       <div class="ligne"><button class="primaire" onclick="enregistreContact()">Enregistrer (Entrée)</button><span class="petit" id="c-etat"></span><span class="petit csa-touches" title="Dans l'indicatif, le locator et les reports, la barre d'espace passe au champ suivant ; Entrée enregistre depuis n'importe quel champ. Une ligne collée dans l'indicatif (« F4XYZ JN18 57 55 ») est répartie dans les champs.">Espace : champ suivant</span></div>
       <div class="petit" style="margin-top:6px" id="c-aide">Daté à l'enregistrement, sur le satellite suivi, avec son az/el, ton locator, le mode et les fréquences au repos.</div>
     </div></div>
-    <div class="carte" aria-label="Carnet">
+    <div class="carte" aria-label="Carnet" data-bloc="cbilan">
       <div class="paire"><span><span class="val" id="c-nb">0</span> <span class="petit">contacts</span></span>
         <span><span class="val" id="c-carres">0</span> <span class="petit">locators</span></span>
         <span><span class="val ambre" id="c-attente">0</span> <span class="petit">à déposer</span></span>
@@ -2739,13 +2936,14 @@ ${TraficLeoJs.HTML}
         <button onclick="depose()">Déposer au carnet en ligne</button></div>
       <div class="petit" id="c-auto"></div>
       <div class="etat" id="c-depot"></div>
+      <div id="c-renvoi" class="petit" hidden style="max-height:26vh;overflow:auto"></div>
       <details class="c-ctrl" id="c-ctrl" hidden>
         <summary title="Ce que LoTW, eQSL ou Wavelog refuseraient, et ce qui semble faux, contact par contact"><b>Contrôle ADIF</b> <span id="c-ctrl-res"></span></summary>
         <div class="petit aide">Bloquant : le contact serait refusé par LoTW, eQSL ou Wavelog. Avertissement : exporté, mais à vérifier (ou corrigé tout seul à l'export). Cliquez une ligne pour ouvrir le contact.</div>
         <div id="c-ctrl-liste" class="c-ctrl-liste"></div>
       </details>
     </div>
-    <div class="csa-outils" id="csa-outils" role="group" aria-label="Outils du carnet" hidden>
+    <div class="csa-outils" id="csa-outils" data-bloc="coutils" role="group" aria-label="Outils du carnet" hidden>
       <button type="button" data-o="cw" aria-pressed="false" onclick="csaOutil('cw')" title="Le décodeur CW : sa fenêtre sous la saisie (point vert : il décode, fenêtre repliée)" hidden><i hidden></i>Décodeur CW</button>
       <button type="button" data-o="cwtx" aria-pressed="false" onclick="csaOutil('cwtx')" title="Les mémoires d'émission CW du contact en cours" hidden>✉ Émettre CW</button>
       <button type="button" data-o="ph" aria-pressed="false" onclick="csaOutil('ph')" title="La voix entendue écrite : sa fenêtre sous la saisie (point vert : elle transcrit, fenêtre repliée)" hidden><i hidden></i>Phonie → texte</button>
@@ -2824,18 +3022,21 @@ ${LieuxJs.HTML}
       <div class="petit" style="margin-top:10px">Ou un fichier ADIF (export Wavelog, LoTW, autre logiciel) :</div>
       <input type="file" id="i-adif" accept=".adi,.adif,.txt" style="width:100%;margin-top:4px" onchange="importeAdif(this)">
       <label class="petit"><input type="checkbox" id="i-enligne" checked> ces contacts sont déjà dans le carnet en ligne (ne pas les y redéposer)</label>
+      <div class="petit aide">Cochée : ces contacts sont marqués « envoyés », SatMe-PC ne les enverra jamais à Wavelog. Décochée : ils partent au carnet en ligne comme les autres. Marqués à tort ? Le bouton ↻ du carnet les renvoie ensuite.</div>
       <div class="petit aide" style="margin-top:6px">Les contacts satellite absents du carnet y entrent, avec la position du satellite à leur heure ; leurs passages sont reconstitués dans le Journal.</div>
       <div class="etat" id="i-etat"></div>
+      <div class="petit" id="i-marques"></div>
       <div class="t" style="margin-top:12px">SatMe sur le téléphone</div>
       <div class="petit aide">Ses passages viennent au Journal du PC, leurs contacts au carnet, leurs images SSTV aux images.</div>
       <div class="ligne"><button onclick="ouvreTelephone()">Depuis le téléphone (Wi-Fi)…</button></div>
       <div class="petit" style="margin-top:6px">Ou ses fichiers de passage (.zip, « Fichier du passage » dans le Journal du téléphone) :</div>
       <input type="file" id="t-zip" accept=".zip" multiple style="width:100%;margin-top:4px" onchange="importeZips(this)">
       <div class="etat" id="t-etat"></div>
+      <div class="petit" id="t-zip-marques"></div>
     </details>
     </div>
   </div>
-  <div>
+  <div data-bloc="cstation">
     <div class="carte" id="c-station">
       <div id="cs-vide" class="petit">Tape un indicatif : la station s'affiche ici — sa fiche QRZ (photo, où elle est, distance, carte), et tous vos contacts passés avec leurs notes.</div>
       <div id="cs-plein" hidden>
@@ -2895,6 +3096,7 @@ ${CarnetVuesJs.BARRE}
           <span class="petit" id="c-sel-n"></span>
           <a class="bouton" id="c-sel-adif" href="#" download title="Les contacts cochés en ADIF (Wavelog, LoTW, un autre carnet)">⤓ ADIF</a>
           <a class="bouton" id="c-sel-lot" href="#" download title="Les contacts cochés pour SatMe sur un téléphone : Réglages › Sauvegarde › Fusionner un lot reçu">⤓ Lot pour le téléphone</a>
+          <button type="button" id="c-sel-renvoi" onclick="renvoieSelection()" title="Les contacts cochés au carnet en ligne, même ceux déjà marqués envoyés (Wavelog peut alors créer un doublon)">↻ Renvoyer au carnet en ligne</button>
           <button type="button" id="c-sel-cab" onclick="csaCabrillo()" title="Les contacts cochés en Cabrillo, pour le robot d'un concours">⤓ Cabrillo</button>
           <button class="rouge" id="c-suppr" onclick="supprimeSelection()">Supprimer</button></span></div>
       <div style="max-height:calc(100vh - 170px);overflow:auto;margin-top:6px">
@@ -2937,9 +3139,11 @@ ${CarnetVuesJs.BARRE}
   <div id="t-liste-boite" hidden>
     <div class="ligne"><label class="petit"><input type="checkbox" id="t-tout" onchange="document.querySelectorAll('.t-coche').forEach(c => c.checked = this.checked)"> tout</label>
       <label class="petit"><input type="checkbox" id="t-enligne" checked> contacts déjà au carnet en ligne (envoyés par le téléphone)</label></div>
+    <div class="petit aide">Cochée : les contacts importés sont marqués « envoyés » et ne partiront jamais vers Wavelog. Décochée : ils partent. Marqués à tort ? ↻ les renvoie.</div>
     <div style="max-height:46vh;overflow:auto"><table><thead><tr><th></th><th>Début</th><th>Satellite</th><th>El</th><th>Durée</th><th>Contenu</th></tr></thead><tbody id="t-liste"></tbody></table></div>
     <div class="ligne"><button class="primaire" onclick="rapatrie()">Importer la sélection</button><span class="petit" id="t-prog"></span></div>
     <div class="petit" id="t-bilan"></div>
+    <div class="petit" id="t-marques"></div>
   </div>
   <div class="ligne"><button onclick="g('t-dlg').close(); chargeCarnet()">Fermer</button></div>
 </dialog>
@@ -2955,7 +3159,8 @@ ${CarnetVuesJs.BARRE}
       title="Heure du contact en UTC (les secondes sont facultatives) : az/el, ordre du carnet et ADIF suivent"><span class="petit">UTC</span>
     <button type="button" class="discret petit" id="e-maintenant" onclick="editMaintenant()" title="La date et l'heure de maintenant, en UTC">maintenant</button></div>
   <div class="petit" style="min-height:16px"><span id="e-local" class="petit"></span> <span id="e-heure-dit"></span></div>
-  <div class="petit ambre" id="e-envoye" hidden>Déjà déposé au carnet en ligne : une modification ici n'y est pas reportée, à corriger aussi là-bas.</div>
+  <div class="petit ambre" id="e-envoye" hidden>Déjà déposé au carnet en ligne : une modification ici n'y est pas reportée, à corriger aussi là-bas.
+    <button type="button" class="discret petit" onclick="renvoieEdit()" title="Le renvoyer quand même : Wavelog peut créer un doublon s'il l'a déjà">↻ Renvoyer au carnet en ligne</button></div>
   <div class="ligne"><input id="e-md" placeholder="Mode" style="max-width:80px"><input id="e-rs" placeholder="RS ↑" style="max-width:70px"><input id="e-rr" placeholder="RS ↓" style="max-width:70px"></div>
   <div class="ligne"><input id="e-nm" placeholder="Nom"><input id="e-qth" placeholder="QTH"></div>
   <div class="ligne"><input id="e-n" placeholder="Note"></div>
@@ -3002,38 +3207,31 @@ ${SonEcoutePagePc.BLOC_SON}    <div class="carte" data-tuile="enregistrement" da
 </div></div>
 </div>
 <div class="vue" id="v-sstv" hidden>
-<!-- Live column (picture, decoder, TX state) always in view; the rest in sub-tabs. -->
+<!-- One screen where nothing moves (SstvPageStable): the QO-100 zone on top, four places of one size under it (the main
+     decoder; QO-100 in parallel during a pass, the channels), each with its own SSTV waterfall above its picture, a free
+     place « libre » in the same frame; the last pictures in a strip; the decoder's state, the sub-tabs and the satellite
+     followed in a column of fixed width beside. -->
 <div class="sx">
-  <div class="carte sx-direct">
-      <div class="ca-slot" data-ca-mode="sstv"></div>
-      <div class="t">Réception SSTV <span class="petit" id="i-mode"></span></div>
-      <div class="sx-image"><img id="i-encours" alt=""></div>
-      <div style="height:6px;background:#0E1720;border-radius:3px;margin-top:4px;overflow:hidden"><div id="sstv-barre" style="height:100%;width:0;background:var(--vert)"></div></div>
-      <div class="pi-compte" id="sstv-prochaine" hidden role="timer" aria-live="off"></div>
-      <div class="val" id="sstv-statut" style="font-size:15px"></div>
-      <div class="petit" id="sstv-idfin" hidden title="L’indicatif que la station a envoyé en FSK juste après son image (FSK ID, façon MMSSTV). Il n’a pas de somme de contrôle : à vérifier sur l’image."></div>
-      <div class="avert" id="sstv-conseil" hidden></div>
-      <div class="pq" id="pq-sstv" data-pq="sstv" hidden></div>
-      <div class="ligne" id="sstv-repare-l" hidden style="margin-top:4px"><button class="primaire repare" id="sstv-repare" style="margin-left:0" onclick="hsRepare()"></button></div>
-      <div class="ligne" style="margin-top:6px"><span class="petit" style="min-width:52px">Niveau</span>
-        <div style="flex:1;height:8px;background:#0E1720;border-radius:4px;overflow:hidden"><div id="sstv-niveau" style="height:100%;width:0;background:var(--vert)"></div></div>
-        <span class="petit" id="sstv-source-active" style="min-width:120px;text-align:right"></span></div>
-      <div class="etat" id="sstv-etat"></div>
-      <div id="sq" hidden title="Qualité de réception : mesurée sur le son reçu, sans rien changer à l’image décodée">
-        <div class="ligne" style="margin-top:6px"><span class="petit" style="min-width:52px">Son</span>
-          <div style="flex:1;height:8px;background:#0E1720;border-radius:4px;overflow:hidden;position:relative"><div id="sq-vu" style="height:100%;width:0;background:var(--vert)"></div><div id="sq-crete" style="position:absolute;top:0;width:2px;height:100%;background:#E8EEF3;left:0"></div></div>
-          <span class="petit" id="sq-db" style="min-width:120px;text-align:right"></span></div>
-        <div class="petit" id="sq-avis"></div>
-        <canvas id="sq-lignes" width="600" height="26" style="width:100%;height:26px;background:#0E1720;border-radius:6px;margin-top:4px" title="Chaque ligne de l’image en cours : vert nette, ambre bruitée, rouge synchro perdue"></canvas>
-        <div class="ligne" style="margin-top:2px"><span class="petit" id="sq-snr" style="flex:1"></span><span class="val" id="sq-note" title="La note que l’image aura dans le classement, estimée sur ses lignes reçues (à 4 points près d’habitude)"></span></div>
-      </div>
-      <div class="ligne rec-l"><button class="rouge rec-b" onclick="enregistre()" title="Le son du passage, en WAV (touche E)">● Enregistrer le son</button><span class="val rec-d"></span><span class="petit rec-m"></span></div>
-      <div class="ligne sx-tx" id="sx-tx" hidden><span class="petit">Émission</span><span id="sx-tx-pastille" class="pastille" style="color:var(--gris)">arrêtée</span><span class="petit" id="sx-tx-pc"></span>
-        <button class="emettre" id="sx-tx-go" onclick="xsEmettre()" title="Émettre avec les réglages du sous-onglet Émission (confirmation demandée)">ÉMETTRE</button><button class="arret-tx" id="sx-tx-stop" onclick="xsArrete()">ARRÊT</button></div>
+${SstvZoneQo100Js.HTML}  <section class="sx-flux" id="sx-flux" aria-label="Flux SSTV : le décodeur principal, QO-100 en parallèle, les canaux">
+    <div class="sx-place" id="sx-place-1" data-place="1">
+  <div class="carte sx-direct sx-carte">
+      <div class="sx-rc-t"><span class="sx-num">P</span><b>Principal</b><span class="petit" id="i-mode"></span>
+        <div class="pi-compte" id="sstv-prochaine" hidden role="timer" aria-live="off"></div></div>
+${SstvSpectreJs.CASC}      <div class="sx-image"><img id="i-encours" alt=""></div>
+      <div class="sx-barre"><div id="sstv-barre" style="height:100%;width:0;background:var(--vert)"></div><span id="sx-barre-t"></span></div>
+      <div class="sx-pas-l"><div class="sx-pas" id="sx-pas-p"></div><div class="sx-idfin" id="sstv-idfin" hidden title="L’indicatif que la station a envoyé en FSK juste après son image (FSK ID, façon MMSSTV). Il n’a pas de somme de contrôle : à vérifier sur l’image. Il reste là jusqu’à l’image suivante."></div></div>
+      <div class="sx-mots"><div class="val" id="sstv-statut"></div><div class="avert" id="sstv-conseil" hidden></div></div>
   </div>
-${EncartSstvJs.HTML}  <div class="st" data-st="sstv">
-    <div class="st-nav"><button data-p="sx-p-rx" title="Source, mode imposé, calage, indicateur d’accord">${IconesPc.svg("settings_input_antenna", "st-ico")}<span>Réception</span></button><button data-p="sx-p-tx" title="L’émission SSTV par l’ADALM-PLUTO ou le bladeRF">${IconesPc.svg("cloud_upload", "st-ico")}<span>Émission</span></button><button data-p="sx-p-mire" title="La mire SSTV jouée sur une sortie son">${IconesPc.svg("tv", "st-ico")}<span>Mire</span></button><button data-p="sx-p-img" title="Les images reçues : la galerie commune (SSTV, SSDV, Geoscan), la même que l’onglet Images">${IconesPc.svg("grid_on", "st-ico")}<span>Images</span></button><button data-p="sx-p-reg" title="Décodage continu, nettoyage, décoder un enregistrement">${IconesPc.svg("settings", "st-ico")}<span>Réglages</span></button></div>
-    <div class="st-pan" id="sx-p-rx">
+    </div>
+${(2..4).joinToString("") { placeLibre(it) }}  </section>
+  <div class="sx-cote" id="sx-cote">
+${CockpitSstvJs.BARRE}  <div class="st" data-st="sstv">
+    <div class="st-nav"><button data-p="sx-p-tx" title="L’image à émettre, telle qu’elle partira : un clic sur une image reçue l’intègre, ÉMETTRE envoie l’aperçu">${IconesPc.svg("cloud_upload", "st-ico")}<span>TX</span></button><button data-p="sx-p-reg" title="Réception, décodage, émetteur, couleurs et IA, décoder un enregistrement, mire">${IconesPc.svg("settings", "st-ico")}<span>Réglages</span></button><button data-p="sx-p-info" title="L’état du décodeur, le satellite suivi, les images émises, toutes les images reçues">${IconesPc.svg("timeline", "st-ico")}<span>Infos</span></button></div>
+    <div class="st-pan" id="sx-p-tx">
+${CockpitSstvJs.HTML}    </div>
+    <div class="st-pan" id="sx-p-reg">
+    <details class="carte xc-plus sx-grp" id="sx-g-rx" name="sx-reglages" open><summary>Réception et décodage</summary>
+    <div id="sx-p-rx">
     <div class="carte">
       <div class="t">Réception</div>
       <div class="petit" style="margin-top:0"><span data-apt="sstv_direct">Décodage en direct</span> : <b id="sstv-actif">—</b> · <a href="#" id="sstv-vers-ecoute" onclick="event.preventDefault(); vue('son')" title="Le décodeur SSTV se lance et s'arrête dans la tuile « À l'écoute » (onglets Suivi et Son)" data-apt="hs_vers_ecoute">Lancer ou arrêter : tuile « À l'écoute »</a></div>
@@ -3042,59 +3240,136 @@ ${EncartSstvJs.HTML}  <div class="st" data-st="sstv">
 ${SstvQo100Js.LIGNE_SSTV}      <div class="ligne"><span class="petit">Mode</span><select id="sstv-force" style="flex:none" onchange="post('api/sstv/reglage?force=' + enc(this.value || 'auto'))"></select>
         <button id="sstv-caler" onclick="post('api/sstv/caler')" title="Commencer l'image tout de suite, dans le mode choisi, sans attendre l'en-tête">⚡ Caler maintenant</button>
         <button class="arret" id="sstv-abandon" hidden onclick="post('api/sstv/abandon')" title="Finir l'image en cours (gardée si assez de lignes) et écouter à nouveau">✕ Arrêter l'image</button></div>
-      <div class="petit aide">Mode imposé : l'en-tête VIS n'est plus attendu. « Caler maintenant » accroche l'image sur la prochaine impulsion de synchro.</div>
-      <canvas id="sstv-spectre" width="600" height="56" style="width:100%;height:56px;background:#0E1720;border-radius:6px;margin-top:6px" title="Le son de 900 à 2600 Hz : synchro 1200, image 1500–2300, en-tête 1900"></canvas>
+      <div class="petit aide">Mode imposé : l'en-tête VIS n'est plus attendu. « Caler maintenant » accroche l'image sur la prochaine impulsion de synchro. L’indicateur d’accord et la chute audio SSTV sont dans le bandeau en haut de l’onglet.</div>
       <div class="petit" id="sstv-ecart"></div>
       <div id="sstv-afc-bloc" hidden>
         <label class="petit" style="display:block;margin-top:4px" title="Calage automatique : mesure l’écart des tons (en-tête, tops de synchro) et recale doucement la réception (clé SDR, ou poste piloté en CAT avec le Doppler) — pas de 20 Hz au plus par seconde, ±1 kHz au plus"><input type="checkbox" id="sstv-afc" onchange="post('api/sstv/reglage?afc=' + (this.checked ? 1 : 0))"> Calage automatique <span class="plus" aria-hidden="true">…</span></label>
         <div class="ligne" style="margin-top:2px"><span class="petit" id="sstv-afc-etat" style="flex:1"></span>
           <button id="sstv-afc-zero" onclick="post('api/sstv/afc/zero')" title="Remettre l’accord où vous l’aviez laissé et oublier les mesures">↺ Remettre à zéro</button></div>
       </div>
+      <div class="ligne" id="sstv-large-bloc" hidden style="margin-top:2px"><span class="petit" id="sstv-large-etat" style="flex:1"></span>
+        <button id="sstv-large-aller" class="primaire" hidden onclick="post('api/sstv/large/aller')" title="Accorder la réception QO-100 (ou le canal SSTV) sur cette image : cadran proposé, réception seule, rien n’est émis">Aller écouter</button>
+        <button id="sstv-large-retour" hidden onclick="post('api/sstv/large/retour')" title="Remettre la réception où elle était avant le recentrage ; la recherche attend ensuite 10 min">↺ Revenir à l’accord d’origine</button></div>
     </div>
     </div>
-    <div class="st-pan" id="sx-p-tx">
+    <div class="carte">
+      <div class="t">Décodage</div>
+      <label class="petit" style="display:block;margin-top:0" title="Décodage continu : démarre une image sur ses tops de synchronisation, même sans en-tête (mode reconnu à la durée des lignes)"><input type="checkbox" id="sstv-continu" onchange="post('api/sstv/reglage?continu=' + (this.checked ? 1 : 0))"> Décodage continu <span class="plus" aria-hidden="true">…</span></label>
+      <label class="petit" style="display:block;margin-top:4px" title="Un en-tête (VIS) abîmé avec un seul bit faux est réparé, et gardé seulement si le mode obtenu est un de ceux que ce satellite envoie (tableau ci-dessous). Sans tableau pour le satellite : refusé comme avant."><input type="checkbox" id="sstv-vis" onchange="post('api/sstv/reglage?visCorrection=' + (this.checked ? 1 : 0))"> Réparer un en-tête abîmé si le mode est attendu pour ce satellite</label>
+      <details class="petit" style="margin:2px 0 0 22px"><summary style="cursor:pointer">Modes attendus par satellite</summary><div id="sstv-attendus"></div></details>
+      <div class="petit" id="sstv-vis-note" style="margin-left:22px"></div>
+      <div class="ligne" style="margin-top:4px"><label class="petit" title="SSTV QO-100 : quand rien n’est décodé depuis 15 s, le signal est cherché dans l’IQ large de la clé SDR autour de l’accord (tops de synchro à 1200 Hz à la cadence d’un mode connu). Trouvé deux fois de suite, la réception est recentrée dessus, puis le calage fin reprend. Jamais pendant une image, jamais sur les balises, ni sur une porteuse ou de la phonie. Réception seule."><input type="checkbox" id="sstv-large" onchange="post('api/sstv/reglage?large=' + (this.checked ? 1 : 0))"> Chercher le signal sur</label>
+        <select id="sstv-large-hz" style="flex:none" onchange="post('api/sstv/reglage?largeHz=' + this.value)"><option value="3000">±3 kHz</option><option value="5000">±5 kHz</option><option value="10000">±10 kHz</option><option value="12000">±12 kHz</option><option value="250000">tout le transpondeur</option></select>
+        <span class="petit aide-texte">(QO-100 par la clé SDR ; coché d’origine)</span></div>
+      <label class="petit" id="sstv-large-auto-l" hidden style="display:block;margin:2px 0 0 22px" title="Tout le transpondeur : l’IQ complet du récepteur (±529 kHz) couvre 10 489,500–10 490,000 ; la SSTV y est cherchée partout, balises et segment CW exclus. Vue deux fois de suite, elle est proposée (« Aller écouter ») ; cochée, la réception y va seule (jamais quand QO-100 est au poste). Réception seule."><input type="checkbox" id="sstv-large-auto" onchange="post('api/sstv/reglage?largeAuto=' + (this.checked ? 1 : 0))"> Y aller tout seul (sinon proposer)</label>
+      <label class="petit" style="display:block;margin:2px 0 0 22px" title="Une image trouvée par la recherche et allée écouter (ou vue là où le décodeur écoute) : le décodeur est lancé dessus sans son en-tête, dans le mode lu par la recherche, ses lignes rangées à leur vraie hauteur à la fin. Décoché : la réception y reste, le décodeur trouve l’image seul. Réception seule."><input type="checkbox" id="sstv-large-prise" onchange="post('api/sstv/reglage?largePrise=' + (this.checked ? 1 : 0))"> Lancer le décodeur sur l’image en route</label>
+      <label class="petit" style="display:block;margin-top:4px" title="Si la carte son écoutée reste sous −60 dBFS pendant 10 s, un bandeau prévient (souvent le périphérique par défaut du système, pas l'interface audio de la radio). Il n'empêche rien."><input type="checkbox" id="so-alerte-muette" onchange="post('api/son/options?alerteMuette=' + (this.checked ? 1 : 0))"> Prévenir si la carte son est muette (crête sous −60 dBFS pendant 10 s)</label>
+      <label class="petit" style="display:block;margin-top:4px"><input type="checkbox" id="sstv-nettoyage" onchange="post('api/sstv/reglage?nettoyage=' + (this.checked ? 1 : 0))"> Nettoyer les images : répare les lignes et les traits perdus dans le bruit</label>
+      <label class="petit" style="display:block;margin-top:4px" title="Le son est filtré entre 1000 et 2500 Hz avant d’être démodulé : tous les tons SSTV (synchro 1200 Hz à blanc 2300 Hz) y sont, le bruit de part et d’autre (grondement, souffle de la radio) est coupé. Mesuré sur les enregistrements de la station : au re-décodage 194 images, note moyenne 86,0 → 87,1, les images faibles (sous 70) 48 → 53 ; en direct 168 images, 85,6 → 87,2, aucune ne perd plus de 3 points. Ne touche jamais l’image reçue ni les décodeurs SSDV/GENESIS ; décoché, le son est décodé tel quel (un peu plus net sur un signal parfait, plus bruité sur un signal faible)"><input type="checkbox" id="so-bande" onchange="soReglage('bande', this.checked ? 1 : 0)"> Filtre passe-bande du son SSTV <span class="petit aide-texte">(1000–2500 Hz, en direct et au re-décodage ; coché d’origine)</span></label>
+      <label class="petit" style="display:block;margin-top:4px" title="À la fin de chaque image, son propre son est décodé à nouveau en entier, en arrière-plan, puis corrigé ; la version corrigée est gardée à côté (corrigees/) seulement si sa note est meilleure, l’image reçue n’est jamais modifiée"><input type="checkbox" id="so-redecode" onchange="soReglage('redecode', this.checked ? 1 : 0)"> Re-décoder chaque image à la fin <span class="petit aide-texte">(version corrigée gardée si meilleure)</span></label>
+    </div>
+    </details>
+    <details class="carte xc-plus sx-grp" id="sx-g-tx" name="sx-reglages"><summary>Émission par le Pluto ou le bladeRF</summary>
     <div class="carte" id="xs-carte" hidden>
-      <div class="t">Émission SSTV <span id="xs-pastille" class="pastille" style="color:var(--gris)">arrêtée</span><span class="pw-aff"></span></div>
-      <div class="petit aide">Une image envoyée en SSTV par l’ADALM-PLUTO ou le bladeRF, en FM étroite ou en BLU, l’indicatif écrit en haut de l’image. Rien n’est émis sans ÉMETTRE puis une confirmation ; l’émission s’arrête seule une fois l’image envoyée.</div>
-      <div class="ligne"><span class="petit" style="min-width:86px">Émetteur</span><select id="xs-emetteur" style="max-width:150px" onchange="xsRegle('emetteur', this.value)">
-        <option value="pluto">ADALM-PLUTO</option><option value="bladerf">bladeRF 2.0</option></select></div>
-      <div class="ligne"><span class="petit" style="min-width:86px">Image</span><select id="xs-source" style="max-width:190px" onchange="xsRegle('source', this.value)">
-        <option value="mire">Mire SatMe + indicatif</option><option value="planche">Planche SSTV</option><option value="fichier">Fichier image</option></select>
-        <select id="xs-planche" hidden onchange="xsRegle('planche', this.value)"></select></div>
-      <div class="ligne" id="xs-fichier-l" hidden><span class="petit" style="min-width:86px">Fichier</span><input id="xs-fichier" placeholder="/home/…/image.png" onchange="xsRegle('fichier', this.value)">
-        <button onclick="fdOuvre('image', 'xs-fichier', function (c) { xsRegle('fichier', c); })" title="Choisir une image sur ce PC, ou en envoyer une depuis cet ordinateur">Parcourir…</button></div>
-      <div class="ligne"><span class="petit" style="min-width:86px">Mode</span><select id="xs-mode" style="max-width:170px" onchange="xsRegle('mode', this.value)"></select>
-        <span class="petit">×</span><select id="xs-rep" style="flex:none" onchange="xsRegle('rep', this.value)" title="Combien de fois l’image part"><option>1</option><option>2</option><option>3</option></select>
-        <label class="petit"><input type="checkbox" id="xs-cw" onchange="xsRegle('cw', this.checked ? 1 : 0)"> indicatif en CW à la fin</label></div>
-      <img id="xs-apercu" alt="Image émise" style="max-width:100%;max-height:200px;border-radius:6px;margin-top:6px;display:block">
-      <div class="ligne"><span class="petit" style="min-width:86px">Modulation</span><select id="xs-modulation" style="max-width:150px" onchange="xsRegle('modulation', this.value)">
-        <option value="nbfm">FM étroite</option><option value="usb">BLU haute (USB)</option><option value="lsb">BLU basse (LSB)</option></select>
-        <select id="xs-dev" style="flex:none" onchange="xsRegle('dev', this.value)" title="Excursion"><option value="5000">±5 kHz</option><option value="2500">±2,5 kHz</option></select>
+      <div class="petit aide">L’émetteur, la fréquence, la modulation et le gain se choisissent dans l’onglet TX ; ici, le reste. L’émission s’arrête seule une fois l’image envoyée.</div>
+      <div class="ligne"><span class="petit" style="min-width:86px">FM étroite</span><select id="xs-dev" style="flex:none" onchange="xsRegle('dev', this.value)" title="Excursion"><option value="5000">±5 kHz</option><option value="2500">±2,5 kHz</option></select>
         <label class="petit" id="xs-preacc-l"><input type="checkbox" id="xs-preacc" onchange="xsRegle('preacc', this.checked ? 1 : 0)"> préaccentuation</label></div>
-      <div class="ligne" id="xs-mhz-l"><span class="petit" style="min-width:86px">Fréquence (MHz)</span><input id="xs-mhz" style="max-width:120px" onchange="xsRegle('mhz', this.value)">
-        <span class="petit" id="xs-occupe"></span></div>
-      <label class="petit" style="display:block;margin-top:4px"><input type="checkbox" id="xs-sat" onchange="xsRend()"> <b>Vers un satellite</b> — les sous-bandes satellites (145,8–146, 435–438, 1260–1270 MHz ; QO-100 en BLU, segments numérique et mixte) ; jamais 145,800 MHz (ISS)</label>
-      <div class="ligne"><span class="petit" style="min-width:86px">Gain TX (dB)</span><input id="xs-gain" type="number" step="1" min="-89" max="0" style="max-width:80px" onchange="xsRegle('gain', this.value)">
-        <span class="petit" id="xs-gainmax"></span></div>
-      <label class="petit" style="display:block;margin-top:8px"><input type="checkbox" id="xs-charge" onchange="xsCtx('xs-charge')"> <b>Test sur charge</b> — toute fréquence, gain bridé à −40 dB</label>
-      <div class="e-charge" id="xs-charge-avert" hidden>⚠ TEST SUR CHARGE : la sortie TX doit aller sur une charge fictive 50 Ω ou un atténuateur, JAMAIS sur une antenne ni sur un amplificateur.</div>
-      <label class="petit" style="display:block;margin-top:6px"><input type="checkbox" id="xs-interieur" onchange="xsCtx('xs-interieur')"> <b>Essai en intérieur</b> — deux petites antennes à quelques mètres, puissance minimale</label>
-      <div id="xs-int-l" hidden>
-        <div class="e-legal">⚠ ESSAI EN INTÉRIEUR : une vraie émission radio. Réservé à un radioamateur titulaire d’une licence, sous son indicatif (écrit sur l’image), dans une bande amateur (23 cm 1240–1300 MHz ou 13 cm 2300–2450 MHz, hors sous-bandes satellites), à −40 dB au plus, à l’intérieur, sur une petite antenne, 5 minutes au plus. Jamais d’amplificateur.</div>
-        <div class="ligne"><span class="petit" style="min-width:86px">Fréquence (MHz)</span><input id="xs-int-mhz" style="max-width:120px" onchange="xsRegle('intMhz', this.value)">
-          <button onclick="xsRegle('intMhz', mhz3(XS ? XS.intDefautKhz : 1245000))" title="23 cm, hors des parties partagées">1245</button></div>
+      <label class="petit" style="display:block;margin-top:4px"><input type="checkbox" id="xs-cw" onchange="xsRegle('cw', this.checked ? 1 : 0)"> indicatif en CW après l’image</label>
+      <div class="ligne"><button onclick="xsReception()" title="Le récepteur de l'onglet SDR calé sur cette émission : même fréquence, même modulation (NFM pour la FM, USB ou LSB pour la BLU) — pour s'écouter soi-même avec un autre SDR">Régler la réception SDR sur mon émission</button></div>
+      <div class="petit" id="xs-rec-msg"></div>
+    </div>
+    </details>
+    <details class="carte xc-plus sx-grp" id="sx-g-opt" name="sx-reglages"><summary>Affichage, alertes et enregistrements</summary>
+${EncartSstvJs.REGLAGE}    <div class="carte" id="so-carte">
+      <div class="t">Options SSTV</div>
+      <label class="petit" style="display:block;margin-top:0"><input type="checkbox" id="so-alerte" onchange="soReglage('alerte', this.checked ? 1 : 0)"> Prévenir quand une diapo manquante est attendue</label>
+      <div class="ligne" style="margin-top:2px"><span class="petit"><input id="so-avant" type="number" min="1" max="120" style="max-width:56px" onchange="soReglage('avant', +this.value || 15)"> min avant la diapo · aussi une diapo reçue avec une note sous <input id="so-note" type="number" min="0" max="100" style="max-width:56px" onchange="soReglage('note', +this.value || 0)"> (0 : seulement les manquantes)</span></div>
+      <div class="petit aide">D’après l’horaire des diapos de la série (Images › par diapo). Une seule alerte par passage, dans les alertes d’« Activités à venir » (coupées là : aucune) et dite à voix haute quand les annonces parlent.</div>
+      <div class="petit" id="so-prochaines"></div>
+      <label class="petit" style="display:block;margin-top:8px"><input type="checkbox" id="so-enreg" onchange="soReglage('enreg', this.checked ? 1 : 0)"> Enregistrer le son de chaque passage SSTV <span class="petit" id="so-enreg-etat"></span></label>
+      <div class="petit aide">Chaque passage du satellite de la série en cours, quand il est suivi et la SSTV décodée (de l’AOS à 30 s après le LOS). Les campagnes de l’auto-pilote ont leur case « Enregistrer », cochée par défaut. Chaque image note son enregistrement (pour la redécoder).</div>
+      <label class="petit" style="display:block;margin-top:8px" title="Le son que le décodeur SSTV reçoit (carte son, clé SDR, QO-100) est gardé dans enregistrements/, en tranches d’une heure au plus, comme un enregistrement de passage. Si un enregistrement de passage tourne déjà sur la carte, c’est lui qui sert : rien n’est doublé."><input type="checkbox" id="so-continu" onchange="soReglage('continu', this.checked ? 1 : 0)"> Toujours enregistrer le son pendant le décodage SSTV <span class="petit" id="so-continu-etat"></span></label>
+      <div class="petit aide">Une image passée sans être décodée n’est plus perdue : ses tops de synchro sont repérés (« SSTV non décodée ? ») et la zone se décode après coup. Environ 160 Mo par heure.</div>
+      <div class="ligne" style="margin-top:2px"><span class="petit">Garder ce son : <input id="so-continu-jours" type="number" min="0" max="3650" style="max-width:64px" onchange="soReglage('continu_jours', +this.value || 0)"> jours (0 : sans limite) · <input id="so-continu-go" type="number" min="0" style="max-width:76px" onchange="soReglage('continu_go', +this.value || 0)"> Go au plus (0 : sans limite)</span></div>
+      <div class="petit aide">Seuls les enregistrements faits ainsi sont effacés, les plus anciens d’abord, et jamais ceux qui portent une image, une marque « à garder », un contact du journal, ni un enregistrement de passage.</div>
+      <div class="ligne"><span class="petit" id="so-continu-bilan" style="flex:1"></span><button id="so-continu-purge" onclick="soContinuPurge()">Appliquer maintenant</button></div>
+      <div class="petit" id="so-continu-liste" style="max-height:150px;overflow:auto"></div>
+      <label class="petit" style="display:block;margin-top:8px" title="Un second décodeur SSTV, réservé au son du récepteur QO-100, continue quand le décodeur principal part sur un satellite (auto-pilote, source automatique, ou votre choix). Le principal garde la priorité ; jamais deux décodages du même son."><input type="checkbox" id="so-parallele" onchange="soReglage('parallele', this.checked ? 1 : 0)"> Garder QO-100 en parallèle pendant les passages</label>
+      <div class="petit aide">Ses images s’appellent QO-100, vont dans la même galerie et pas dans le journal du passage ; son son est gardé à part. Réception seule.</div>
+${CanauxSstvJs.REGLAGES}      <div class="ligne" style="margin-top:8px"><span class="petit">Garder les enregistrements SSTV : <input id="so-jours" type="number" min="0" max="3650" style="max-width:64px" onchange="soReglage('jours', +this.value || 0)"> jours (0 : toujours) · <input id="so-mo" type="number" min="0" style="max-width:76px" onchange="soReglage('mo', +this.value || 0)"> Mo au plus (0 : sans limite)</span></div>
+      <label class="petit" style="display:block;margin-top:2px"><input type="checkbox" id="so-journal" onchange="soReglage('journal', this.checked ? 1 : 0)"> Garder aussi ceux du journal des passages</label>
+      <div class="petit aide">Seuls les enregistrements de passages SSTV sont concernés. Jamais supprimés : ceux d’une image utilisée dans une planche ou marquée « à garder », ceux de moins d’un jour. Chaque suppression est notée dans enregistrements/retention-sons.log.</div>
+      <div class="ligne"><span class="petit" id="so-bilan" style="flex:1"></span><button id="so-appliquer" onclick="soRetention()">Appliquer maintenant</button></div>
+      <div class="ligne" style="margin-top:8px"><span class="petit">Image QSL</span><select id="so-dispo" style="flex:none" onchange="soReglage('dispo', this.value)"><option value="BANDEAU">bandeau dessous</option><option value="INCRUSTE">incrusté</option></select>
+        <label class="petit"><input type="checkbox" id="so-satme" onchange="soReglage('satme', this.checked ? 1 : 0)"> écrire « reçu avec SatMe »</label><label class="petit"><input type="checkbox" id="so-jpeg" onchange="soReglage('jpeg', this.checked ? 1 : 0)"> JPEG</label></div>
+      <div class="petit" id="so-station"></div>
+      <div class="ligne"><a class="bouton" id="so-pack-serie" href="api/sstv-options/ariss.zip?serie=1" onclick="viFichier(event, this)" title="La meilleure copie de chaque diapo de la série en cours, originale et QSL, et le résumé pour le formulaire ARISS">🏅 Pack ARISS de la série</a></div>
+      <div class="petit aide">Le pack : les images telles que reçues, leur QSL et un résumé (indicatif, locator, date et heure UTC, satellite, fréquence, mode, série, diapo, matériel du Montage) prêt pour <a href="https://ariss-usa.org/ARISS_SSTV/submit.php" target="_blank" rel="noopener noreferrer">le formulaire de la galerie ARISS</a>. Rien n’est envoyé : le formulaire demande l’image originale, sans texte ajouté.</div>
+    </div>
+    </details>
+    <details class="carte xc-plus sx-grp" id="sx-g-coul" name="sx-reglages"><summary>Couleurs, IA et textes des images</summary>
+    <div class="carte" id="so-couleur-carte" hidden>
+      <div class="t">Couleurs et IA</div>
+      <label class="petit" style="display:block;margin-top:0" title="Chaque image sans réglage à elle : sa version aux couleurs corrigées est montrée dans la visionneuse et utilisée par les planches et le site web. L’image reçue n’est jamais modifiée."><input type="checkbox" id="so-couleur" onchange="soReglage('couleur', this.checked ? 1 : 0)"> Corriger les couleurs de chaque image <span class="petit aide-texte">(par défaut ; chaque image a aussi son réglage dans la visionneuse)</span></label>
+      <div class="ligne" style="margin-top:2px"><span class="petit">Étapes :</span>
+        <label class="petit" title="La couleur que partagent les zones neutres claires et sombres (un écart d’accord la donne à toute l’image)"><input type="checkbox" id="so-c_dominante" onchange="soReglage('c_dominante', this.checked ? 1 : 0)"> dominante</label>
+        <label class="petit" title="La couleur recalée sur les bords de l’image (Robot 36, PD)"><input type="checkbox" id="so-c_chroma" onchange="soReglage('c_chroma', this.checked ? 1 : 0)"> couleur décalée</label>
+        <label class="petit" title="Noir et blanc étirés quand les deux restent en deçà (jamais plus de ×1,6)"><input type="checkbox" id="so-c_niveaux" onchange="soReglage('c_niveaux', this.checked ? 1 : 0)"> niveaux</label>
+        <label class="petit" title="Des couleurs délavées ravivées (jamais plus de ×1,5)"><input type="checkbox" id="so-c_saturation" onchange="soReglage('c_saturation', this.checked ? 1 : 0)"> saturation</label></div>
+      <div class="petit aide">Tout est mesuré sur l’image (visionneuse › 📊 Analyse) et corrigé d’une même règle pour tous les pixels : rien n’est inventé, une étape dont la mesure n’est pas nette n’est pas appliquée. Une version à part dans corrigees/ ; le pack ARISS prend toujours l’image reçue.</div>
+      <div class="t" style="margin-top:10px">Numéro des diapos <b class="badge-ia">IA</b> <span class="petit" style="font-weight:400">lecture de secours, locale</span></div>
+      <div class="petit" id="so-lec-etat"></div>
+      <label class="petit" style="display:block;margin-top:6px" title="Quand les gabarits ne lisent pas le numéro d’une diapo, un modèle de vision tourne sur ce poste (Ollama), une image à la fois, en arrière-plan et à basse priorité, jamais pendant le décodage ; sa lecture n’est crue que si elle colle à l’horaire ou à une autre lecture. Rien ne sort de ce poste. S’active tout seul quand Ollama et le modèle sont trouvés."><input type="checkbox" id="so-lec-on" onchange="soLecRegle('coupe=' + (this.checked ? 0 : 1))"> <b>Lecture du numéro par IA locale (Ollama)</b> <span class="petit aide-texte">(automatique si Ollama et le modèle sont là)</span></label>
+      <div class="ligne" style="margin-top:2px"><label class="petit">Adresse <input id="so-lec-url" style="max-width:210px" onchange="soLecRegle('url=' + enc(this.value))"></label> <label class="petit">Modèle <input id="so-lec-mod" style="max-width:140px" onchange="soLecRegle('modele=' + enc(this.value))"></label></div>
+      <div id="so-lec-install"></div>
+      <div class="petit aide-texte">Ollama et le modèle s’installent ci-dessus en un clic (ou à la main : <code>ollama pull qwen2.5vl:7b</code>, reconnu tout seul). Les gabarits de numéros appris par ce poste restent privés ; <a href="#" onclick="soLecOublie(); return false">tout oublier</a>.</div>
+      <div class="ligne"><button onclick="soLecHistorique()" title="D’origine, seules les images des dernières 24 h de la série en cours sont lues par l’IA. Ce bouton y ajoute les images plus anciennes dont le numéro n’est pas lu ; elles ne sont lues que lorsque rien n’est en ondes.">Relire l’historique</button> <span class="petit" id="so-lec-hist"></span></div>
+      <div class="t" style="margin-top:10px">Textes des images <span class="petit" style="font-weight:400">indicatifs, locators, lus sur ce poste</span></div>
+      <div class="petit" id="so-lus-etat"></div>
+      <div id="so-lus-barre-f" style="height:6px;background:#0E1720;border-radius:3px;margin-top:6px;overflow:hidden" hidden><div id="so-lus-barre" style="height:100%;width:0;background:var(--cyan)"></div></div>
+      <label class="petit" id="so-lus-on-l" hidden title="Quelques secondes après chaque image, en arrière-plan : qui l’a envoyée, à qui, le locator, le report et le texte. Un « ? » marque un indicatif seulement probable. Rien ne sort de ce poste."><input type="checkbox" id="so-lus-on" onchange="soLus('actif?on=' + (this.checked ? 1 : 0))"> <b>Lire chaque image reçue</b></label>
+      <div class="ligne"><button class="primaire" id="so-lus-installer" onclick="soLus('installer')">Installer</button><button id="so-lus-relire" onclick="soLus('relire')" hidden title="Toutes les images de la galerie pas encore lues, quand rien n’arrive">Lire les images déjà reçues</button><button id="so-lus-arreter" onclick="soLus('arreter')" hidden>Arrêter</button><button id="so-lus-supprimer" onclick="soLusSupprime()" hidden>Supprimer</button></div>
+      <div class="t" style="margin-top:10px">Débruitage <b class="badge-ia">IA</b> <span class="petit" style="font-weight:400">facultatif, jamais d’origine</span></div>
+      <div class="petit" id="so-ia-etat"></div>
+      <div id="so-ia-barre-f" style="height:6px;background:#0E1720;border-radius:3px;margin-top:6px;overflow:hidden" hidden><div id="so-ia-barre" style="height:100%;width:0;background:var(--cyan)"></div></div>
+      <div class="ligne"><button class="primaire" id="so-ia-installer" onclick="soIaInstalle()">Installer</button><button id="so-ia-supprimer" onclick="soIaSupprime()" hidden>Supprimer</button></div>
+      <div id="so-ia-reglages" hidden>
+      <label class="petit" style="display:block;margin-top:8px" title="Chaque image reçue en direct passe par l’IA toute seule, en arrière-plan, une à la fois, sur un fil de basse priorité : le décodage et l’auto-pilote n’attendent jamais. Elle est alors marquée « IA » partout, comme cochée à la main ; une image décochée dans la visionneuse reste sans. L’image reçue n’est jamais modifiée."><input type="checkbox" id="so-ia_auto" onchange="soReglage('ia_auto', this.checked ? 1 : 0)"> <b>Débruitage IA automatique</b> <span class="petit aide-texte">(décoché d’origine ; les images reçues à partir de maintenant)</span></label>
+      <div class="ligne" style="margin-top:2px"><label class="petit" title="Une image propre n’est pas touchée. Le bruit est celui de 📊 Analyse (visionneuse) : l’écart type de la luminance, en niveaux. Sur 215 images de l’ISS : médiane 4 ; sous 5 la note moyenne est de 80 à 85, à partir de 5 de 65."><input type="checkbox" id="so-ia_seuil_on" onchange="soReglage('ia_seuil_on', this.checked ? 1 : 0)"> seulement si le bruit atteint</label>
+        <input id="so-ia_seuil" type="number" min="0" max="30" step="0.5" style="max-width:64px" onchange="soReglage('ia_seuil', this.value)"> <span class="petit">niveaux (σ de la luminance, comme 📊 Analyse › Bruit)</span></div>
+      <div class="petit" id="so-ia-auto-etat"></div>
+      <label class="petit" style="display:block;margin-top:8px" title="Décoché d’origine : aucune mention « IA » sur les images. Coché, une image passée par l’IA porte « IA » partout : badge de la galerie et de la visionneuse, planches exportées (PNG, PDF, planche web, partage : légende, coin, texte du traitement) et site web. Les informations enregistrées de l’image gardent toujours l’indication ; la mention reste alors à votre charge si vous la coupez."><input type="checkbox" id="so-mention_ia" onchange="soReglage('mention_ia', this.checked ? 1 : 0)"> <b>Mentionner « IA » sur les images</b> <span class="petit aide-texte">(décoché d’origine ; galerie, visionneuse, planches et site web ; ne change pas les données de l’image)</span></label>
+      <div class="ligne" style="margin-top:8px"><span class="petit" title="L’image débruitée mêlée à l’image d’avant : 100 % l’IA seule, 50 % moitié-moitié (un grain plus naturel), 0 % rien">Force</span>
+        <input type="range" id="so-ia_force" min="0" max="100" step="5" style="width:140px" oninput="txt('so-ia_force-v', this.value + ' %')" onchange="soReglage('ia_force', this.value)"><span class="petit" id="so-ia_force-v" style="min-width:40px"></span>
+        <span class="petit">Ordre</span><select id="so-ia_avant" style="flex:none" onchange="soReglage('ia_avant', this.value)" title="Avec « Couleurs corrigées » : l’IA après (les couleurs mesurées sur l’image reçue), ou avant (mesurées sur l’image débruitée, plus nette)"><option value="0">après les couleurs</option><option value="1">avant les couleurs</option></select></div>
+      <div class="ligne"><span class="petit" title="Le modèle lisse l’image en la débruitant : un masque flou doux (rayon 1 px) redonne du contraste aux bords, après l’IA. 100 % : le masque essayé sur 13 images ; 80 % d’origine ; 0 % : désactivé. C’est une retouche de l’IA, jamais appliquée à l’image reçue. Changer ce réglage refait les versions IA.">Netteté après IA</span>
+        <input type="range" id="so-ia_nettete" min="0" max="150" step="10" style="width:140px" oninput="txt('so-ia_nettete-v', this.value + ' %')" onchange="soReglage('ia_nettete', this.value)"><span class="petit" id="so-ia_nettete-v" style="min-width:40px"></span></div>
+      <div class="ligne"><span class="petit" title="Le côté d’une tuile au plus : une image plus grande est découpée. Plus petit : moins de mémoire, plus de temps. 640 : toute image SSTV jusqu’au PD 120 en une seule tuile">Tuiles</span><select id="so-ia_tuile" style="flex:none" onchange="soReglage('ia_tuile', this.value)"></select>
+        <span class="petit" title="Le chevauchement des tuiles, fondu : plus large, des raccords moins visibles">recouvrement</span><select id="so-ia_recouvrement" style="flex:none" onchange="soReglage('ia_recouvrement', this.value)"></select>
+        <span class="petit" title="Les fils du processeur pour l’IA. Automatique : la moitié, 8 au plus (l’autre moitié pour le reste de la station)">fils de calcul</span><select id="so-ia_fils" style="flex:none" onchange="soReglage('ia_fils', this.value)"></select></div>
+      <div class="petit aide">Sur le processeur seulement : l’ONNX Runtime téléchargé est sa version processeur (une carte graphique en demanderait une autre, bien plus lourde). Un réglage changé refait les versions IA quand on les redemande ; il vaut pour l’IA automatique comme pour celle cochée à la main.</div>
+      <div class="ligne" style="margin-top:8px"><span class="petit"><b>Tester sur une image</b></span><select id="so-ia-essai-nom" style="flex:1;min-width:160px"></select><button id="so-ia-essai-b-l" onclick="soIaEssai()" title="L’image choisie sans et avec l’IA, avec les réglages ci-dessus (ses couleurs comme elle les a) : rien n’est gardé dans la galerie">Tester</button></div>
+      <div class="petit" id="so-ia-essai-etat"></div>
+      <div id="so-ia-essai-zone" hidden><div id="so-ia-essai-cadre"><img id="so-ia-essai-a" alt="Avant"><img id="so-ia-essai-b" alt="Après"><div id="so-ia-essai-trait"></div>
+        <span class="vi-etiq" style="left:6px">Avant</span><span class="vi-etiq" style="right:6px">Après · <b class="badge-ia">IA</b></span></div>
+        <div><input type="range" id="so-ia-essai-curseur" min="0" max="100" value="50" style="width:200px" oninput="soIaEssaiCurseur()"></div></div>
       </div>
-      <div class="avert" id="xs-refus" style="color:var(--rose)"></div>
-      <div class="avert" id="xs-avert"></div>
-      <div class="ligne e-boutons"><button class="emettre" id="xs-go" onclick="xsEmettre()">ÉMETTRE</button>
-        <button class="arret-tx" id="xs-stop" onclick="xsArrete()">ARRÊT</button>
-        <button onclick="xsReception()" title="Le récepteur de l'onglet SDR calé sur cette émission : même fréquence, même modulation (NFM pour la FM, USB ou LSB pour la BLU) — pour s'écouter soi-même avec un autre SDR">Régler la réception</button></div>
-      <div style="height:8px;background:#0E1720;border-radius:4px;margin-top:8px;overflow:hidden"><div id="xs-barre" style="height:100%;width:0;background:#C62828"></div></div>
-      <div class="petit" id="xs-boucle" style="margin-top:6px;line-height:1.6"></div>
-      <div class="etat" id="xs-msg"></div>
+      <div class="petit aide">Un réseau appris qui retire le bruit d’une image : cochez « IA » dans la visionneuse, image par image, ou « Débruitage IA automatique » ci-dessus. Il dessine ce qu’il croit voir : une image passée par l’IA n’est marquée « IA » que si vous cochez « Mentionner « IA » sur les images » (galerie, visionneuse, planches, site web), jamais dans le pack ARISS ; votre site reçoit sa version IA seulement si vous le choisissez (Réglages › Envoyer vers un site web).
+        Modèle : <a href="https://github.com/cszn/SCUNet" target="_blank" rel="noopener noreferrer">SCUNet</a> (K. Zhang et al., 2022), poids « real-PSNR » sous licence Apache-2.0, en ONNX (<a href="https://huggingface.co/Heliosoph/scunet-onnx" target="_blank" rel="noopener noreferrer">Heliosoph/scunet-onnx</a>), exécuté sur le processeur par ONNX Runtime (Microsoft, licence MIT). Rien n’est fourni avec SatMe-PC : téléchargé au clic dans ia/ (environ 170 Mo), chaque fichier vérifié (SHA-256). 2 à 3 s par image de 320×256, 8 s pour un PD 120.</div>
     </div>
+    </details>
+    <details class="carte xc-plus sx-grp" id="sx-g-redec" name="sx-reglages"><summary>Décoder un enregistrement</summary>
+    <div class="carte" id="sstv-redec-carte">
+      <div class="t">Décoder un enregistrement</div>
+      <div class="petit aide">Repasse un enregistrement du PC dans le décodeur (avec le mode imposé (Réception) et le décodage continu choisis). Les images retrouvent l'heure de leur réception.</div>
+      <div class="ligne"><select id="sstv-enreg" style="flex:1"></select><button class="primaire" id="sstv-redec" onclick="post('api/sstv/redecode?nom=' + enc(g('sstv-enreg').value))">⟳ Décoder</button>
+        <button id="sstv-annule" hidden onclick="post('api/sstv/annule')">Annuler</button></div>
+      <div style="height:6px;background:#0E1720;border-radius:3px;margin-top:6px;overflow:hidden"><div id="sstv-redec-barre" style="height:100%;width:0;background:var(--cyan)"></div></div>
+      <div class="petit" id="sstv-redec-etat"></div>
     </div>
-    <div class="st-pan" id="sx-p-mire">
+    </details>
+    <details class="carte xc-plus sx-grp" id="sx-g-mire" name="sx-reglages"><summary>Mire SSTV par le son (essais)</summary>
+    <div id="sx-p-mire">
     <div class="carte" id="mi-carte" hidden>
       <div class="t">Mire SSTV</div>
       <div class="petit aide">Une image de référence envoyée en SSTV, pour éprouver un décodeur sans satellite : celui de ce PC, d'un téléphone, ou toute une chaîne radio. Rien n'est émis : le son part sur la sortie choisie.</div>
@@ -3114,7 +3389,34 @@ ${SstvQo100Js.LIGNE_SSTV}      <div class="ligne"><span class="petit">Mode</span
       <div class="etat" id="mi-etat"></div>
     </div>
     </div>
-    <div class="st-pan" id="sx-p-img">
+    </details>
+    </div>
+    <div class="st-pan" id="sx-p-info">
+    <div id="xc-rx">
+  <div class="carte sx-etat" id="sx-etat">
+${SstvSpectreJs.HTML}      <div class="sx-chreg" title="Les chutes audio des quatre places : les mêmes réglages pour toutes (gardés sur ce navigateur)"><span>Chutes audio</span>
+        <label>Contraste <input type="range" min="0" max="100" id="sx-ch-contraste" oninput="sxChRegle()"></label>
+        <label>Plancher <input type="range" min="-10" max="20" step="1" id="sx-ch-plancher" oninput="sxChRegle()"></label></div>
+      <div class="sx-repos" id="sx-repos">
+${SstvQo100Js.carteParallele("sstv")}      </div>
+${CanauxSstvJs.GRAND}${CanauxSstvJs.rangee("sstv")}      <div class="pq" id="pq-sstv" data-pq="sstv" hidden></div>
+      <div class="ligne" id="sstv-repare-l" hidden style="margin-top:4px"><button class="primaire repare" id="sstv-repare" style="margin-left:0" onclick="hsRepare()"></button></div>
+      <div class="ligne" style="margin-top:6px"><span class="petit" style="min-width:52px">Niveau</span>
+        <div style="flex:1;height:8px;background:#0E1720;border-radius:4px;overflow:hidden"><div id="sstv-niveau" style="height:100%;width:0;background:var(--vert)"></div></div>
+        <span class="petit" id="sstv-source-active" style="min-width:120px;text-align:right"></span></div>
+      <div class="etat" id="sstv-etat"></div>
+      <div id="sq" hidden title="Qualité de réception : mesurée sur le son reçu, sans rien changer à l’image décodée">
+        <div class="ligne" style="margin-top:6px"><span class="petit" style="min-width:52px">Son</span>
+          <div style="flex:1;height:8px;background:#0E1720;border-radius:4px;overflow:hidden;position:relative"><div id="sq-vu" style="height:100%;width:0;background:var(--vert)"></div><div id="sq-crete" style="position:absolute;top:0;width:2px;height:100%;background:#E8EEF3;left:0"></div></div>
+          <span class="petit" id="sq-db" style="min-width:120px;text-align:right"></span></div>
+        <div class="petit" id="sq-avis"></div>
+        <canvas id="sq-lignes" width="600" height="26" style="width:100%;height:26px;background:#0E1720;border-radius:6px;margin-top:4px" title="Chaque ligne de l’image en cours : vert nette, ambre bruitée, rouge synchro perdue"></canvas>
+        <div class="ligne" style="margin-top:2px"><span class="petit" id="sq-snr" style="flex:1"></span><span class="val" id="sq-note" title="La note que l’image aura dans le classement, estimée sur ses lignes reçues (à 4 points près d’habitude)"></span></div>
+      </div>
+      <div class="ligne rec-l"><button class="rouge rec-b" onclick="enregistre()" title="Le son du passage, en WAV (touche E)">● Enregistrer le son</button><span class="val rec-d"></span><span class="petit rec-m"></span></div>
+  </div>
+    </div>
+${EncartSstvJs.HTML}${CockpitSstvJs.INFOS}    <details class="carte xc-plus" id="sx-p-img"><summary>Toutes les images reçues</summary>
     <div id="gal-slot-sstv">
     <div id="gal">
     <div class="carte" id="cl-serie" hidden>
@@ -3137,6 +3439,7 @@ ${SstvQo100Js.LIGNE_SSTV}      <div class="ligne"><span class="petit">Mode</span
       <div class="ligne" style="margin-top:0"><select id="i-filtre" style="flex:none" onchange="imagesVus = ''; clVu = ''; rendSon()"><option value="">tous les satellites</option></select>
         <select id="i-vue" style="flex:none" onchange="imagesVus = ''; clVu = ''; try { localStorage.setItem('satme-sstv-vue', this.value) } catch (x) {} rendSon()" title="Par diapo : les copies d’une même diapo ensemble, la mieux notée d’abord (note 0–100 : bruit, lignes abîmées, image incomplète, glissements)">
           <option value="diapo">par diapo</option><option value="">par réception</option></select>
+        <input type="search" id="i-cherche" style="flex:none;width:185px" placeholder="indicatif, locator, mot" oninput="imagesVus = ''; rendSon()" title="Cherche dans ce qui est écrit sur les images (SSTV › Réglages › Textes des images)">
         <span class="petit" id="cl-calcul"></span>
         <span id="cl-therm" class="petit" style="display:none;align-items:center;gap:6px" title="Où en est l’analyse : la mesure des images, puis la lecture des numéros par l’IA locale"><span style="display:inline-block;width:130px;height:8px;border-radius:4px;background:rgba(128,128,128,.3);overflow:hidden"><i id="cl-therm-b" style="display:block;height:100%;width:0;background:#3aa37a;transition:width .6s"></i></span><span id="cl-therm-t"></span></span>
         <button id="cl-relance" onclick="clRelance(event)" title="Mesurer à nouveau chaque image, relire le numéro au bas des diapos et refaire les groupes. Les numéros et groupes donnés à la main sont gardés (Maj+clic : les oublier aussi).">⟳ Relancer l’analyse</button>
@@ -3148,91 +3451,14 @@ ${SstvQo100Js.LIGNE_SSTV}      <div class="ligne"><span class="petit">Mode</span
     </div>
     </div>
     </div>
-    </div>
-    <div class="st-pan" id="sx-p-reg">
-    <div class="carte">
-      <div class="t">Décodage</div>
-      <label class="petit" style="display:block;margin-top:0" title="Décodage continu : démarre une image sur ses tops de synchronisation, même sans en-tête (mode reconnu à la durée des lignes)"><input type="checkbox" id="sstv-continu" onchange="post('api/sstv/reglage?continu=' + (this.checked ? 1 : 0))"> Décodage continu <span class="plus" aria-hidden="true">…</span></label>
-      <label class="petit" style="display:block;margin-top:4px" title="Un en-tête (VIS) abîmé avec un seul bit faux est réparé, et gardé seulement si le mode obtenu est un de ceux que ce satellite envoie (tableau ci-dessous). Sans tableau pour le satellite : refusé comme avant."><input type="checkbox" id="sstv-vis" onchange="post('api/sstv/reglage?visCorrection=' + (this.checked ? 1 : 0))"> Réparer un en-tête abîmé si le mode est attendu pour ce satellite</label>
-      <details class="petit" style="margin:2px 0 0 22px"><summary style="cursor:pointer">Modes attendus par satellite</summary><div id="sstv-attendus"></div></details>
-      <div class="petit" id="sstv-vis-note" style="margin-left:22px"></div>
-      <label class="petit" style="display:block;margin-top:4px" title="Si la carte son écoutée reste sous −60 dBFS pendant 10 s, un bandeau prévient (souvent le périphérique par défaut du système, pas l'interface audio de la radio). Il n'empêche rien."><input type="checkbox" id="so-alerte-muette" onchange="post('api/son/options?alerteMuette=' + (this.checked ? 1 : 0))"> Prévenir si la carte son est muette (crête sous −60 dBFS pendant 10 s)</label>
-      <label class="petit" style="display:block;margin-top:4px"><input type="checkbox" id="sstv-nettoyage" onchange="post('api/sstv/reglage?nettoyage=' + (this.checked ? 1 : 0))"> Nettoyer les images : répare les lignes et les traits perdus dans le bruit</label>
-      <label class="petit" style="display:block;margin-top:4px" title="Le son est filtré entre 1000 et 2500 Hz avant d’être démodulé : tous les tons SSTV (synchro 1200 Hz à blanc 2300 Hz) y sont, le bruit de part et d’autre (grondement, souffle de la radio) est coupé. Mesuré sur les enregistrements de la station : au re-décodage 194 images, note moyenne 86,0 → 87,1, les images faibles (sous 70) 48 → 53 ; en direct 168 images, 85,6 → 87,2, aucune ne perd plus de 3 points. Ne touche jamais l’image reçue ni les décodeurs SSDV/GENESIS ; décoché, le son est décodé tel quel (un peu plus net sur un signal parfait, plus bruité sur un signal faible)"><input type="checkbox" id="so-bande" onchange="soReglage('bande', this.checked ? 1 : 0)"> Filtre passe-bande du son SSTV <span class="petit aide-texte">(1000–2500 Hz, en direct et au re-décodage ; coché d’origine)</span></label>
-      <label class="petit" style="display:block;margin-top:4px" title="À la fin de chaque image, son propre son est décodé à nouveau en entier, en arrière-plan, puis corrigé ; la version corrigée est gardée à côté (corrigees/) seulement si sa note est meilleure, l’image reçue n’est jamais modifiée"><input type="checkbox" id="so-redecode" onchange="soReglage('redecode', this.checked ? 1 : 0)"> Re-décoder chaque image à la fin <span class="petit aide-texte">(version corrigée gardée si meilleure)</span></label>
-    </div>
-${EncartSstvJs.REGLAGE}    <div class="carte" id="so-carte">
-      <div class="t">Options SSTV</div>
-      <label class="petit" style="display:block;margin-top:0"><input type="checkbox" id="so-alerte" onchange="soReglage('alerte', this.checked ? 1 : 0)"> Prévenir quand une diapo manquante est attendue</label>
-      <div class="ligne" style="margin-top:2px"><span class="petit"><input id="so-avant" type="number" min="1" max="120" style="max-width:56px" onchange="soReglage('avant', +this.value || 15)"> min avant la diapo · aussi une diapo reçue avec une note sous <input id="so-note" type="number" min="0" max="100" style="max-width:56px" onchange="soReglage('note', +this.value || 0)"> (0 : seulement les manquantes)</span></div>
-      <div class="petit aide">D’après l’horaire des diapos de la série (Images › par diapo). Une seule alerte par passage, dans les alertes d’« Activités à venir » (coupées là : aucune) et dite à voix haute quand les annonces parlent.</div>
-      <div class="petit" id="so-prochaines"></div>
-      <label class="petit" style="display:block;margin-top:8px"><input type="checkbox" id="so-enreg" onchange="soReglage('enreg', this.checked ? 1 : 0)"> Enregistrer le son de chaque passage SSTV <span class="petit" id="so-enreg-etat"></span></label>
-      <div class="petit aide">Chaque passage du satellite de la série en cours, quand il est suivi et la SSTV décodée (de l’AOS à 30 s après le LOS). Les campagnes de l’auto-pilote ont leur case « Enregistrer », cochée par défaut. Chaque image note son enregistrement (pour la redécoder).</div>
-      <div class="ligne" style="margin-top:8px"><span class="petit">Garder les enregistrements SSTV : <input id="so-jours" type="number" min="0" max="3650" style="max-width:64px" onchange="soReglage('jours', +this.value || 0)"> jours (0 : toujours) · <input id="so-mo" type="number" min="0" style="max-width:76px" onchange="soReglage('mo', +this.value || 0)"> Mo au plus (0 : sans limite)</span></div>
-      <label class="petit" style="display:block;margin-top:2px"><input type="checkbox" id="so-journal" onchange="soReglage('journal', this.checked ? 1 : 0)"> Garder aussi ceux du journal des passages</label>
-      <div class="petit aide">Seuls les enregistrements de passages SSTV sont concernés. Jamais supprimés : ceux d’une image utilisée dans une planche ou marquée « à garder », ceux de moins d’un jour. Chaque suppression est notée dans enregistrements/retention-sons.log.</div>
-      <div class="ligne"><span class="petit" id="so-bilan" style="flex:1"></span><button id="so-appliquer" onclick="soRetention()">Appliquer maintenant</button></div>
-      <div class="ligne" style="margin-top:8px"><span class="petit">Image QSL</span><select id="so-dispo" style="flex:none" onchange="soReglage('dispo', this.value)"><option value="BANDEAU">bandeau dessous</option><option value="INCRUSTE">incrusté</option></select>
-        <label class="petit"><input type="checkbox" id="so-satme" onchange="soReglage('satme', this.checked ? 1 : 0)"> écrire « reçu avec SatMe »</label><label class="petit"><input type="checkbox" id="so-jpeg" onchange="soReglage('jpeg', this.checked ? 1 : 0)"> JPEG</label></div>
-      <div class="petit" id="so-station"></div>
-      <div class="ligne"><a class="bouton" id="so-pack-serie" href="api/sstv-options/ariss.zip?serie=1" onclick="viFichier(event, this)" title="La meilleure copie de chaque diapo de la série en cours, originale et QSL, et le résumé pour le formulaire ARISS">🏅 Pack ARISS de la série</a></div>
-      <div class="petit aide">Le pack : les images telles que reçues, leur QSL et un résumé (indicatif, locator, date et heure UTC, satellite, fréquence, mode, série, diapo, matériel du Montage) prêt pour <a href="https://ariss-usa.org/ARISS_SSTV/submit.php" target="_blank" rel="noopener noreferrer">le formulaire de la galerie ARISS</a>. Rien n’est envoyé : le formulaire demande l’image originale, sans texte ajouté.</div>
-    </div>
-    <div class="carte" id="so-couleur-carte" hidden>
-      <div class="t">Couleurs et IA</div>
-      <label class="petit" style="display:block;margin-top:0" title="Chaque image sans réglage à elle : sa version aux couleurs corrigées est montrée dans la visionneuse et utilisée par les planches et le site web. L’image reçue n’est jamais modifiée."><input type="checkbox" id="so-couleur" onchange="soReglage('couleur', this.checked ? 1 : 0)"> Corriger les couleurs de chaque image <span class="petit aide-texte">(par défaut ; chaque image a aussi son réglage dans la visionneuse)</span></label>
-      <div class="ligne" style="margin-top:2px"><span class="petit">Étapes :</span>
-        <label class="petit" title="La couleur que partagent les zones neutres claires et sombres (un écart d’accord la donne à toute l’image)"><input type="checkbox" id="so-c_dominante" onchange="soReglage('c_dominante', this.checked ? 1 : 0)"> dominante</label>
-        <label class="petit" title="La couleur recalée sur les bords de l’image (Robot 36, PD)"><input type="checkbox" id="so-c_chroma" onchange="soReglage('c_chroma', this.checked ? 1 : 0)"> couleur décalée</label>
-        <label class="petit" title="Noir et blanc étirés quand les deux restent en deçà (jamais plus de ×1,6)"><input type="checkbox" id="so-c_niveaux" onchange="soReglage('c_niveaux', this.checked ? 1 : 0)"> niveaux</label>
-        <label class="petit" title="Des couleurs délavées ravivées (jamais plus de ×1,5)"><input type="checkbox" id="so-c_saturation" onchange="soReglage('c_saturation', this.checked ? 1 : 0)"> saturation</label></div>
-      <div class="petit aide">Tout est mesuré sur l’image (visionneuse › 📊 Analyse) et corrigé d’une même règle pour tous les pixels : rien n’est inventé, une étape dont la mesure n’est pas nette n’est pas appliquée. Une version à part dans corrigees/ ; le pack ARISS prend toujours l’image reçue.</div>
-      <div class="t" style="margin-top:10px">Numéro des diapos <b class="badge-ia">IA</b> <span class="petit" style="font-weight:400">lecture de secours, locale</span></div>
-      <div class="petit" id="so-lec-etat"></div>
-      <label class="petit" style="display:block;margin-top:6px" title="Quand les gabarits ne lisent pas le numéro d’une diapo, un modèle de vision tourne sur ce poste (Ollama), une image à la fois, en arrière-plan et à basse priorité, jamais pendant le décodage ; sa lecture n’est crue que si elle colle à l’horaire ou à une autre lecture. Rien ne sort de ce poste. S’active tout seul quand Ollama et le modèle sont trouvés."><input type="checkbox" id="so-lec-on" onchange="soLecRegle('coupe=' + (this.checked ? 0 : 1))"> <b>Lecture du numéro par IA locale (Ollama)</b> <span class="petit aide-texte">(automatique si Ollama et le modèle sont là)</span></label>
-      <div class="ligne" style="margin-top:2px"><label class="petit">Adresse <input id="so-lec-url" style="max-width:210px" onchange="soLecRegle('url=' + enc(this.value))"></label> <label class="petit">Modèle <input id="so-lec-mod" style="max-width:140px" onchange="soLecRegle('modele=' + enc(this.value))"></label></div>
-      <div id="so-lec-install"></div>
-      <div class="petit aide-texte">Ollama et le modèle s’installent ci-dessus en un clic (ou à la main : <code>ollama pull qwen2.5vl:7b</code>, reconnu tout seul). Les gabarits de numéros appris par ce poste restent privés ; <a href="#" onclick="soLecOublie(); return false">tout oublier</a>.</div>
-      <div class="ligne"><button onclick="soLecHistorique()" title="D’origine, seules les images des dernières 24 h de la série en cours sont lues par l’IA. Ce bouton y ajoute les images plus anciennes dont le numéro n’est pas lu ; elles ne sont lues que lorsque rien n’est en ondes.">Relire l’historique</button> <span class="petit" id="so-lec-hist"></span></div>
-      <div class="t" style="margin-top:10px">Débruitage <b class="badge-ia">IA</b> <span class="petit" style="font-weight:400">facultatif, jamais d’origine</span></div>
-      <div class="petit" id="so-ia-etat"></div>
-      <div id="so-ia-barre-f" style="height:6px;background:#0E1720;border-radius:3px;margin-top:6px;overflow:hidden" hidden><div id="so-ia-barre" style="height:100%;width:0;background:var(--cyan)"></div></div>
-      <div class="ligne"><button class="primaire" id="so-ia-installer" onclick="soIaInstalle()">Installer</button><button id="so-ia-supprimer" onclick="soIaSupprime()" hidden>Supprimer</button></div>
-      <div id="so-ia-reglages" hidden>
-      <label class="petit" style="display:block;margin-top:8px" title="Chaque image reçue en direct passe par l’IA toute seule, en arrière-plan, une à la fois, sur un fil de basse priorité : le décodage et l’auto-pilote n’attendent jamais. Elle est alors marquée « IA » partout, comme cochée à la main ; une image décochée dans la visionneuse reste sans. L’image reçue n’est jamais modifiée."><input type="checkbox" id="so-ia_auto" onchange="soReglage('ia_auto', this.checked ? 1 : 0)"> <b>Débruitage IA automatique</b> <span class="petit aide-texte">(décoché d’origine ; les images reçues à partir de maintenant)</span></label>
-      <div class="ligne" style="margin-top:2px"><label class="petit" title="Une image propre n’est pas touchée. Le bruit est celui de 📊 Analyse (visionneuse) : l’écart type de la luminance, en niveaux. Sur 215 images de l’ISS : médiane 4 ; sous 5 la note moyenne est de 80 à 85, à partir de 5 de 65."><input type="checkbox" id="so-ia_seuil_on" onchange="soReglage('ia_seuil_on', this.checked ? 1 : 0)"> seulement si le bruit atteint</label>
-        <input id="so-ia_seuil" type="number" min="0" max="30" step="0.5" style="max-width:64px" onchange="soReglage('ia_seuil', this.value)"> <span class="petit">niveaux (σ de la luminance, comme 📊 Analyse › Bruit)</span></div>
-      <div class="petit" id="so-ia-auto-etat"></div>
-      <label class="petit" style="display:block;margin-top:8px" title="Coché d’origine : une image passée par l’IA porte « IA » sur les planches (légende, coin, texte du traitement). Décoché, les planches exportées (PNG, PDF, planche web, partage) n’écrivent plus « IA » ; le badge « IA » de la galerie et les informations enregistrées de l’image restent, et la mention reste à votre charge."><input type="checkbox" id="so-mention_ia" onchange="soReglage('mention_ia', this.checked ? 1 : 0)"> <b>Mentionner « IA » sur les planches</b> <span class="petit aide-texte">(coché d’origine ; ne change ni la galerie ni les données de l’image)</span></label>
-      <div class="ligne" style="margin-top:8px"><span class="petit" title="L’image débruitée mêlée à l’image d’avant : 100 % l’IA seule, 50 % moitié-moitié (un grain plus naturel), 0 % rien">Force</span>
-        <input type="range" id="so-ia_force" min="0" max="100" step="5" style="width:140px" oninput="txt('so-ia_force-v', this.value + ' %')" onchange="soReglage('ia_force', this.value)"><span class="petit" id="so-ia_force-v" style="min-width:40px"></span>
-        <span class="petit">Ordre</span><select id="so-ia_avant" style="flex:none" onchange="soReglage('ia_avant', this.value)" title="Avec « Couleurs corrigées » : l’IA après (les couleurs mesurées sur l’image reçue), ou avant (mesurées sur l’image débruitée, plus nette)"><option value="0">après les couleurs</option><option value="1">avant les couleurs</option></select></div>
-      <div class="ligne"><span class="petit" title="Le modèle lisse l’image en la débruitant : un masque flou doux (rayon 1 px) redonne du contraste aux bords, après l’IA. 100 % : le masque essayé sur 13 images ; 80 % d’origine ; 0 % : désactivé. L’image reste étiquetée « IA » : c’est une retouche de l’IA, jamais appliquée à l’image reçue. Changer ce réglage refait les versions IA.">Netteté après IA</span>
-        <input type="range" id="so-ia_nettete" min="0" max="150" step="10" style="width:140px" oninput="txt('so-ia_nettete-v', this.value + ' %')" onchange="soReglage('ia_nettete', this.value)"><span class="petit" id="so-ia_nettete-v" style="min-width:40px"></span></div>
-      <div class="ligne"><span class="petit" title="Le côté d’une tuile au plus : une image plus grande est découpée. Plus petit : moins de mémoire, plus de temps. 640 : toute image SSTV jusqu’au PD 120 en une seule tuile">Tuiles</span><select id="so-ia_tuile" style="flex:none" onchange="soReglage('ia_tuile', this.value)"></select>
-        <span class="petit" title="Le chevauchement des tuiles, fondu : plus large, des raccords moins visibles">recouvrement</span><select id="so-ia_recouvrement" style="flex:none" onchange="soReglage('ia_recouvrement', this.value)"></select>
-        <span class="petit" title="Les fils du processeur pour l’IA. Automatique : la moitié, 8 au plus (l’autre moitié pour le reste de la station)">fils de calcul</span><select id="so-ia_fils" style="flex:none" onchange="soReglage('ia_fils', this.value)"></select></div>
-      <div class="petit aide">Sur le processeur seulement : l’ONNX Runtime téléchargé est sa version processeur (une carte graphique en demanderait une autre, bien plus lourde). Un réglage changé refait les versions IA quand on les redemande ; il vaut pour l’IA automatique comme pour celle cochée à la main.</div>
-      <div class="ligne" style="margin-top:8px"><span class="petit"><b>Tester sur une image</b></span><select id="so-ia-essai-nom" style="flex:1;min-width:160px"></select><button id="so-ia-essai-b-l" onclick="soIaEssai()" title="L’image choisie sans et avec l’IA, avec les réglages ci-dessus (ses couleurs comme elle les a) : rien n’est gardé dans la galerie">Tester</button></div>
-      <div class="petit" id="so-ia-essai-etat"></div>
-      <div id="so-ia-essai-zone" hidden><div id="so-ia-essai-cadre"><img id="so-ia-essai-a" alt="Avant"><img id="so-ia-essai-b" alt="Après"><div id="so-ia-essai-trait"></div>
-        <span class="vi-etiq" style="left:6px">Avant</span><span class="vi-etiq" style="right:6px">Après · <b class="badge-ia">IA</b></span></div>
-        <div><input type="range" id="so-ia-essai-curseur" min="0" max="100" value="50" style="width:200px" oninput="soIaEssaiCurseur()"></div></div>
-      </div>
-      <div class="petit aide">Un réseau appris qui retire le bruit d’une image : cochez « IA » dans la visionneuse, image par image, ou « Débruitage IA automatique » ci-dessus. Il dessine ce qu’il croit voir : une image passée par l’IA est toujours marquée « IA » (galerie, planches, site web), jamais dans le pack ARISS ; votre site reçoit sa version IA seulement si vous le choisissez (Réglages › Envoyer vers un site web).
-        Modèle : <a href="https://github.com/cszn/SCUNet" target="_blank" rel="noopener noreferrer">SCUNet</a> (K. Zhang et al., 2022), poids « real-PSNR » sous licence Apache-2.0, en ONNX (<a href="https://huggingface.co/Heliosoph/scunet-onnx" target="_blank" rel="noopener noreferrer">Heliosoph/scunet-onnx</a>), exécuté sur le processeur par ONNX Runtime (Microsoft, licence MIT). Rien n’est fourni avec SatMe-PC : téléchargé au clic dans ia/ (environ 170 Mo), chaque fichier vérifié (SHA-256). 2 à 3 s par image de 320×256, 8 s pour un PD 120.</div>
-    </div>
-    <div class="carte" id="sstv-redec-carte">
-      <div class="t">Décoder un enregistrement</div>
-      <div class="petit aide">Repasse un enregistrement du PC dans le décodeur (avec le mode imposé (Réception) et le décodage continu choisis). Les images retrouvent l'heure de leur réception.</div>
-      <div class="ligne"><select id="sstv-enreg" style="flex:1"></select><button class="primaire" id="sstv-redec" onclick="post('api/sstv/redecode?nom=' + enc(g('sstv-enreg').value))">⟳ Décoder</button>
-        <button id="sstv-annule" hidden onclick="post('api/sstv/annule')">Annuler</button></div>
-      <div style="height:6px;background:#0E1720;border-radius:3px;margin-top:6px;overflow:hidden"><div id="sstv-redec-barre" style="height:100%;width:0;background:var(--cyan)"></div></div>
-      <div class="petit" id="sstv-redec-etat"></div>
-    </div>
+    </details>
     </div>
   </div>
+  </div>
+  <section class="carte sx-vign" id="sx-vign" aria-label="Dernières images SSTV">
+    <div class="sx-vign-t"><span class="sx-vign-n"><span class="t">Dernières reçues</span><a href="#" class="petit" onclick="event.preventDefault(); vue('images')" title="Toutes les images reçues : SSTV, SSDV, Geoscan">toutes ›</a></span>${CockpitSstvJs.CLIC}</div>
+    <div class="sx-vign-l" id="sx-vign-l"><span class="petit">aucune image</span></div>
+  </section>
 </div>
 </div>
 <div class="vue" id="v-aprs" hidden>
@@ -3987,7 +4213,7 @@ ${SoleilQo100Js.LIGNE}        <div class="ligne" id="tq-datv-l" hidden style="ma
         <div id="tq-d-phonie" hidden><div id="ph-slot-qo100"></div><div class="petit" id="tq-ph-absent" hidden>« Phonie → texte » n'est pas installé : Réglages › Phonie → texte.</div></div>
         <div id="tq-d-cw" hidden><div id="cw-slot-qo100"></div><div class="petit" id="tq-cw-absent" hidden>Le décodeur CW n'est pas disponible ici.</div></div>
         <div id="tq-d-ft8" hidden>
-          <div class="ligne" style="margin:0"><button id="tq-ft8-go" onclick="tqFt8Marche()">▶ Décoder</button><span class="petit" id="tq-ft8-etat"></span>
+          <div class="ligne" style="margin:0"><button id="tq-ft8-go" onclick="tqFt8Marche()">▶ Décoder</button><select id="tq-ft8-src" style="flex:none;max-width:128px" hidden aria-label="Source du son FT8/FT4" title="Le son décodé en FT8/FT4 (le même choix que dans l’onglet FT8/FT4). Auto : l’entrée des décodeurs. SDR : le récepteur SDR. Son du poste : la carte son du poste, QO-100 continue sur le SDR." onchange="f8Source(this.value).then(() => { tqFt8Vu = ''; tqFt8(); })"><option value="auto">Auto</option><option value="sdr">SDR</option><option value="poste">Son du poste</option></select><span class="petit" id="tq-ft8-etat"></span>
             <button style="margin-left:auto" onclick="vue('ft8')">Onglet FT8/FT4 complet ›</button></div>
           <div class="tq-ft8"><table><tbody id="tq-ft8"></tbody></table></div>
         </div>
@@ -4007,25 +4233,25 @@ ${SoleilQo100Js.LIGNE}        <div class="ligne" id="tq-datv-l" hidden style="ma
           <div class="aide"><b>PSK31 / RTTY</b> : le son du récepteur principal décodé. PSK31 (BPSK 31,25 Bd, varicode) écouté à 1 000 Hz, RTTY (ITA2, 45,45 Bd et 170 Hz d’écart par défaut ; 50 / 75 Bd, 425 / 850 Hz au choix) centré à 1 500 Hz : là où un clic sur un signal reconnu de la cascade le met. L’AFC suit ±50 Hz ; le silencieux n’écrit rien tant que la qualité de décision est basse (S/B dans la bande du signal, IMD mesurée sur le « idle » PSK31). Chaque ligne porte son heure UTC ; ton indicatif en rose, les autres un clic pour la saisie. Un signal à part se décode aussi sur un canal des « Décodeurs multiples ». Réception seulement.</div>
         </div>
         <div id="tq-d-sstv" hidden>
-${SstvQo100Js.LIGNE_DOCK}          <div class="ligne" style="margin:0"><button onclick="post('api/sstv/caler').then(ticSon)" title="Commencer l'image maintenant, sans attendre son entête">Caler maintenant</button>
+${SstvQo100Js.LIGNE_DOCK}          <div class="ligne" style="margin:0"><button onclick="post('api/sstv/caler' + (SQ1 && SQ1.parallele && SQ1.parallele.ecoute ? '?qo100=1' : '')).then(ticSon)" title="Commencer l'image maintenant, sans attendre son entête (sur le décodeur qui écoute QO-100)">Caler maintenant</button>
             <span class="petit" id="tq-sstv-etat"></span><button style="margin-left:auto" onclick="vue('sstv')">Onglet SSTV ›</button></div>
           <img id="tq-sstv-img" alt="" class="tq-sstv-img">
-        </div>
+${SstvQo100Js.carteParallele("qo")}${CanauxSstvJs.rangee("qo")}        </div>
       </div>
       </div>
       <div class="carte tq-chute">
         <div class="t" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><span>Transpondeur à bande étroite</span>
           <span class="petit" id="tq-cl-etat" style="text-transform:none;letter-spacing:0"></span>
 
-          <span style="margin-left:auto;text-transform:none;letter-spacing:0;display:inline-flex;gap:4px"><button class="sp-b" id="tq-b-aff" onclick="affOuvre(this, 'qo100')" title="Affichage : palette, contraste et luminosité de la cascade, drapeaux des mémoires">${IconesPc.svg("tune")}<span>Affichage</span></button><button class="sp-b" id="tq-b-mem" onclick="memOuvre(this, 'qo100')" title="Les mémoires du récepteur (étiquette « QO-100 » pour celles d'ici)">${IconesPc.svg("save")}<span>Mémoires</span></button><button class="sp-b" id="tq-b-niv" onclick="nivOuvre(this, 'qo100')" title="Niveau dans le temps, balise sur 24 h, bruit solaire">${IconesPc.svg("timeline")}<span>Mesures</span></button><button class="sp-b" id="tq-phf-b" onclick="PHF && !PHF.fermee ? phfFerme() : phfOuvre()" aria-pressed="false" title="La phonie écrite, dans une fenêtre flottante que l’on déplace">🗨<span>Phonie</span></button></span>
+          <span style="margin-left:auto;text-transform:none;letter-spacing:0;display:inline-flex;gap:4px">${AnalyseurQo100Js.BOUTONS}<button class="sp-b" id="tq-b-aff" onclick="affOuvre(this, 'qo100')" title="Affichage : palette, contraste et luminosité de la cascade, drapeaux des mémoires">${IconesPc.svg("tune")}<span>Affichage</span></button><button class="sp-b" id="tq-b-mem" onclick="memOuvre(this, 'qo100')" title="Les mémoires du récepteur (étiquette « QO-100 » pour celles d'ici)">${IconesPc.svg("save")}<span>Mémoires</span></button><button class="sp-b" id="tq-b-niv" onclick="nivOuvre(this, 'qo100')" title="Niveau dans le temps, balise sur 24 h, bruit solaire">${IconesPc.svg("timeline")}<span>Mesures</span></button><button class="sp-b" id="tq-phf-b" onclick="PHF && !PHF.fermee ? phfFerme() : phfOuvre()" aria-pressed="false" title="La phonie écrite, dans une fenêtre flottante que l’on déplace">🗨<span>Phonie</span></button></span>
           <span style="text-transform:none;letter-spacing:0" class="petit">Largeur
             <select id="tq-zoom" style="flex:none" onchange="tqZoom(+this.value)"><option value="500000">500 kHz</option><option value="200000">200 kHz</option><option value="100000">100 kHz</option><option value="50000">50 kHz</option><option value="20000">20 kHz</option></select></span></div>
         <div class="tq-tout-ligne"><label class="petit" id="tq-tout-l" hidden title="SatMe place lui-même des canaux de « Décodeurs multiples » sur les signaux reconnus (FT8 d’abord, puis PSK, RTTY, FT4 ; une phonie si la transcription tourne) et lance le skimmer CW sur le segment CW, autant que ce PC le permet. Réception seulement."><input type="checkbox" id="tq-tout" onchange="tqTout(this.checked)"> Décoder tout le transpondeur</label>
           <span class="petit" id="tq-tout-info"></span></div>
         <canvas id="o-reglette" class="tq-reglette" style="width:100%;display:block;cursor:crosshair" title="Cliquer ou glisser pour s'y poser · molette ±100 Hz"></canvas>
-        <canvas id="o-pano" class="tq-pano" aria-label="Cascade du transpondeur : chaque signal étiqueté ; un clic sur une étiquette y accorde le récepteur, « Décoder » le décode à part ; molette : zoom, glisser : déplacer"></canvas>
+        ${AnalyseurQo100Js.TETE}<canvas id="o-pano" class="tq-pano" aria-label="Cascade du transpondeur : chaque signal étiqueté ; un clic sur une étiquette y accorde le récepteur, « Décoder » le décode à part ; molette : zoom, glisser : déplacer, double-clic : vue entière"></canvas>
         <div id="o-pano-bulle" class="tq-bulle" hidden></div>
-        <div class="petit" id="o-pano-msg"></div>
+        ${AnalyseurQo100Js.FIN}        <div class="petit" id="o-pano-msg"></div>
         <div id="tq-legende" class="tq-legende"></div>
         <div id="tq-signaux" class="tq-signaux"></div>
         <div id="tq-spots" class="tq-spots" hidden></div>
@@ -4055,8 +4281,8 @@ ${SstvQo100Js.LIGNE_DOCK}          <div class="ligne" style="margin:0"><button o
           <li>La <b>balise médiane</b> est la référence : si l'écart est grand, coche le calage automatique.</li>
         </ol>
       </div>
-${VaraSatJs.CARTE}      <div id="ptx-slot-qo"></div>
-      <div class="carte ptx" id="btx" hidden tabindex="0" aria-label="Émission bande étroite par le Pluto : maintenir PTT, ou la barre d’espace le panneau sélectionné">
+${VaraSatJs.CARTE}      <div id="ptx-slot-qo" data-bloc="ptt"></div>
+      <div class="carte ptx" id="btx" data-bloc="ptt" hidden tabindex="0" aria-label="Émission bande étroite par le Pluto : maintenir PTT, ou la barre d’espace le panneau sélectionné">
         <div class="t">Émission Pluto · QO-100 <span class="ptx-etat" id="btx-etat">—</span><span class="petit" id="btx-qui"></span>
           <span class="petit" style="margin-left:auto;text-transform:none;letter-spacing:0" id="btx-profil"></span></div>
         <div class="btx-bandeau" id="btx-bandeau"></div>
@@ -4067,8 +4293,8 @@ ${VaraSatJs.CARTE}      <div id="ptx-slot-qo"></div>
               <select id="btx-mode" style="flex:none" aria-label="Mode" onchange="bxRegle('mode=' + this.value)"></select>
               <select id="btx-source" style="flex:none" aria-label="Son émis" title="D’où vient le son : le micro de ce navigateur, ou une carte son de ce PC (WSJT-X par une carte son virtuelle ou une boucle)" onchange="bxRegle('source=' + this.value)"><option value="micro">micro du navigateur</option><option value="carte">carte son du PC</option></select>
               <label class="petit" title="Un clic émet, un autre relâche (FT8, CW) ; le chien de garde et la minuterie restent"><input type="checkbox" id="btx-verrou"> maintenu</label></div>
-            <div class="ptx-vu" title="Niveau du micro (crête)"><i id="btx-vu"></i></div>
-            <div class="ptx-l2" id="btx-micl"><span class="petit">Micro</span><input type="range" id="btx-mgain" min="0" max="200" value="100" title="Gain du micro (100 % : tel quel)" oninput="bxMicGain(this.value)"><span class="petit" id="btx-mic-db" style="min-width:52px">—</span></div>
+            <div class="ptx-vu" title="Niveau du micro (crête, dBFS) : vert jusqu’à −12, ambre jusqu’à −3, rouge au-delà"><i id="btx-vu"></i><b class="ptx-vu-pic" id="btx-vu-pic" hidden></b></div>
+            <div class="ptx-l2" id="btx-micl"><span class="petit">Micro</span><input type="range" id="btx-mgain" min="0" max="200" value="100" title="Gain du micro (100 % : tel quel)" oninput="bxMicGain(this.value)"><span class="petit" id="btx-mic-db" style="min-width:52px">—</span><span class="ptx-sat" id="btx-sat" hidden>SATURÉ</span><button type="button" class="petit" id="btx-mic-act" hidden title="Autoriser et ouvrir le micro du navigateur pour voir son niveau avant d’émettre">Activer le micro</button></div>
           </div>
         </div>
         <div class="ptx-l2"><span class="petit">Montée</span><b class="val ambre" id="btx-f" style="font-size:14px">—</b><span class="petit" id="btx-d"></span>
@@ -4280,7 +4506,7 @@ ${SoleilQo100Js.TABLEAU}      </div>
     </div>
   </div>
 </div>
-${CockpitQoPagePc.BLOC}</div>
+${CockpitQoPagePc.BLOC}${AnalyseurQo100Js.BLOC}</div>
 <div class="vue" id="v-montage" hidden>
 <div class="mt">
   <div class="carte mt-palette" id="mt-palette" hidden>
@@ -4875,6 +5101,7 @@ ${FtVisuelJs.HTML_OVERLAY}
         <button class="primaire" id="8-marche" data-marche="8" onclick="ft8Marche()">Écouter</button>
         <button class="arret" data-arret="8" hidden onclick="ft8Marche()">Arrêter</button>
         <span class="ftv-bi" data-ico="ondes" title="Mode FT4 ou FT8"></span>        <select id="8-mode" onchange="post('api/ft8?mode=' + this.value)" style="max-width:90px" title="Le mode décodé (et émis)"><option>FT4</option><option>FT8</option></select>
+        <span id="8-src-boite" hidden><span class="ftv-bi" data-ico="son" title="La source du son décodé en FT8/FT4"></span><select id="8-src" onchange="f8Source(this.value)" style="max-width:128px" aria-label="Source du son FT8/FT4" title="Le son décodé en FT8/FT4, à part de la SSTV et des canaux QO-100. Auto : l’entrée des décodeurs (la clé SDR si elle joue, sinon la carte son). SDR : le son du récepteur SDR. Son du poste : la carte son du poste (Réglages › Son du poste), ouverte pour le FT8 seul si l’entrée des décodeurs est sur le SDR : QO-100 continue. Le récepteur n’est jamais réaccordé par ce choix. Réception seulement."><option value="auto">Auto</option><option value="sdr">SDR</option><option value="poste">Son du poste</option></select><span class="f8-src" id="8-src-etat" role="status"><i class="hs-vu" aria-hidden="true"><i id="8-src-vu"></i></i><span class="petit" id="8-src-t"></span></span></span>
         <span id="8-pre-boite"><span class="ftv-bi" data-ico="freq" title="Fréquences du satellite suivi"></span><select id="8-pre-sel" style="max-width:230px" title="Les fréquences FT4/FT8 du satellite suivi (sans satellite suivi : de tous) : réception sur la descente, émission sur la montée"></select><button id="8-pre-go" onclick="prePose()" title="Suit le satellite et règle le poste : réception sur la descente, émission sur la montée (tapée, ou déduite du transpondeur linéaire), Doppler sur les deux voies, le mode du poste en miroir sur la montée d’un satellite inverseur. Réglage seulement : rien n’est émis.">Régler TX+RX</button></span><span class="petit" id="8-pre-etat" style="max-width:380px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>
         <button onclick="post('api/ft8?vide=1').then(() => { f8Lignes = []; f8Total = 0; })">Effacer</button>
         ${ModeDirectJs.BOUTON}
@@ -4894,14 +5121,15 @@ ${FtVisuelJs.HTML_OVERLAY}
       </div>
     </div>
   </div>
+  <div class="f8-diag ambre" id="8-src-msg" role="status" hidden><span class="ico">🔌</span><span id="8-src-msg-t"></span><button type="button" class="primaire" id="8-src-msg-b" onclick="f8SourceRepare()"></button></div>
   <div class="f8-diag" id="8-diag" role="status" hidden></div>
   <div class="f8-diag ambre" id="8-poste-ft" role="status" hidden></div>
   ${ModeDirectJs.bandeau("ft")}
   <div class="f8-grille">
     <div class="f8-gauche">
       <div class="carte f8-cascade-boite">
-        <div class="paire f8-t"><b>Cascade</b><span class="petit f8-libre-clic" id="8-libre" title="Clic : émettre sur cette place libre"></span></div>
-        <div style="position:relative"><canvas id="8-cascade" class="f8-cascade" title="Clic : choisir ici la fréquence d'émission (la bande rouge). Maj+clic : seulement lire la fréquence."></canvas><div id="8-survol" class="f8-survol" hidden></div></div>
+        <div class="paire f8-t"><b>Cascade</b><span class="petit f8-libre-clic" id="8-libre" title="Clic : émettre sur cette place libre"></span><button type="button" class="discret" id="8-grand" aria-pressed="false" onclick="f8Grand(!F8G.on)" title="Agrandir la cascade dans une fenêtre flottante (à déplacer par son titre, à étirer par son coin)">⤢ Agrandir</button></div>
+        <div class="f8-casc-z" style="position:relative"><canvas id="8-cascade" class="f8-cascade" title="Clic : choisir ici la fréquence d'émission (la bande rouge). Maj+clic : seulement lire la fréquence."></canvas><div id="8-survol" class="f8-survol" hidden></div></div>
         <canvas id="8-spectre" class="f8-spectre"></canvas>
         <div class="petit aide">Les indicatifs décodés écrits à leur fréquence, dans leur créneau. Le son du poste par la carte son (onglet Son), ou la clé SDR. L'horloge du PC doit être juste à la seconde (NTP). Cliquer : la fréquence audio sous la souris.</div>
       </div>
@@ -5595,7 +5823,7 @@ ${AstreRotorJs.HTML}      <div class="paire" style="margin-top:8px">
         <div class="ligne" style="margin-top:0"><span>Ici <b class="cyan" id="wl-ici"></b></span><span class="petit">→</span>
           <select id="carnetProfils" onchange="choisitProfil(this.value)" style="flex:1"></select></div>
         <div class="avert" id="wl-sans" hidden></div>
-        <div class="petit" style="margin-top:8px">Chaque contact part au profil de l'endroit d'où il a été fait (un locator, ou les deux d'une ligne de locators), comme sur le téléphone :</div>
+        <div class="petit" style="margin-top:8px">Chaque contact part au profil de l'endroit d'où il a été fait (un locator, ou les deux d'une ligne de locators), sous l'indicatif de ce profil :</div>
         <table style="margin-top:4px"><tbody id="wl-table"></tbody></table>
         <div id="wl-creation" hidden style="margin-top:6px">
           <div class="ligne"><span class="petit">Pour créer : DXCC</span><input id="wl-dxcc" style="max-width:64px"><input id="wl-pays" placeholder="Pays" style="max-width:110px">
@@ -5942,6 +6170,7 @@ ${FenetreTxPc.HTML}
   <div class="ligne" id="vi-outils" style="margin-top:6px">
     <audio id="vi-son" controls style="flex:1;min-width:200px;height:32px"></audio>
     <button id="vi-redec" onclick="viAction('redecode?image=')" title="Repasser le son de cette image dans le décodeur : une image de plus dans la galerie (une copie de plus de la même diapo). Pour une version corrigée à côté de la reçue : « Version corrigée depuis l’enregistrement »">⟳ Redécoder en nouvelle image</button>
+    <button id="vi-tx" onclick="xcDepuisVue('vignette')" title="L’incruster dans l’image à émettre (SSTV › TX) ; rien n’est émis">→ Image TX</button><button id="vi-rep" onclick="xcDepuisVue('reponse')" title="Préparer une réponse à cette image (SSTV › TX) ; rien n’est émis">↩ Répondre</button>
     <button id="vi-gif" onclick="viAction('gif?nom=')" title="L'image qui arrive, en boucle, sans son">🎞 GIF</button><a id="vi-gif-lien" download hidden><button>⤓ GIF</button></a>
     <button class="site-b" data-site="sstv-image" hidden onclick="sitePublie('sstv-image', viNom, this)" title="Envoyer cette image vers votre site web (Réglages › Envoyer vers un site web)">🌐 Envoyer vers le site</button>
     <button id="vi-sat" onclick="viSatellite()" title="Le satellite écrit sur cette image (une image de QO-100 reçue par la clé SDR portait le nom du satellite suivi) ; le nom du fichier ne change pas">🛰 Satellite…</button>
@@ -6014,6 +6243,21 @@ function duree(ms) {
   const s = Math.max(0, Math.round(ms / 1000));
   const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), r = s % 60;
   return h > 0 ? h + ' h ' + String(m).padStart(2, '0') : m + ':' + String(r).padStart(2, '0');
+}
+/** A frequency in Hz as « 145,852.300 » (MHz, then kHz and Hz); « — » when unknown. */
+function frqGroupe(hz) {
+  if (!(hz > 0)) return '—';
+  const r = Math.round(hz), m = Math.floor(r / 1e6), k = r % 1e6;
+  return m + ',' + String(Math.floor(k / 1000)).padStart(3, '0') + '.' + String(k % 1000).padStart(3, '0');
+}
+/** The log's RX / TX line: the rig's own frequencies (as Suivi's CAT card, Doppler included); TX = RX on a simplex rig; TX highlighted on air. */
+function carnetFreq() {
+  const a = g('c-freq-rx'), b = g('c-freq-tx');
+  if (!a || !b) return;
+  const c = typeof E !== 'undefined' && E ? E.cat : null, ok = !!(c && c.connecte && c.dl);
+  const rx = ok ? c.dl : 0, tx = ok ? (c.ul > 0 ? c.ul : c.dl) : 0;
+  a.textContent = 'RX ' + frqGroupe(rx); b.textContent = 'TX ' + frqGroupe(tx);
+  b.classList.toggle('tx', !!(ok && typeof PX !== 'undefined' && PX && PX.emet));
 }
 function mhz(hz) { return hz == null ? '—' : (hz / 1e6).toFixed(hz % 1000 === 0 ? 3 : 4); }
 function txt(id, t) { const e = g(id); if (e.textContent !== t) e.textContent = t; }
@@ -6133,7 +6377,7 @@ function rendCw() {
   t.innerHTML = (c.mots || []).map(w => {
     const m = esc(w.m);
     if (w.g === 'INDICATIF' && w.c) return '<a href="#" title="Indicatif plausible (' + w.s + '/4) : un clic le met dans la saisie" style="color:var(--cyan);font-weight:800;' +
-      (w.s >= 3 ? 'background:rgba(63,224,200,.16);border-radius:4px;padding:0 3px;' : '') + '" onclick="' + vers('c-call', m) + '">' + m + '</a>';
+      (w.s >= 3 ? 'background:rgba(63,224,200,.16);border-radius:4px;padding:0 3px;' : '') + '" onclick="' + vers('c-call', m) + '">' + m + '</a>' + lmLienCw(w.m, c.ton);
     if (w.g === 'CARRE') return '<a href="#" title="Locator : un clic le met dans la saisie" style="color:var(--ambre)" onclick="' + vers('c-loc', m) + '">' + m + '</a>';
     if (w.g === 'REPORT') return '<span style="color:var(--vert)">' + m + '</span>';
     if (w.g === 'PROCEDURE') return '<span style="color:var(--gris)">' + m + '</span>';
@@ -6525,7 +6769,6 @@ async function ticMire(premier) {
 }
 // SSTV on the air (ADALM-PLUTO, bladeRF): parameters kept by SatMe-PC, « vers un satellite » only on this page.
 let XS = null, xsVieW = null, xsSuivi = false, xsApercuCle = '';
-function xsCtxCle() { return g('xs-interieur').checked ? 'int' : g('xs-charge').checked ? 'charge' : g('xs-sat').checked ? 'sat' : 'air'; }
 function xsVie(on) {
   if (on && !xsVieW) {
     const bat = () => fetch('api/sstv/emission/vie?client=' + TX_CLIENT, { method: 'POST' }).catch(() => {});
@@ -6538,95 +6781,48 @@ function xsVie(on) {
 }
 window.addEventListener('pagehide', () => { if (XS && XS.emet) navigator.sendBeacon('api/sstv/emission/arrete'); });
 function xsVal(id, val) { const e = g(id); if (document.activeElement !== e) e.value = val; }
-function xsCtx(id) {
-  if (g(id).checked) g(id === 'xs-charge' ? 'xs-interieur' : 'xs-charge').checked = false;
-  xsRend();
-}
 async function xsRegle(k, val) {
   let j = null;
   try { j = await (await fetch('api/sstv/emission/reglage?' + k + '=' + enc(val), { method: 'POST' })).json(); } catch (x) {}
-  if (j && j.ok === false && j.erreur) txt('xs-msg', 'Refusé : ' + j.erreur);
+  if (j && j.ok === false && j.erreur) txt('xc-msg', 'Refusé : ' + j.erreur);
   await xsCharge();
 }
 async function xsCharge() {
   try { XS = await (await fetch('api/sstv/emission')).json(); } catch (x) { XS = null; }
-  g('xs-carte').hidden = g('sx-tx').hidden = !(XS && XS.ok);
+  g('xs-carte').hidden = !(XS && XS.ok);
   if (!XS || !XS.ok) return;
   xsRend();
   if (XS.emet && !xsSuivi) { xsSuivi = true; setTimeout(() => { xsSuivi = false; xsCharge(); }, 1000); }
-  if (!XS.emet) xsVie(false);
+  // The heartbeat also keeps the SSTV cockpit's transmission (the same controller).
+  if (!XS.emet && !(XC && XC.emet)) xsVie(false);
+  if (XC) xcRend();
 }
 function xsRend() {
-  const j = XS; if (!j) return;
-  if (g('xs-mode').options.length !== j.modes.length)
-    g('xs-mode').innerHTML = j.modes.map(m => '<option value="' + esc(m.nom) + '">' + esc(m.nom) + ' (' + duree(m.s * 1000) + ')</option>').join('');
-  const pl = j.planches.map(p => '<option value="' + esc(p.id) + '">' + esc(p.nom) + '</option>').join('');
-  if (g('xs-planche').innerHTML !== pl) g('xs-planche').innerHTML = pl;
-  xsVal('xs-emetteur', j.emetteur); xsVal('xs-source', j.source); xsVal('xs-planche', j.planche); xsVal('xs-fichier', j.fichier);
-  xsVal('xs-mode', j.mode); xsVal('xs-rep', String(j.rep)); g('xs-cw').checked = j.cw;
+  const j = XS; if (!j || !j.ok) return;
+  xsVal('xs-emetteur', j.emetteur); g('xs-cw').checked = j.cw;
   xsVal('xs-modulation', j.modulation); xsVal('xs-dev', String(Math.round(j.dev))); g('xs-preacc').checked = j.preacc;
   xsVal('xs-mhz', mhz3(j.khz)); xsVal('xs-int-mhz', mhz3(j.intKhz)); xsVal('xs-gain', j.gain);
-  g('xs-planche').hidden = j.source !== 'planche'; g('xs-fichier-l').hidden = j.source !== 'fichier';
-  g('xs-dev').hidden = g('xs-preacc-l').hidden = j.modulation !== 'nbfm';
-  const inter = g('xs-interieur').checked, charge = g('xs-charge').checked;
-  g('xs-int-l').hidden = !inter; g('xs-charge-avert').hidden = !charge; g('xs-mhz-l').hidden = inter;
-  txt('xs-occupe', 'occupe ' + j.occupe + (j.descenteKhz ? ' · descente ' + mhz3(j.descenteKhz) + ' MHz' : ''));
-  txt('xs-gainmax', inter || charge ? '−40 dB au plus ici' : 'plafond ' + j.gainMax + ' dB (Réglages)');
-  const c = xsCtxCle();
-  txt('xs-refus', j['refus_' + c] ? '⛔ ' + j['refus_' + c] : '');
-  txt('xs-avert', j['avert_' + c] || '');
-  const cle = j.mode + '|' + j.source + '|' + j.planche + '|' + j.fichier + '|' + j.indicatif;
-  if (cle !== xsApercuCle) { xsApercuCle = cle; g('xs-apercu').src = 'api/sstv/emission/apercu.png?mode=' + enc(j.mode) + '&t=' + Date.now(); }
-  const p = g('xs-pastille');
-  p.textContent = j.emet ? 'EN ÉMISSION' : 'arrêtée'; p.className = 'pastille' + (j.emet ? ' coupe' : ''); p.style.color = j.emet ? '' : 'var(--gris)';
-  g('xs-go').disabled = j.emet || !!j['refus_' + c];
-  const q = g('sx-tx-pastille'); q.textContent = p.textContent; q.className = p.className; q.style.color = p.style.color;
-  g('sx-tx-go').disabled = g('xs-go').disabled; g('sx-tx-go').hidden = j.emet;
-  txt('sx-tx-pc', j.emet ? Math.round((j.progres || 0) * 100) + ' %' : '');
-  ['xs-emetteur', 'xs-source', 'xs-planche', 'xs-fichier', 'xs-mode', 'xs-rep', 'xs-cw', 'xs-modulation', 'xs-dev', 'xs-preacc', 'xs-mhz', 'xs-int-mhz', 'xs-sat', 'xs-charge', 'xs-interieur']
-    .forEach(id => { g(id).disabled = j.emet; });
-  g('xs-barre').style.width = Math.round((j.progres || 0) * 100) + '%';
+  g('xs-dev').disabled = g('xs-preacc').disabled = j.modulation !== 'nbfm';
+  const pluto = !!XC && XC.voie !== 'poste', c = xcCtxCle();
+  g('xs-int-l').hidden = !pluto || c !== 'int'; g('xs-charge-avert').hidden = !pluto || c !== 'charge'; g('xs-mhz-l').hidden = c === 'int';
+  txt('xs-avert', pluto ? j['avert_' + c] || '' : '');
+  ['xs-emetteur', 'xs-cw', 'xs-modulation', 'xs-mhz', 'xs-int-mhz'].forEach(id => { g(id).disabled = j.emet; });
+  if (j.emet) { g('xs-dev').disabled = g('xs-preacc').disabled = true; }
   if (j.emet) {
     const ec = j.enCours;
-    txt('xs-msg', 'EN ÉMISSION · ' + mhz3(Math.round(ec.hz / 1000)) + ' MHz ' + ec.modulation.toUpperCase() + ' · ' + ec.mode +
-      ' · image ' + Math.min((j.image || 0) + 1, j.images || 1) + '/' + (j.images || 1) + ' · ' + Math.round((j.progres || 0) * 100) + ' % · gain ' + j.gainApplique + ' dB · reste ' + j.restant + ' s au plus' +
-      (j.manques ? ' · ' + j.manques + ' manques' : ''));
-  } else if (j.raison || j.erreur) txt('xs-msg', 'Arrêtée : ' + (j.raison || '') + (j.erreur ? ' — ' + j.erreur : ''));
+    txt('xs-msg', mhz3(Math.round(ec.hz / 1000)) + ' MHz ' + ec.modulation.toUpperCase() + ' · gain ' + j.gainApplique + ' dB · reste ' + j.restant + ' s au plus' + (j.manques ? ' · ' + j.manques + ' manques' : ''));
+  } else txt('xs-msg', pluto && j.erreur ? 'Arrêtée : ' + j.erreur : '');
   const b = j.boucle;
   txt('xs-boucle', j.emet && j.enCours.satellite && j.qo100 ? (b.ecart !== null ? 'QO-100 : notre signal ' + b.nous.toFixed(1) + ' dB, balise ' + b.balise.toFixed(1) + ' dB (écart ' + b.ecart.toFixed(1) + ' dB) ' : '') +
     (b.message || 'boucle fermée indisponible : recevoir QO-100 dans l’onglet SDR pour comparer notre niveau à celui de la balise ; sinon rester très bas') : '');
 }
-async function xsEmettre() {
-  if (!XS) return;
-  const j = XS, inter = g('xs-interieur').checked, charge = g('xs-charge').checked, sat = g('xs-sat').checked;
-  const mod = g('xs-modulation').selectedOptions[0].textContent + (j.modulation === 'nbfm' ? ' ±' + (j.dev / 1000).toString().replace('.', ',') + ' kHz' : '');
-  const quoi = j.mode + (j.rep > 1 ? ' ×' + j.rep : '') + (j.cw ? ' + indicatif en CW' : '') + ', ' + j.secondes + ' s';
-  const nom = j.emetteur === 'bladerf' ? 'bladeRF' : 'ADALM-PLUTO';
-  const q = inter ? 'ESSAI EN INTÉRIEUR SSTV avec le ' + nom + ' à ' + mhz3(j.intKhz) + ' MHz en ' + mod + ', ' + quoi + ', gain ' + Math.min(j.gain, j.gainInterieur) + ' dB au plus.\n\n' +
-      'Indicatif ' + j.indicatif + ' sur l’image. Radioamateur titulaire d’une licence, petite antenne à l’intérieur, aucun amplificateur ?'
-    : charge ? 'TEST SUR CHARGE SSTV à ' + mhz3(j.khz) + ' MHz, gain ' + Math.min(j.gain, j.gainCharge) + ' dB au plus.\n\nLa sortie TX du ' + nom + ' est-elle bien sur une charge fictive ou un atténuateur, et rien d’autre ?'
-    : 'ÉMETTRE en SSTV' + (sat ? ' VERS UN SATELLITE' : '') + ' avec le ' + nom + ' à ' + mhz3(j.khz) + ' MHz en ' + mod + ', ' + quoi + ', gain ' + j.gain + ' dB.\n\n' +
-      'Fréquence libre vérifiée ? Indicatif ' + j.indicatif + ' sur l’image.' + (j.qo100 && sat ? '\n\nQO-100 : jamais plus fort que la balise.' : '');
-  if (!confirm(q)) return;
-  txt('xs-msg', 'démarrage de l’émission…');
-  let r = null;
-  if (!(await txPeutDemarrer())) return;
-  try { r = await (await fetch('api/sstv/emission/demarre?confirme=1&interieur=' + (inter ? 1 : 0) + '&charge=' + (charge ? 1 : 0) + '&satellite=' + (sat ? 1 : 0) + '&client=' + TX_CLIENT, { method: 'POST' })).json(); } catch (x) {}
-  txt('xs-msg', r && r.ok === false ? 'Refusé : ' + r.erreur : (r ? 'émission en cours' : 'pas de réponse de SatMe-PC'));
-  if (r && r.ok !== false) xsVie(true);
-  xsCharge();
-}
 // The SDR tab's receiver on our own SSTV transmission: its frequency, the demodulation matching ours (AUTO would pick SSB).
 async function xsReception() {
   if (!XS) return;
-  const khz = g('xs-interieur').checked ? XS.intKhz : XS.khz;
+  const khz = xcCtxCle() === 'int' ? XS.intKhz : XS.khz;
   const mod = { nbfm: 'NFM', usb: 'USB', lsb: 'LSB' }[XS.modulation] || 'NFM';
   const r = await post('api/sdr/reglage?suit=0&mode=' + mod + '&mhz=' + encodeURIComponent(mhz3(khz)));
-  txt('xs-msg', r && r.ok === false ? (r.erreur || 'réglage refusé') : 'Récepteur SDR : ' + mhz3(khz) + ' MHz en ' + mod + ' (il doit être démarré dans l’onglet SDR, sur un autre appareil que l’émetteur)');
-}
-async function xsArrete() {
-  try { await fetch('api/sstv/emission/arrete', { method: 'POST' }); } catch (x) {}
-  xsVie(false); xsCharge();
+  txt('xs-rec-msg', r && r.ok === false ? (r.erreur || 'réglage refusé') : 'Récepteur SDR : ' + mhz3(khz) + ' MHz en ' + mod + ' (il doit être démarré dans l’onglet SDR, sur un autre appareil que l’émetteur)');
 }
 ${ConversionPagePc.JS}
 // Réglages by category: a list on the left (icon, name, what it holds), the chosen category's cards on the right.
@@ -6646,7 +6842,7 @@ const CATS_REG = [
   { id: 'emission', nom: 'Émission', ico: 'cloud_upload', desc: 'IC-9700 (PTT, minuterie, puissance), coupure si la page se tait, correction I/Q des émetteurs', cartes: ['Puissance maximale', 'Émission du poste', 'Liaison pendant', 'Correction I/Q'] },
   { id: 'demarrage', nom: 'Démarrage', ico: 'history', desc: 'Réseau, port, dossier des données, mises à jour, configuration rapide', cartes: ['Options de démarrage', 'Mise à jour', 'Configuration rapide'] },
   { id: 'acces', nom: 'Accès à distance', ico: 'lock', desc: 'Mot de passe des autres machines, prise en main complète, HTTPS, mode distant, application, écran allumé', cartes: ['Accès à distance', 'Prise en main', 'HTTPS', 'Mode distant', 'Sur cet appareil'] },
-  { id: 'aide', nom: 'Aide et affichage', ico: 'tune', desc: 'Apparence (simple ou complète, thèmes, tuiles), visites guidées, assistant', cartes: ['Apparence', 'Aide et affichage'] },
+  { id: 'aide', nom: 'Aide et affichage', ico: 'tune', desc: 'Apparence (simple ou complète, thèmes, tuiles), visites guidées, assistant', cartes: ['Apparence', 'Blocs affichés', 'Aide et affichage'] },
   { id: 'sauvegarde', nom: 'Sauvegarde', ico: 'save', desc: 'Toute la station dans un fichier, et la restaurer ; le déploiement sur un autre PC', cartes: ['Sauvegarde', 'Déploiement'] },
 ];
 const REG_LOUPE = ${org.json.JSONObject.quote(IconesPc.svg("search"))};
@@ -6896,6 +7092,7 @@ function majPassageCarnet() {
 // The pass's contacts (pink) and the announced stations (amber ring) on a map, at their squares.
 // Points close on the screen (the same square, or a few pixels apart) make one marker with their count,
 // their label one line per station; the labels spread so none covers another, a leader line when moved.
+${LogMeJs.JS}
 ${EtiquettesCarteJs.JS}
 const GLOBE_MONDE = ${GlobeDonnees.json()};
 ${OrbitesJs.JS}
@@ -7360,7 +7557,7 @@ function dessine() {
   catCartesEtat();
   txt('cat-statut', c.statut + (c.liaison ? ' · ' + c.liaison : ''));
   txt('cat-statut-court', c.connecte ? 'CAT ' + c.modele + (c.simule ? ' (simulé)' : '') + (c.muet ? ' muet' : '') : '');
-  txt('cat-dl', mhz(c.dl)); txt('cat-ul', mhz(c.ul));
+  txt('cat-dl', mhz(c.dl)); txt('cat-ul', mhz(c.ul)); carnetFreq();
   // A failed read keeps the last known state on screen, flagged: nothing stale is ever written back to the rig.
   for (const id of ['cat-dl', 'cat-ul', 'cat-mode']) { const el = g(id); if (el) { el.classList.toggle('lect-incertaine', !!(c.lectureIncertaine || c.modeIncertain)); el.title = c.incertainTexte || ''; } }
   txt('cat-mode', (c.mode || '') + (c.lectureIncertaine || c.modeIncertain ? ' (lecture incertaine)' : '') + (c.modeEcart ? ' (corrigé)' : '') + (c.connecte ? (c.pilote ? ' · Doppler' : ' · bouton') : ''));
@@ -8451,7 +8648,7 @@ function vue(n) {
   if (n === 'reglages') { chargeReglages().then(() => { if (!wlLu && v('carnetUrl')) { wlLu = true; essaiCarnet(); } }); chargeSources(); }
   if (n === 'son' || n === 'sstv' || n === 'images') ticSon();
   if (n === 'sstv' || n === 'images' || n === 'tlm') galTic(true);
-  if (n === 'sstv') { ticMire(true); xsCharge(); esRend(true); }
+  if (n === 'sstv') { ticMire(true); xsCharge(); xcCharge(); esRend(true); }
   if (n === 'agenda') { ticVeille(); apVu = ''; apCharge(); acVu = ''; acCharge(); if (g('ag-p-cal') && !g('ag-p-cal').hidden) calCharge(true); }
   if (n === 'aprs') { ticAprs(); ticTrophees(); }
   if (n === 'ft8') ticFt8();
@@ -8499,7 +8696,7 @@ function stMaj() {
 document.querySelectorAll('.st').forEach(st => {
   let p = null;
   try { p = localStorage.getItem('st-' + st.dataset.st); } catch (x) {}
-  if (!p || !g(p)) p = st.querySelector('.st-nav button').dataset.p;
+  if (!p || !g(p) || !g(p).classList.contains('st-pan')) p = st.querySelector('.st-nav button').dataset.p;
   stOuvre(st, p);
   st.querySelectorAll('.st-nav button').forEach(b => b.onclick = () => {
     stOuvre(st, b.dataset.p);
@@ -8626,8 +8823,9 @@ function dessineCarnet() {
 }
 // Online: sent (✓), waiting for its delay (⏱ and the pause), held back (▶ to release), or to send by hand (⬆).
 function envoiCarnet(e) {
-  if (e.envoye && e.modif) return '<button class="c-modif" title="' + escA('Modifié depuis l’envoi : ' + e.modif + ' — à mettre à jour dans Wavelog (jamais renvoyé : ce serait un doublon)') + '" onclick="metAJour(' + e.t + ')">✓ modifié ⟳</button> ';
-  if (e.envoye) return '<span class="vert" title="déposé au carnet en ligne">✓</span> ';
+  if (e.envoye && e.modif) return '<button class="c-modif" title="' + escA('Modifié depuis l’envoi : ' + e.modif + ' — à mettre à jour dans Wavelog (jamais renvoyé : ce serait un doublon)') + '" onclick="metAJour(' + e.t + ')">✓ modifié ⟳</button> <button title="Renvoyer au carnet en ligne (Wavelog peut créer un doublon)" onclick="renvoie([' + e.t + '])">↻</button> ';
+  const rv = '<button title="Renvoyer au carnet en ligne (même marqué envoyé : Wavelog peut créer un doublon)" onclick="renvoie([' + e.t + '])">↻</button> ';
+  if (e.envoye) return '<span class="vert" title="déposé au carnet en ligne">✓</span> ' + rv;
   if (e.ea === 'attente') return '<span class="petit" id="ea-' + e.t + '" title="part au carnet en ligne à la fin du décompte">⏱ ' + e.reste + ' s</span> <button title="Mettre en pause : il ne partira pas" onclick="retiens(' + e.t + ', 1)">⏸</button> ';
   if (e.pause) return '<button title="' + esc(e.refus ? 'Refusé : ' + e.refus + ' — reprendre' : 'En pause — reprendre l’envoi') + '" onclick="retiens(' + e.t + ', 0)" style="color:var(--ambre)">▶</button> ';
   return '<button title="Déposer au carnet en ligne" onclick="depose(' + e.t + ')">⬆</button> ';
@@ -8661,6 +8859,39 @@ async function supprimeContacts(l) {
   await post('api/carnet/supprime?t=' + l.join(','));
   l.forEach(t => coches.delete(t)); chargeCarnet(); return true;
 }
+// Sent again to the online log although marked as sent: the page asks first (Wavelog may keep both), then says each contact's fate.
+async function renvoie(l) {
+  l = (l || []).filter(t => C.some(e => e.t === t)); if (!l.length) return;
+  const marques = l.filter(t => (C.find(e => e.t === t) || {}).envoye).length;
+  const q = marques
+    ? marques + (marques > 1 ? ' contacts déjà marqués envoyés' : ' contact déjà marqué envoyé') + '. Les renvoyer peut créer des doublons dans Wavelog s’ils y sont déjà. Renvoyer ?'
+    : 'Envoyer ' + l.length + (l.length > 1 ? ' contacts' : ' contact') + ' au carnet en ligne ?';
+  if (!(await msgDemande(q, 'Renvoyer'))) return;
+  txt('c-depot', 'envoi…');
+  let j = null;
+  try { j = await post('api/carnet/renvoie?t=' + l.join(',')); } catch (x) {}
+  if (!j || j.ok === false) { txt('c-depot', j && j.erreur ? j.erreur : 'pas de réponse'); return; }
+  const noms = { envoye: '✓ envoyé', doublon: '≈ doublon', erreur: '✗ erreur', 'sans-profil': '✗ sans profil' };
+  txt('c-depot', j.envoyes + ' envoyé(s) · ' + j.doublons + ' doublon(s) · ' + j.erreurs + ' erreur(s)' + (j.sansProfil ? ' · ' + j.sansProfil + ' sans profil' : ''));
+  const b = g('c-renvoi'); b.hidden = false;
+  b.innerHTML = j.resultats.map(r => '<div class="' + (r.issue === 'envoye' ? 'vert' : r.issue === 'doublon' ? '' : 'ambre') + '"><b>' + esc(r.c) + '</b> ' + (noms[r.issue] || esc(r.issue)) + ' : ' + esc(r.dit) + '</div>').join('');
+  chargeCarnet();
+  if (j.sansProfil && await msgDemande(j.sansProfil + ' contact(s) sans profil Wavelog pour leur carré (' + [...new Set(j.resultats.filter(r => r.issue === 'sans-profil').map(r => r.lieu))].join(', ') +
+    '). Créer le profil dans Carnet › Lieux ?', 'Ouvrir Lieux')) { if (!csaOuverts().lieux) csaOutil('lieux'); }
+}
+function renvoieSelection() { renvoie([...coches]); }
+function renvoieEdit() { const t = editT; g('c-edit').close(); renvoie([t]); }
+// After an import: how many contacts came in already marked as sent, and the way to send them anyway.
+function marquesImport(id, l) {
+  const b = g(id); if (!b) return;
+  l = [...new Set(l || [])];
+  if (!l.length) { b.innerHTML = ''; return; }
+  const bouton = document.createElement('button'); bouton.textContent = 'Les envoyer quand même';
+  bouton.title = 'Les envoyer au carnet en ligne malgré leur marque « envoyé » (Wavelog peut créer un doublon)';
+  bouton.onclick = () => renvoie(l);
+  b.textContent = l.length + (l.length > 1 ? ' contacts marqués' : ' contact marqué') + ' « déjà envoyés » (non envoyés à Wavelog). ';
+  b.appendChild(bouton);
+}
 function supprimeSelection() { if (coches.size) supprimeContacts([...coches]); }
 g('c-filtre').oninput = dessineCarnet;
 // QRZ after 0.6 s without a key, as on the phone and the desk: a callsign the log does not know by name.
@@ -8672,14 +8903,15 @@ function bilanTel(b) {
 }
 async function importeZips(input) {
   const l = [...input.files]; if (!l.length) return;
-  const out = [];
+  const out = [], marques = [];
   for (let i = 0; i < l.length; i++) {
     txt('t-etat', 'import ' + (i + 1) + '/' + l.length + ' : ' + l[i].name + '…');
     let b = null;
     try { b = await (await fetch('api/telephone/zip?enLigne=1', { method: 'POST', body: l[i] })).json(); } catch (x) { b = { ok: false, erreur: 'envoi impossible' }; }
     out.push(l[i].name + ' — ' + bilanTel(b));
+    if (b && b.marques) marques.push(...b.marques);
   }
-  g('t-etat').innerHTML = out.map(esc).join('<br>'); input.value = ''; chargeCarnet();
+  g('t-etat').innerHTML = out.map(esc).join('<br>'); input.value = ''; await chargeCarnet(); marquesImport('t-zip-marques', marques);
 }
 function ouvreTelephone() {
   try { g('t-adresse').value = localStorage.getItem('tel-adresse') || ''; } catch (x) {}
@@ -8743,7 +8975,7 @@ async function rapatrie() {
     try { e = await (await fetch('api/telephone/etat')).json(); } catch (x) { return; }
     txt('t-prog', e.enCours ? 'import ' + e.fait + '/' + e.total + '…' : 'terminé : ' + e.total + ' passage(s)');
     g('t-bilan').innerHTML = e.bilans.map(b => esc(bilanTel(b))).join('<br>');
-    if (e.enCours) setTimeout(suit, 800); else chargeCarnet();
+    if (e.enCours) setTimeout(suit, 800); else { await chargeCarnet(); marquesImport('t-marques', e.bilans.flatMap(b => b.marques || [])); }
   };
   suit();
 }
@@ -9082,7 +9314,7 @@ function editCp(x) {
 const editCpQuery = () => '&x=1' + CHAMPS_CP.map(([k]) => '&x_' + k + '=' + enc(v('ex-' + k))).join('');
 async function edite(t) {
   const e = C.find(x => x.t === t); if (!e) return;
-  editT = t;
+  editT = t; editMl = (e.ml || '').trim().toUpperCase();
   txt('e-quand', new Date(t).toISOString().slice(0, 19).replace('T', ' ') + ' UTC · ' + e.sat);
   g('e-call').value = e.c; g('e-loc').value = e.l; g('e-md').value = e.md; g('e-rs').value = e.rs; g('e-rr').value = e.rr;
   g('e-nm').value = e.nm; g('e-qth').value = e.qth; g('e-n').value = e.n; txt('e-qrz', ''); editCp(e.x);
@@ -9109,14 +9341,16 @@ function editLieu() {
     dessineEditCarte();
   }, 150);
 }
+// The contact's own station place (its MY_GRIDSQUARE: a portable contact made elsewhere), else the station's now.
+let editMl = '';
 function dessineEditCarte() {
-  const moi = E && E.observateur, lt = v('e-loc'), ct = carreLL(lt), el = EL && EL.pour === plein(v('e-call')) ? EL : null;
+  const mien = editMl ? carreLL(editMl) : null, moi = mien || (E && E.observateur), lt = v('e-loc'), ct = carreLL(lt), el = EL && EL.pour === plein(v('e-call')) ? EL : null;
   g('e-dr').textContent = el ? el.dr : ''; g('e-dr').title = el ? el.py : '';
   let ou = null, faible = false;
   if (ct && moi) ou = versLui(moi, ct);
   else if (!lt && el && el.clat != null && moi) { ou = versLui(moi, { lat: el.clat, lon: el.clon }); faible = true; }
   g('edc-boite').hidden = !ou;
-  txt('e-ou', ou ? (faible ? '≈ ' : '') + ou.km.toLocaleString('fr-FR') + ' km · ' + ou.azimut + '° ' + ou.rose + (faible ? ' (centre de ' + el.py + ', sans locator)' : '') :
+  txt('e-ou', ou ? (faible ? '≈ ' : '') + ou.km.toLocaleString('fr-FR') + ' km · ' + ou.azimut + '° ' + ou.rose + (faible ? ' (centre de ' + el.py + ', sans locator)' : '') + (mien ? ' · depuis ' + editMl : '') :
     lt && !ct ? 'locator incomplet ou invalide' : '');
   if (ou) requestAnimationFrame(() => dessineCarteStation2(ou, faible, g('edc-carte'), EV, plein(v('e-call'))));
 }
@@ -9219,10 +9453,10 @@ async function importeWavelog() {
 }
 async function importeAdif(input) {
   const f = input.files[0]; if (!f) return;
-  txt('i-etat', 'lecture de ' + f.name + '…');
+  txt('i-etat', 'lecture de ' + f.name + '…'); marquesImport('i-marques', []);
   let j = null;
   try { j = await (await fetch('api/import/adif?enLigne=' + (g('i-enligne').checked ? 1 : 0), { method: 'POST', body: await f.text() })).json(); } catch (x) {}
-  txt('i-etat', bilanImport(j)); input.value = ''; chargeCarnet();
+  txt('i-etat', bilanImport(j)); input.value = ''; await chargeCarnet(); marquesImport('i-marques', j && j.marques);
 }
 // A contact changed after its upload: through Wavelog's APIv2 when a token is set and it can carry the change; else said, to fix there by hand.
 async function metAJour(t) {
@@ -11803,8 +12037,9 @@ async function essaiCarnet() {
   const sans = g('wl-sans'); sans.hidden = j.iciCouvert;
   sans.textContent = !j.pourIci ? 'Aucun profil Wavelog ne couvre ' + j.ici + ' : en choisir un ci-dessus, ou le créer ci-dessous.'
     : 'Le profil choisi est en ' + (pIci ? pIci.carre : '?') + ', pas en ' + j.ici + ' : Wavelog rangerait les contacts d’ici sous son locator. Créer le profil de ' + j.ici + ' ci-dessous ?';
-  const manquants = j.lieux.filter(l => !l.couvert).map(l => l.lieu);
-  if (!j.iciCouvert && manquants.indexOf(j.ici) < 0) manquants.unshift(j.ici);
+  // One profile per big square is created, however many places of it the log holds.
+  const grand = l => l.split(',').map(c => c.slice(0, 4)).join(',');
+  const manquants = [...new Set((j.iciCouvert ? [] : [j.ici]).concat(j.lieux.filter(l => !l.couvert).map(l => l.lieu)).map(grand))];
   g('wl-table').innerHTML = j.lieux.map(l => {
     const p = j.profils.find(x => x.id === l.profil);
     return '<tr><td><b>' + esc(l.lieu) + '</b></td><td class="petit">' + l.n + ' contact(s)</td><td>' +
@@ -11836,6 +12071,9 @@ async function essaiQrz() {
 
 // ------------------------------------------------------------------ sound and SSTV
 let S = null, versionImage = -1, cartesVues = '', imagesVus = '', enregsVus = '';
+// SSTV, the whole width (sxPrincipal, sxRange, sxVignettes): the main picture's live mark, the pace of each picture, the strip shown.
+let sxNote = null, sxVignVu = '';
+const sxVit = {};
 const ouverte = n => !g('v-' + n).hidden;
 // « Son perdu »: the capture's holes since the card started (an overloaded PC), for the Son tab's state.
 function sonPerduTxt(p) {
@@ -11898,8 +12136,10 @@ function rendSon() {
       '<tr><td class="petit">aucun enregistrement</td></tr>';
   }
   // SSTV: the picture arriving, reloaded only when it moved.
-  txt('i-mode', S.sstvMode ? S.sstvMode + ' · ' + S.sstvLignes + '/' + S.sstvHauteur + ' lignes' : '');
+  // The mode is in the card's pills: the title says the line only.
+  txt('i-mode', S.sstvMode ? 'ligne ' + S.sstvLignes + '/' + S.sstvHauteur : '');
   rendSstv();
+  sxPrincipal(); sxRange(); sxVignettes();
   tqSstv();
   txt('sstv-etat', !S.actif ? (window.SATME_TELEPHONE ? 'Le téléphone décode en enregistrant : « Enregistrer » (onglet Son).' : '') : !S.sstv ? 'Décodage SSTV coupé.' : S.sstvMode ? 'réception…' : S.sstvDerniere ? 'dernière image : ' + S.sstvDerniere : '');
   if (ouverte('sstv') && S.sstvVersion !== versionImage) {
@@ -11917,15 +12157,17 @@ function rendSon() {
     g('i-filtre').value = f;
   }
   const filtre = g('i-filtre').value, numerique = type === 'ssdv' || type === 'geoscan';
-  imagesMontrees = numerique ? [] : S.images.filter(i => !filtre || i.sat === filtre);
-  const autres = type === 'sstv' ? [] : tlm.filter(i => (!type || i.type === type) && (!filtre || i.satellite === filtre));
+  lusCharge();
+  const cherche = (g('i-cherche').value || '').trim();
+  imagesMontrees = numerique ? [] : S.images.filter(i => (!filtre || i.sat === filtre) && (!cherche || luTrouve(i, cherche)));
+  const autres = type === 'sstv' || cherche ? [] : tlm.filter(i => (!type || i.type === type) && (!filtre || i.satellite === filtre));
   txt('i-nombre', String(imagesMontrees.length + autres.length));
   galPuces();
   // By slide: SSTV only; the SSDV and Geoscan pictures then above the slides.
   ['i-vue', 'cl-relance', 'cl-calcul', 'i-planche'].forEach(id => { const e = g(id); if (e && e.hidden !== numerique) e.hidden = numerique; });
   g('gal-aide').hidden = !numerique;
   g('gal').classList.toggle('gal-num', numerique);
-  const parDiapo = !numerique && g('i-vue').value === 'diapo' && CL && CL.groupes;
+  const parDiapo = !numerique && !cherche && g('i-vue').value === 'diapo' && CL && CL.groupes;
   g('i-galerie').hidden = !!parDiapo; g('i-groupes').hidden = !parDiapo;
   g('gal-tlm').hidden = !(parDiapo && autres.length);
   if (galOuverte()) clTic();
@@ -11950,21 +12192,53 @@ function rendSon() {
 }
 let satsVus = '', imagesMontrees = [], modesSstvVus = '';
 /** An SSTV picture in the gallery; [genre]: its kind's badge (all kinds shown). */
+// ---- what is written in the pictures (api/sstv-options/lecture): asked again when S.lusV changes
+var LUS = {}, LUS_V = -1, lusEnCours = false;
+async function lusCharge() {
+  if (lusEnCours || !S || !S.lusV || S.lusV === LUS_V) return;
+  lusEnCours = true;
+  try { const v = S.lusV, j = await (await fetch('api/sstv-options/lecture?images=1')).json(); LUS_V = v; if (j && j.ok) { LUS = j.images || {}; imagesVus = ''; clVu = ''; sxVignVu = ''; } } catch (x) {}
+  lusEnCours = false;
+}
+/** The sender of a picture when sure: read in it, else heard in FSK after it. */
+function luQui(i) { const l = i && LUS[i.nom]; return l && l.e && (l.s === 'sur' || l.s === 'fsk') ? l.e : (i && i.idFin) || ''; }
+function luTitre(l) {
+  return [l.e ? (l.s === 'fsk' ? 'Indicatif envoyé en FSK après l’image' : l.p ? 'Émetteur lu sur d’autres copies de la même image' : l.s === 'sur' ? 'Émetteur lu dans l’image' : 'Émetteur probable, lu dans l’image : à vérifier') : '',
+    l.c ? 'Répond à ' + l.c.join(', ') : '', l.r ? 'Report ' + l.r : '', l.x ? 'Texte lu : ' + l.x : ''].filter(x => x).join('\n');
+}
+/** « DO4ABC → F4IOZ · JO52TG », a « ? » when only likely. */
+function luHtml(i) {
+  const l = LUS[i.nom];
+  if (!l) return i.idFin ? ' · <span title="Identifiant de fin : l’indicatif envoyé en FSK après l’image">ID <b>' + esc(i.idFin) + '</b></span>' : '';
+  const q = (l.e ? '<b>' + esc(l.e) + '</b>' + (l.s === 'probable' ? ' ?' : '') : '') + (l.c ? ' → ' + esc(l.c.join(', ')) : '') + (l.l ? (l.e || l.c ? ' · ' : '') + esc(l.l[0]) : '');
+  return q ? ' · <span class="lu-img" title="' + escA(luTitre(l)) + '">' + q + '</span>' : '';
+}
+/** What the copies of a slide say: the first with a sure sender, else the first with anything. */
+function luGroupe(gr) {
+  const l = gr.images.map(i => (S.images || []).find(x => x.nom === i.nom)).filter(x => x);
+  const i = l.find(x => luQui(x)) || l.find(x => luHtml(x));
+  return i ? luHtml(i) : '';
+}
+/** The gallery's search: callsign, square, any word written in the picture. */
+function luTrouve(i, q) {
+  const l = LUS[i.nom] || {}, t = [i.idFin, l.e, (l.c || []).join(' '), (l.l || []).join(' '), l.x, i.mode].join(' ').toLowerCase();
+  return q.toLowerCase().split(/\s+/).every(m => t.includes(m));
+}
 function sstvTuile(i, n, genre) {
   return '<a href="sstv/' + enc(i.nom) + '" onclick="voisImage(' + n + '); return false" style="text-decoration:none;color:inherit">' +
     '<img src="sstv/' + enc(i.nom) + '" style="width:100%;border-radius:6px" loading="lazy">' + (genre ? '<span class="gal-type sstv">SSTV</span>' : '') + clBadge(clGroupeDe(i.nom)) + '<div class="petit">' + esc(i.sat) + ' · ' + esc(i.mode) +
     ' · ' + (i.t ? galQuand(i.t) : '') + (i.complete ? '' : ' · partielle') +
-    (i.idFin ? ' · <span title="Identifiant de fin : l’indicatif envoyé en FSK après l’image">ID <b>' + esc(i.idFin) + '</b></span>' : '') +
-    (i.redecode ? ' · redécodée' : '') + (i.sonPerdu ? ' · <b class="badge-hors" title="Son perdu pendant l’image : ' + sonPerduImage(i.sonPerdu) + ' (PC surchargé) — comblé de silence : une bande vide au lieu d’une image déchirée">son perdu ' + sonPerduImage(i.sonPerdu) + '</b>' : '') + (i.source === 'relecture' ? ' · <b class="badge-hors" title="Décodée d’un enregistrement I/Q rejoué, à la date de cet enregistrement">relecture</b>' : '') + (i.son ? ' · ♪' : '') +
+    luHtml(i) + lmLienSstv(i, true) +
+    (i.redecode ? (i.depuisEnreg ? ' · depuis l’enregistrement' : ' · redécodée') : '') + (i.sonPerdu ? ' · <b class="badge-hors" title="Son perdu pendant l’image : ' + sonPerduImage(i.sonPerdu) + ' (PC surchargé) — comblé de silence : une bande vide au lieu d’une image déchirée">son perdu ' + sonPerduImage(i.sonPerdu) + '</b>' : '') + (i.source === 'relecture' ? ' · <b class="badge-hors" title="Décodée d’un enregistrement I/Q rejoué, à la date de cet enregistrement">relecture</b>' : '') + (i.son ? ' · ♪' : '') +
     (i.couleur ? ' · <span title="Couleurs corrigées (une version à part)">🎨</span>' : '') + (i.ia ? ' · <b class="badge-ia" title="' + (i.iaAuto ? 'Débruitage appris (IA), fait automatiquement' : 'Débruitage appris (IA) demandé pour cette image') + '">IA</b>' : '') + '</div></a>';
 }
 function galQuand(t) { return clJour(t) + '/' + new Date(t)[utc() ? 'getUTCFullYear' : 'getFullYear']() + ' ' + hm(t) + (utc() ? ' UTC' : ''); }
-// ---- the common « Images » gallery: SSTV, SSDV and Geoscan pictures; shown in its tab and in SSTV › Images (the same block, moved)
+// ---- the common « Images » gallery: SSTV, SSDV and Geoscan pictures; shown in its tab and in SSTV › Infos (the same block, moved)
 var GAL = null, galTlmVu = '', galDlgCle = '', galDlgVu = '', GAL_TYPE = '';
 try { GAL_TYPE = localStorage.getItem('satme-galerie-type') || ''; } catch (x) {}
 function galOuverte() { return ouverte('images') || ouverte('sstv'); }
 function galTypeVu() { return ['', 'sstv', 'ssdv', 'geoscan'].includes(GAL_TYPE) ? GAL_TYPE : ''; }
-/** The gallery where it is looked at: its own tab, else SSTV › Images. */
+/** The gallery where it is looked at: its own tab, else SSTV › Infos. */
 function galPlace(n) {
   const c = g('gal'), s = g(n === 'images' ? 'gal-slot-images' : 'gal-slot-sstv');
   if (c && s && c.parentElement !== s) { s.appendChild(c); imagesVus = ''; clVu = ''; galTlmVu = ''; }
@@ -12135,7 +12409,7 @@ function clGalerie(filtre) {
     const id = escA(gr.id);
     return '<div class="cl-gr"><div class="cl-tete" onclick="clBascule(\'' + id.replace(/'/g, "\\'") + '\')"><b>' + esc(clNomDiapo(gr)) + '</b>' +
       '<span class="petit">' + esc(gr.sat || '') + ' · ' + gr.images.length + ' réception' + (gr.images.length > 1 ? 's' : '') +
-      (best.note >= 0 ? ' · meilleure ' + clEtoiles(best.note) + ' ' + best.note : '') + '</span>' + clTraite(gr) +
+      (best.note >= 0 ? ' · meilleure ' + clEtoiles(best.note) + ' ' + best.note : '') + luGroupe(gr) + '</span>' + clTraite(gr) +
       (gr.images.length > 1 ? '<span class="petit" style="margin-left:auto">' + (ouvert ? '▾ replier' : '▸ voir les ' + gr.images.length) + '</span>' : '') + '</div>' +
       '<div class="cl-imgs">' + vues.map(i => {
         const k = index.get(i.nom), im = parNom.get(i.nom) || {};
@@ -12311,6 +12585,7 @@ function rendSstv() {
   const att = (D.attendus || []).map(l => '<div>' + esc(l.sat) + ' : ' + esc(l.modes.join(', ')) + ' <span class="aide-texte">— ' + esc(l.periode) + '</span>' + (l.aVerifier ? ' <b class="badge-hors" title="Pas confirmé : à vérifier">à vérifier</b>' : '') + '</div>').join('');
   if (att !== g('sstv-attendus').dataset.vu) { g('sstv-attendus').dataset.vu = att; g('sstv-attendus').innerHTML = att; }
   afcSstv(D.afc);
+  largeSstv(D.large);
   g('sstv-caler').hidden = D.decodage; g('sstv-abandon').hidden = !D.decodage;
   g('sstv-caler').disabled = !D.force;
   g('sstv-caler').title = D.force ? 'Commencer l\'image tout de suite en ' + D.force + ', sans attendre l\'en-tête' : 'Choisir d\'abord un mode';
@@ -12323,9 +12598,16 @@ function rendSstv() {
   g('sstv-statut').style.color = D.decodage ? 'var(--vert)' : ecoute ? 'var(--cyan)' : 'var(--ambre)';
   const conseil = [D.conseil, D.erreur].filter(x => x).join(' · ');
   g('sstv-conseil').hidden = !conseil; txt('sstv-conseil', conseil);
+  g('sstv-conseil').title = conseil ? conseil + '\n' + g('sstv-statut').textContent : '';
+  g('sstv-statut').hidden = !!conseil && !D.decodage;
   txt('sstv-source-active', D.sourceActive);
   // The callsign sent in FSK after the picture: said, and offered to the log's entry on a click (nothing by itself).
-  const idf = D.idFin ? 'Identifiant de fin : <b>' + esc(D.idFin) + '</b> <button class="discret petit" onclick="ckSaisie(\'' + esc(D.idFin).replace(/[^A-Z0-9\/-]/g, '') + '\')" title="Mettre cet indicatif dans la saisie du carnet (rien n’est enregistré sans toi)">→ carnet</button>' : '';
+  // Kept beside the last picture until the next one is kept (the decoder forgets it as the next header begins; the picture's own file keeps it).
+  sstvIdMem = sstvIdFin(D, S.images, sstvIdMem);
+  const im = sstvIdMem;
+  const imgId = im && im.nom ? (S.images || []).find(x => x.nom === im.nom) : null;
+  const idf = im ? '<div>ID de fin : <b>' + esc(im.texte) + '</b> <button class="discret petit" onclick="ckSaisie(\'' + esc(im.texte).replace(/[^A-Z0-9\/-]/g, '') + '\')" title="Mettre cet indicatif dans la saisie du carnet (rien n’est enregistré sans toi)">→ carnet</button></div>'
+    + (imgId ? '<div class="petit">envoyé après l’image de ' + (imgId.t ? new Date(imgId.t).toISOString().slice(11, 16) + ' UTC' : imgId.nom) + (imgId.mode ? ' · ' + esc(imgId.mode) : '') + '</div>' : '') : '';
   if (g('sstv-idfin').dataset.vu !== idf) { g('sstv-idfin').dataset.vu = idf; g('sstv-idfin').innerHTML = idf; g('sstv-idfin').hidden = !idf; }
   g('sstv-niveau').style.width = Math.round(Math.min(1, D.niveau) * 100) + '%';
   g('sstv-niveau').style.background = D.niveau > 0.95 ? 'var(--rose)' : D.niveau < 0.003 ? 'var(--ambre)' : 'var(--vert)';
@@ -12334,7 +12616,8 @@ function rendSstv() {
   if (D.ecartSyncHz != null) e.push('synchro vue à ' + (1200 + D.ecartSyncHz) + ' Hz (' + (D.ecartSyncHz > 0 ? '+' : '') + D.ecartSyncHz + ' Hz)');
   if (D.ecartHz != null) e.push('écart d’accord corrigé par le décodeur : ' + (D.ecartHz > 0 ? '+' : '') + D.ecartHz + ' Hz');
   txt('sstv-ecart', e.join(' · ') || (ecoute ? 'Accord : la synchro doit tomber sur le trait 1200 Hz (au-delà de ±250 Hz l’en-tête n’est plus reconnu).' : ''));
-  if (ouverte('sstv')) spectreSstv(D);
+  if (ouverte('sstv')) sstvCascade(D);
+  sstvVoyantRend(D, S);
   // Decoding a recording again.
   g('sstv-redec-carte').hidden = !D.peutRedecoder;
   const en = JSON.stringify(S.enregistrements.map(x => x.nom));
@@ -12417,7 +12700,8 @@ function piRend(el, d) {
   const gr = el.querySelector('.pi-grand'); if (gr.textContent !== grand) gr.textContent = grand;
   const l = el.querySelector('.pi-leg'); if (l.textContent !== leg) l.textContent = leg;
   const no = el.querySelector('.pi-note'); if (no.textContent !== note) no.textContent = note;
-  el.setAttribute('aria-label', leg + (note ? ' — ' + note : ''));
+  const dit = leg + (note ? ' — ' + note : '');
+  if (el.title !== dit) { el.title = dit; el.setAttribute('aria-label', dit); }
 }
 setInterval(piCharge, 2000);
 setInterval(() => {
@@ -12426,38 +12710,32 @@ setInterval(() => {
   piRend(g('ap-prochaine'), e && e.prochaine && e.phase !== 'PRET' ? Object.assign({ visible: true, sat: e.sat }, e.prochaine) : null);
 }, 250);
 ${SstvQo100Js.JS}
-${EncartSstvJs.JS}// The sound from 900 to 2600 Hz, the SSTV tones marked: the sync line shows where the receiver is tuned.
-function spectreSstv(D) {
-  const c = g('sstv-spectre'), x = c.getContext('2d'), w = c.width, h = c.height;
-  x.fillStyle = '#0E1720'; x.fillRect(0, 0, w, h);
-  const bas = D.spectreBas || 900, pas = D.spectrePas || 20, n = D.spectre ? D.spectre.length : Math.round((2600 - bas) / pas) + 1;
-  const px = f => (f - bas) / (pas * (n - 1)) * w;
-  [[1200, 'synchro'], [1500, 'noir'], [1900, 'VIS'], [2300, 'blanc']].forEach(([f, l]) => {
-    x.strokeStyle = f === 1200 ? '#FFB454' : '#22303B'; x.lineWidth = 1; x.beginPath(); x.moveTo(px(f), 0); x.lineTo(px(f), h); x.stroke();
-    x.fillStyle = '#9AA7B4'; x.font = '10px sans-serif'; x.fillText(f + ' ' + l, px(f) + 2, 10);
-  });
-  if (!D.spectre) return;
-  x.strokeStyle = '#3FE0C8'; x.lineWidth = 1.5; x.beginPath();
-  D.spectre.forEach((db, i) => { const y = h - Math.max(0, (db + 50) / 50) * (h - 12); i ? x.lineTo(i / (n - 1) * w, y) : x.moveTo(0, y); });
-  x.stroke();
-}
-// A picture opened over the page, not in a tab: the arrows go through the gallery, Escape closes.
+${CanauxSstvJs.JS}
+${SstvZoneQo100Js.JS}
+${CockpitSstvJs.JS}
+${CanauxSstvJs.JS_REGLAGES}
+${EncartSstvJs.JS}// A picture opened over the page, not in a tab: the arrows go through the gallery, Escape closes.
 let viN = 0;
 function voisImage(n) {
   const l = imagesMontrees.length ? imagesMontrees : ((S && S.images) || []); if (!l.length) return;
   viN = (n + l.length) % l.length; const i = l[viN];
   g('vi-img').src = 'sstv/' + enc(i.nom); g('vi-lien').href = 'sstv/' + enc(i.nom); g('vi-lien').download = i.nom;
   txt('vi-txt', (viN + 1) + '/' + l.length + ' · ' + [i.sat, i.mode, i.t ? new Date(i.t).toISOString().slice(0, 16).replace('T', ' ') + ' UTC' : '', i.complete ? '' : 'partielle',
-    i.redecode ? 'redécodée' + (i.enregistrement ? ' de ' + i.enregistrement : '') : '', i.source === 'relecture' ? 'relecture I/Q' + (i.enregistrement ? ' de ' + i.enregistrement : '') : '',
+    i.redecode ? (i.depuisEnreg ? 'depuis l’enregistrement' : 'redécodée') + (i.enregistrement ? ' de ' + i.enregistrement : '') : '', i.source === 'relecture' ? 'relecture I/Q' + (i.enregistrement ? ' de ' + i.enregistrement : '') : '',
     i.reunion ? 'réunie de ' + i.reunion.length + ' images partielles' : '', i.trous ? 'lignes perdues ' + i.trous.replace(/;/g, ', ').replace(/-/g, '–') : '',
-    i.idFin ? 'identifiant de fin : ' + i.idFin : '',
+    i.idFin ? 'identifiant de fin : ' + i.idFin : '', horlogeEmetteur(i.horlogePpm),
+    LUS[i.nom] && LUS[i.nom].x ? 'écrit dans l’image : ' + LUS[i.nom].x : '',
     i.sonPerdu ? 'son perdu pendant l’image : ' + sonPerduImage(i.sonPerdu) + ' (PC surchargé ; comblé de silence)' : ''].filter(x => x).join(' · '));
+  g('vi-txt').insertAdjacentHTML('afterbegin', luHtml(i).replace(' · ', '') + (luHtml(i) ? ' · ' : ''));
+  { const lm = lmLienSstv(i); if (lm) g('vi-txt').insertAdjacentHTML('beforeend', ' ' + lm); }
   viNom = i.nom; viSonVu = '';
   voisOutils();
   VR = null; viRetCle = ''; VC = null; viCorrCharge();
   if (!g('visionneuse').open) g('visionneuse').showModal();
 }
 let viNom = '', viSonVu = '';
+// The transmitter's clock error measured and corrected live (ppm, 0: none): « horloge de l’émetteur −6 800 ppm, corrigée ».
+function horlogeEmetteur(p) { return p ? 'horloge de l’émetteur ' + (p < 0 ? '−' : '+') + (Math.round(Math.abs(p) / 100) * 100).toLocaleString('fr-FR') + ' ppm, corrigée' : ''; }
 // The picture's own sound, its GIF, deleting it: as the phone's viewer.
 function voisOutils() {
   viClasse();
@@ -12477,6 +12755,35 @@ function voisOutils() {
   g('vi-gif-lien').hidden = !i.gif; g('vi-gif-lien').href = 'sstv/' + enc(gif); g('vi-gif-lien').download = gif;
   txt('vi-sans-son', i.son ? '' : 'Le son de cette image n’est pas gardé (images reçues avant que SatMe ne le garde).');
 }
+// The wide search (QO-100): searching now, or the signal found far off and recentred, with the way back.
+function largeSstv(L) {
+  g('sstv-large-bloc').hidden = !L || (!L.cherche && !L.retrouve && !L.suspendu && !L.vue);
+  if (L) {
+    if (document.activeElement !== g('sstv-large')) g('sstv-large').checked = L.actif;
+    if (document.activeElement !== g('sstv-large-hz')) g('sstv-large-hz').value = String(L.largeurHz);
+    if (document.activeElement !== g('sstv-large-auto')) g('sstv-large-auto').checked = !!L.auto;
+    if (g('sstv-large-prise') && document.activeElement !== g('sstv-large-prise')) g('sstv-large-prise').checked = !!L.priseEnRoute;
+    g('sstv-large-auto-l').hidden = !L.transpondeur;
+  }
+  if (!L) return;
+  const kHz = (L.largeurHz / 1000).toLocaleString('fr-FR');
+  const t = L.vue ? largeVue(L.vue) + ' —'
+    : L.retrouve ? (L.retrouve.entier ? 'Réception déplacée sur ' + L.retrouve.texte + ', où la SSTV était vue (cadence ' + L.retrouve.mode + ')'
+      : 'Signal SSTV retrouvé à ' + L.retrouve.texte + ', recentré (cadence ' + L.retrouve.mode + ', ' + L.retrouve.tops + ' tops)')
+    : L.suspendu ? 'Recherche large en pause 10 min (accord d’origine remis)'
+    : L.cherche ? (L.transpondeur ? 'Rien de décodé : recherche du signal SSTV sur tout le transpondeur…' : 'Rien de décodé : recherche du signal SSTV sur ±' + kHz + ' kHz…') : '';
+  txt('sstv-large-etat', t);
+  g('sstv-large-etat').title = L.vue ? 'Cadence ' + L.vue.mode + ', ' + L.vue.tops + ' tops de synchro, vue deux fois de suite il y a ' + L.vue.depuisS + ' s' : '';
+  g('sstv-large-etat').style.color = L.vue || L.retrouve ? 'var(--vert)' : '';
+  g('sstv-large-aller').hidden = !L.vue;
+  g('sstv-large-retour').hidden = !L.retrouve;
+  // Held on the picture gone to: the way back after its end.
+  g('sstv-large-retour').disabled = L.tenuS > 0;
+  g('sstv-large-retour').title = L.tenuS > 0 ? 'Une image est reçue là : retour possible à sa fin (encore ' + L.tenuS + ' s au moins)'
+    : 'Remettre la réception où elle était avant le recentrage ; la recherche attend ensuite 10 min';
+}
+/** « SSTV vue sur 10 489,595 MHz (numérique ≤ 2,7 kHz) » (the whole transponder's find, not yet gone to). */
+function largeVue(v) { return 'SSTV vue sur ' + v.mhz + ' MHz (' + v.zone + ')'; }
 function afcSstv(A) {
   g('sstv-afc-bloc').hidden = !A;
   if (!A) return;
@@ -12551,7 +12858,7 @@ function viAffiche(vue) {
   const base = viRetVersion(vue);
   if (viRetCle !== viNom + '|' + base) { viRetCle = viNom + '|' + base; viRetBase = base; VR = null; viRetCharge(base); }
   const brut = 'sstv/' + enc(viNom), fb = base === 'brute' ? null : viFiche(base), fbUrl = fb ? fb.url + '?v=' + fb.quand : brut;
-  const fini = viRetFinie(), finiIa = !!(fini && VR.effet.ia && VR.ia);
+  const fini = viRetFinie(), finiIa = !!(fini && VR.effet.ia && VR.ia && VR.mentionIa);
   let src = fbUrl, droite = '';
   if (vue === 'cmp') { const f = viFiche(viCible); src = brut; if (f) droite = f.url + '?v=' + f.quand; }
   else if (vue === 'ret') droite = fini;
@@ -12631,7 +12938,7 @@ function viRetRend() {
   g('vi-ret-couleur').checked = r.effet.couleur;
   g('vi-ret-ia').checked = r.effet.ia;
   g('vi-ret-ia').disabled = !r.iaPossible && !r.effet.ia;
-  g('vi-ret-ia-l').title = r.iaPossible ? 'Débruitage appris (SCUNet, sur le processeur, 2 à 3 s) : il dessine ce qu’il croit voir. Jamais d’origine : coché ici pour cette image, ou par « Débruitage IA automatique » (SSTV › Réglages › Couleurs et IA) ; décoché ici, cette image reste sans. L’image est alors marquée « IA » partout (galerie, planches, site web si vous l’avez choisi). L’image reçue n’est jamais modifiée.'
+  g('vi-ret-ia-l').title = r.iaPossible ? 'Débruitage appris (SCUNet, sur le processeur, 2 à 3 s) : il dessine ce qu’il croit voir. Jamais d’origine : coché ici pour cette image, ou par « Débruitage IA automatique » (SSTV › Réglages › Couleurs et IA) ; décoché ici, cette image reste sans. L’image n’est marquée « IA » (galerie, planches, site web) que si « Mentionner « IA » sur les images » est coché dans les Réglages. L’image reçue n’est jamais modifiée.'
     : 'Modèle IA non installé : SSTV › Réglages › Couleurs et IA › Installer';
   txt('vi-ret-ia-auto', r.reglage.ia == null && r.reglage.iaAuto ? '(automatique)' : '');
   g('vi-v-ret').hidden = !viRetFinie();
@@ -12735,7 +13042,11 @@ async function soCharge() {
   [['so-ia_seuil', r.ia_seuil], ['so-ia_force', r.ia_force], ['so-ia_nettete', r.ia_nettete != null ? r.ia_nettete : 80], ['so-ia_avant', r.ia_avant ? '1' : '0']].forEach(([i, x]) => { if (document.activeElement !== g(i)) g(i).value = x; });
   txt('so-ia_force-v', r.ia_force + ' %'); txt('so-ia_nettete-v', (r.ia_nettete != null ? r.ia_nettete : 80) + ' %'); g('so-ia_seuil').disabled = !r.ia_seuil_on;
   soIaR = r;
-  soIaCharge();
+  soIaCharge(); soLusCharge();
+  [['so-continu', r.continu !== false], ['so-parallele', r.parallele !== false]].forEach(([i, b]) => { if (document.activeElement !== g(i)) g(i).checked = b; });
+  csvReglages(r);
+  [['so-continu-jours', r.continu_jours], ['so-continu-go', r.continu_go]].forEach(([i, v]) => { if (document.activeElement !== g(i)) g(i).value = v; });
+  soContinuCharge();
   [['so-alerte', r.alerte], ['so-enreg', r.enreg], ['so-redecode', r.redecode], ['so-bande', r.bande !== false], ['so-journal', r.journal], ['so-satme', r.satme], ['so-jpeg', r.jpeg]].forEach(([i, b]) => { if (document.activeElement !== g(i)) g(i).checked = b; });
   [['so-avant', r.avant], ['so-note', r.note], ['so-jours', r.jours], ['so-mo', r.mo], ['so-dispo', r.dispo]].forEach(([i, v]) => { if (document.activeElement !== g(i)) g(i).value = v; });
   txt('so-enreg-etat', SO.enregistreMaintenant ? '— en cours pour ce passage' : '');
@@ -12746,6 +13057,28 @@ async function soCharge() {
   g('so-appliquer').disabled = !R || !R.supprimer.length;
   txt('so-station', 'Indicatif et locator de la QSL : ceux de l’image, sinon Réglages › Ma station (' + (r.indicatif || '—') + ', ' + (r.locator || '—') + ').');
   viQslMaj();
+}
+// The continuous recording of the decoder's sound: what is kept, the zones with the pulses of a picture and none decoded.
+async function soContinuCharge() {
+  let C = null;
+  try { C = await (await fetch('api/sstv-options/continu')).json(); } catch (x) {}
+  if (!C || !C.ok) { txt('so-continu-bilan', ''); g('so-continu-liste').textContent = ''; return; }
+  const go = o => (o / 1073741824).toFixed(1) + ' Go', P = C.plan || {};
+  txt('so-continu-etat', C.enCours ? '— en cours : ' + duree(C.secondes * 1000) : '');
+  txt('so-continu-bilan', C.total + ' enregistrement(s) continus (' + go(C.octets) + ') ; ' + (P.supprimer && P.supprimer.length ? P.supprimer.length + ' à supprimer (' + go(P.octetsLiberes) + '), ' : '') + (P.proteges || 0) + ' protégé(s)');
+  g('so-continu-purge').disabled = !(P.supprimer && P.supprimer.length);
+  const hm = t => new Date(t).toISOString().slice(0, 16).replace('T', ' ') + ' UTC';
+  g('so-continu-liste').innerHTML = C.fichiers.map(f => '<div><b>' + esc(f.nom) + '</b> · ' + duree(f.dureeMs) + (f.enCours ? ' · en cours' : '') +
+    (f.calcul ? ' · repérage des images…' : '') + (f.zones || []).map(z => '<div style="margin-left:14px"><span class="ambre">SSTV non décodée ?</span> ' + esc(hm(f.debut + z.de).slice(11)) +
+      ' → ' + esc(hm(f.debut + z.a).slice(11)) + ' · ' + z.tops + ' tops <button class="discret" onclick="soContinuZone(this, \'' + esc(f.nom) + '\',' + z.de + ',' + z.a + ')">Décoder cette zone en SSTV</button></div>').join('') + '</div>').join('');
+}
+async function soContinuZone(bt, nom, de, a) {
+  bt.disabled = true;
+  const j = await post('api/sstv-options/continu/decode?nom=' + enc(nom) + '&de=' + de + '&a=' + a);
+  if (j && j.ok) { toast('Décodage lancé : l’image rejoindra la galerie (« depuis l’enregistrement »)'); setTimeout(soContinuCharge, 20000); } else { bt.disabled = false; toast((j && j.erreur) || 'échec'); }
+}
+async function soContinuPurge() {
+  const j = await post('api/sstv-options/continu/purge'); toast((j && j.supprimes || 0) + ' enregistrement(s) continu(s) supprimé(s)'); soCharge();
 }
 // The AI reading of the slides' numbers: its light, its switch, what the station learnt.
 async function soLecCharge() {
@@ -12836,6 +13169,25 @@ async function soIaCharge() {
   if (j.installe) soIaReglages(j);
   if (j.enCours || (j.essai && j.essai.enCours)) soIaMinuterie = setTimeout(soIaCharge, 1000);
 }
+// The reader of the pictures' texts: its models, what is left to read.
+let soLusMinuterie = 0;
+async function soLusCharge() {
+  clearTimeout(soLusMinuterie);
+  let j = null; try { j = await (await fetch('api/sstv-options/lecture')).json(); } catch (x) {}
+  const la = !!(j && j.ok), mo = o => (o / 1e6).toFixed(0) + ' Mo';
+  txt('so-lus-etat', !la ? 'Lecture des textes indisponible ici.' : j.enCours ? 'Téléchargement : ' + j.etape + ' — ' + mo(j.recus) + ' / ' + mo(j.total)
+    : (j.erreur ? '✗ ' + j.erreur + ' — ' : '') + (j.installe ? j.lues + ' image(s) lue(s)' + (j.reste ? ', encore ' + j.reste + ' à lire quand rien n’arrive' : '') + '.' + (j.erreurLecture ? ' ✗ ' + j.erreurLecture : '')
+    : 'Non installé. À télécharger : ' + mo(j.total) + ' (PP-OCRv6, sur le processeur). Les images des dernières semaines seront lues ensuite.'));
+  g('so-lus-barre-f').hidden = !la || !(j.enCours || j.reste);
+  if (la) g('so-lus-barre').style.width = (j.enCours ? 100 * j.recus / (j.total || 1) : 100 - 100 * j.reste / (j.total || 1)) + '%';
+  g('so-lus-installer').hidden = !la || j.installe; g('so-lus-installer').disabled = la && j.enCours;
+  g('so-lus-on-l').hidden = !la || !j.installe; if (la) g('so-lus-on').checked = j.actif;
+  g('so-lus-relire').hidden = !la || !j.installe || j.reste > 0; g('so-lus-arreter').hidden = !la || !j.reste;
+  g('so-lus-supprimer').hidden = !la || !j.installe || j.enCours;
+  if (la && (j.enCours || j.reste) && ouverte('sstv')) soLusMinuterie = setTimeout(soLusCharge, j.enCours ? 1000 : 5000);
+}
+async function soLus(quoi) { await post('api/sstv-options/lecture/' + quoi); soLusCharge(); }
+async function soLusSupprime() { if (await msgDemande('Supprimer le lecteur (31 Mo) ? Ce qui est déjà lu reste.')) soLus('supprimer'); }
 let soIaR = null, soIaVu = 0;
 const SO_IA_ISSUES = { faite: 'débruitée', propre: 'assez propre, laissée', choisie: 'réglée à la main, laissée', sans_modele: 'modèle absent', coupe: 'IA automatique coupée', illisible: 'image illisible', echec: 'échec' };
 function soIaOptions(id, l, v) {
@@ -12926,6 +13278,7 @@ async function sqCharge() {
   if (!ouverte('sstv') && !(g('visionneuse') && g('visionneuse').open)) return;
   let Q = null; try { Q = await (await fetch('api/sstv-options/qualite')).json(); } catch (x) {}
   g('sq').hidden = !Q || !Q.son;
+  sxNote = null;
   if (!Q || !Q.son) return;
   const db = Q.niveauDb, pc = d => Math.max(0, Math.min(100, (d + 60) / 60 * 100));
   g('sq-vu').style.width = (db == null ? 0 : pc(db)) + '%';
@@ -12938,14 +13291,157 @@ async function sqCharge() {
   x.fillStyle = '#0E1720'; x.fillRect(0, 0, w, h);
   Q.qualites.forEach((v, i) => { x.fillStyle = v >= 80 ? '#3FE0C8' : v >= 35 ? '#FFB454' : '#E5484D'; const bw = Math.max(1, w / n); x.fillRect(i * w / n, h - Math.max(3, v / 100 * h), bw, Math.max(3, v / 100 * h)); });
   const snr = Q.snrSous ? 'S/B < 10 dB : synchros noyées dans le bruit' : Q.snr != null ? 'S/B ≈ ' + Math.round(Q.snr) + ' dB (3 kHz)' : '';
-  txt('sq-snr', [snr, Q.lignes ? 'synchros ' + Q.trouvees + '/' + Q.lignes + ', ' + Q.nettes + ' nettes' : Q.image ? '' : 'en attente d’une image…'].filter(s => s).join(' · '));
+  txt('sq-snr', [snr, Q.lignes ? 'synchros ' + Q.trouvees + '/' + Q.lignes : Q.image ? '' : 'en attente d’une image…'].filter(s => s).join(' · '));
   txt('sq-note', Q.image && Q.note != null ? 'note ≈ ' + Q.note : !Q.image && Q.noteFinale != null ? 'dernière ≈ ' + Q.noteFinale : '');
+  sxNote = Q.image && Q.note != null ? Q.note : null;
   g('sq-note').style.color = (Q.image ? Q.note : Q.noteFinale) >= 80 ? 'var(--vert)' : (Q.image ? Q.note : Q.noteFinale) >= 50 ? 'var(--ambre)' : 'var(--danger)';
 }
 soCharge();
 setInterval(soCharge, 15000);
 setInterval(sqCharge, 1000);
 g('i-encours').style.cursor = 'zoom-in';
+// SSTV: the picture shown at a whole number of screen pixels per pixel, kept sharp. Stretched to fill
+// its frame (320 px wide in 400: ×1.25), the browser's smoothing blurred each pixel into its neighbour.
+// A whole number is kept when it fills most of the frame (85 % of the size the frame allows); else the
+// picture fills its frame without smoothing (image-rendering: pixelated, set by the cards' style).
+function sstvNet(img) {
+  const c = img.parentElement, r = window.devicePixelRatio || 1, w = img.naturalWidth, h = img.naturalHeight;
+  if (!c || !w || !h || !c.clientWidth || !c.clientHeight) return;
+  const s = Math.min(c.clientWidth / w, c.clientHeight / h) * r, k = sxEntier(s);
+  img.style.width = k ? w * k / r + 'px' : '';
+  img.style.height = k ? h * k / r + 'px' : '';
+  img.style.imageRendering = 'pixelated';
+}
+/** The whole factor for a picture the frame could grow [s] times (device pixels), or 0 when it would waste more than 15 %. */
+function sxEntier(s) { const k = Math.floor(s + 1e-6); return k >= 1 && k / s >= 0.85 ? k : 0; }
+g('i-encours').addEventListener('load', () => sstvNet(g('i-encours')));
+// ---- SSTV, one screen where nothing moves (SstvPageStable): four places, each stream's card and waterfall, the last pictures in a strip
+const sxRo = window.ResizeObserver ? new ResizeObserver(() => sxNetTous()) : null;
+/** Every card's picture sized again (its frame moved or grew). */
+function sxNetTous() {
+  document.querySelectorAll('#sx-flux img').forEach(i => { sstvNet(i); if (sxRo && i.parentElement) sxRo.observe(i.parentElement); });
+}
+if (sxRo) sxRo.observe(g('sx-flux'));
+// Each picture arriving (the main one, the parallel one, a channel's), sized as it comes.
+g('sx-flux').addEventListener('load', e => { if (e.target && e.target.tagName === 'IMG') sstvNet(e.target); }, true);
+// Each stream's SSTV waterfall (api/sstv/chutes, once a second while the tab is shown): p the main decoder, q QO-100 in
+// parallel, 1 to 3 the channels; mounted with its card, gone with it. The scale's settings are the same for all.
+const SXC = { inst: {}, depuis: {} };
+function sxChMonte(cle, el) {
+  if (!el || (SXC.inst[cle] && SXC.inst[cle].el === el)) return;
+  sxChDemonte(cle);
+  const i = typeof sstvChute === 'function' && !window.SATME_TELEPHONE ? sstvChute(el, false) : null;
+  if (i) { SXC.inst[cle] = i; SXC.depuis[cle] = 0; }
+}
+function sxChDemonte(cle) { const i = SXC.inst[cle]; if (i) { i.detruit(); delete SXC.inst[cle]; delete SXC.depuis[cle]; } }
+async function sxChutes() {
+  if (typeof sstvCasc !== 'undefined' && sstvCasc && !SXC.inst.p) { SXC.inst.p = sstvCasc; SXC.depuis.p = 0; }
+  const v = g('v-sstv'), cles = Object.keys(SXC.inst);
+  if (!v || v.hidden || document.hidden || !cles.length) return;
+  const r = caReglage(), c = g('sx-ch-contraste'), pl = g('sx-ch-plancher');
+  if (c && document.activeElement !== c) c.value = Math.round(r.contraste * 100);
+  if (pl && document.activeElement !== pl) pl.value = r.plancher;
+  let j = null;
+  try { j = await (await fetch('api/sstv/chutes?' + cles.map(k => k + '=' + (SXC.depuis[k] || 0)).join('&'), { cache: 'no-store' })).json(); } catch (x) {}
+  if (!j || !j.flux) return;
+  for (const k of cles) {
+    const i = SXC.inst[k], f = j.flux[k];
+    if (!i || !f) continue;
+    if (f.seq < (SXC.depuis[k] || 0)) { SXC.depuis[k] = 0; i.efface(); }
+    (f.lignes || []).forEach(l => { SXC.depuis[k] = Math.max(SXC.depuis[k] || 0, l.s); i.pousseLigne(caDecode(l.d), f.pas); });
+    i.etat(f.actif ? 'ok' : 'silence');
+  }
+}
+setInterval(sxChutes, 1000);
+/** The side column's two sliders: the scale of every waterfall of the page. */
+function sxChRegle() { caRegleTous(g('sx-ch-contraste').value / 100, Number(g('sx-ch-plancher').value)); }
+document.addEventListener('DOMContentLoaded', () => { sxChMonte('q', g('sx-ch-q')); sxRange(); });
+/** Seconds left of a picture [l] lines of [h] in, from the pace seen since it began ([k]: which decoder); null until known. */
+function sxReste(k, l, h) {
+  if (!h || l == null) { delete sxVit[k]; return null; }
+  const t = Date.now(), v = sxVit[k];
+  if (!v || l < v.l || v.h !== h) { sxVit[k] = { t: t, l: l, h: h }; return null; }
+  const dt = (t - v.t) / 1000, dl = l - v.l;
+  return dt >= 3 && dl > 0 ? Math.max(0, (h - l) * dt / dl) : null;
+}
+/** A card's pills, the same for every reception: its mode, its frequency (« en écoute : » between pictures), its live mark. */
+function sxPas(mode, mhzTxt, note, enCours) {
+  return (mode ? '<span class="pastille">' + esc(mode) + '</span>' : '') +
+    (mhzTxt ? '<span class="pastille">' + (enCours ? '' : 'en écoute : ') + esc(mhzTxt) + ' MHz</span>' : '') +
+    (note != null ? '<span class="pastille ' + (note >= 80 ? 'ok' : note >= 50 ? 'warn' : 'danger') + '" title="La note estimée sur les lignes reçues">note ' + note + '</span>' : '');
+}
+function sxPasRend(id, mode, mhzTxt, note, enCours) {
+  const e = g(id); if (!e) return;
+  const h = sxPas(mode, mhzTxt, note, enCours);
+  if (e.dataset.vu !== h) { e.dataset.vu = h; e.innerHTML = h; }
+}
+/** The main decoder's card: where it listens, the share done, its live mark, the time left. */
+function sxPrincipal() {
+  const D = S && S.sstvDetail, q = typeof SQ1 !== 'undefined' ? SQ1 : null;
+  // The QO-100 dial when it hears the receiver; else the satellite followed's downlink, Doppler corrected.
+  const qo = !!(q && q.recoit && q.sstv && q.sourceSdr), hz = qo ? q.cadranActuel : (typeof E !== 'undefined' && E && E.ciel && E.ciel.dl);
+  const enCours = !!(D && D.decodage);
+  const m = document.querySelector('#v-sstv .sx-direct'); if (m) m.classList.toggle('sx-dec', enCours);
+  sxPasRend('sx-pas-p', enCours ? S.sstvMode || '' : '', hz ? sq1Mhz(hz) : '', enCours ? sxNote : null, enCours);
+  const reste = enCours ? sxReste('principal', S.sstvLignes, S.sstvHauteur) : sxReste('principal', null, 0);
+  txt('sx-barre-t', enCours ? Math.round((D.progres || 0) * 100) + ' %' + (reste != null ? ' · ' + csgDuree(reste) + ' restantes' : '') : '');
+}
+/**
+ * The four places (SstvPageStable): 1 the main decoder, always; 2 to 4 QO-100 in parallel while it listens (a pass),
+ * then the channels. A stream keeps its place while it lasts and is never resized: a new one takes the first free place,
+ * the parallel decoder the first of the three (a channel there moves to a free one). A free place shows « libre » in the
+ * same frame. The parallel decoder not listening waits in the decoder's state (sx-repos); a channel with no place left
+ * (never more than three streams but for a moment), in « csg », hidden.
+ */
+function sxRange() {
+  const p = g('sq2-sstv'), repos = g('sx-repos'), cs = g('csg');
+  const pl = [2, 3, 4].map(n => g('sx-place-' + n));
+  if (!repos || pl.some(x => !x)) return;
+  const occ = x => Array.from(x.children).find(e => !e.classList.contains('sx-vide')) || null;
+  const libre = () => pl.find(x => !occ(x)) || null;
+  let bouge = false;
+  const met = (e, x) => { if (e.parentElement !== x) { x.appendChild(e); bouge = true; } };
+  const pEcoute = !!p && !p.hidden && p.classList.contains('marche');
+  if (p) {
+    if (pEcoute && !pl.includes(p.parentElement)) {
+      const o = occ(pl[0]), l = libre();
+      if (!o) met(p, pl[0]);
+      else if (l) { met(o, l); met(p, pl[0]); }
+    } else if (!pEcoute && p.parentElement !== repos) met(p, repos);
+  }
+  const canaux = Array.from(document.querySelectorAll('#v-sstv .csg-c')).sort((a, b) => (+a.dataset.id) - (+b.dataset.id));
+  for (const c of canaux) {
+    if (pl.includes(c.parentElement) || c.classList.contains('part')) continue;
+    const l = libre(); if (l) met(c, l); else if (cs) met(c, cs);
+  }
+  // What a free place says: a channel may open there, or not with the setting as it is.
+  const q = typeof SQ1 !== 'undefined' ? SQ1 : null, cn = q && q.canaux;
+  const lim = cn ? (cn.limiteEffective != null ? cn.limiteEffective : cn.limite) : null;
+  pl.forEach((x, k) => {
+    const n = k + 2, permis = lim == null ? true : n - 1 - (pEcoute ? 1 : 0) <= lim;
+    const t = permis ? 'libre — un canal s’ouvre ici quand une image SSTV est vue ailleurs sur QO-100' + (k === 0 ? ' ; pendant un passage, QO-100 en parallèle' : '')
+      : 'libre — « Canaux SSTV simultanés » : ' + (cn ? cn.limite : 0) + (pEcoute ? ' (2 au plus avec QO-100 en parallèle)' : '');
+    const e = g('sx-vide-t-' + n); if (e && e.textContent !== t) e.textContent = t;
+  });
+  if (bouge) requestAnimationFrame(sxNetTous);
+}
+/** The last pictures (all decoders), newest first, as thumbnails; a click opens the viewer. */
+function sxVignettes() {
+  const l = g('sx-vign-l'); if (!l || !ouverte('sstv')) return;
+  const im = (S.images || []).slice().sort((a, b) => (b.t || 0) - (a.t || 0)).slice(0, 40);
+  const cle = im.map(i => i.nom).join('|') + utc();
+  if (cle === sxVignVu) return;
+  sxVignVu = cle;
+  l.innerHTML = im.map(i => '<div class="sx-vgw"><button type="button" class="sx-vg" data-nom="' + escA(i.nom) + '" title="' + escA([i.sat, i.mode, i.t ? galQuand(i.t) : '', i.complete ? '' : 'partielle', luQui(i) ? 'de ' + luQui(i) : ''].filter(x => x).join(' · ')) +
+    '"><img src="sstv/' + enc(i.nom) + '" alt="" loading="lazy"><span>' + esc(i.t ? hm(i.t) : (i.sat || '')) + '</span></button>' +
+    '<button type="button" class="sx-rep" data-nom="' + escA(i.nom) + '" title="↩ Répondre' + (luQui(i) ? ' à ' + escA(luQui(i)) : '') + ' : une image de réponse préparée (indicatif, RST, vignette), rien n’est émis">↩</button><button type="button" class="sx-loupe" data-nom="' + escA(i.nom) + '" title="La voir en grand">🔍</button></div>').join('') || '<span class="petit">aucune image</span>';
+  xcStrip();
+}
+g('sx-vign-l').addEventListener('click', e => {
+  const r = e.target.closest('.sx-rep'); if (r) { xcRepondre(r.dataset.nom); return; }
+  const v = e.target.closest('.sx-loupe'); if (v) { clVoir(v.dataset.nom); return; }
+  const b = e.target.closest('.sx-vg'); if (b && !xcClicRecue(b.dataset.nom)) clVoir(b.dataset.nom);
+});
 g('i-encours').onclick = () => {
   if (!S || S.sstvMode || !S.sstvDerniere) return;
   const n = (S.images || []).findIndex(i => i.nom === S.sstvDerniere); if (n >= 0) voisImage(n);
@@ -14246,6 +14742,8 @@ async function ticPano() {
     if (rb != null && rt != null) { oPanHist.unshift({ c: OPan.colonnes, b: rb, t: rt }); if (oPanHist.length > 200) oPanHist.length = 200; }
     oPanCle = '';
     if (fz) rbRecoit('qo100', fz.b, fz.t, OPan.colonnes);
+    // Without the analyser's stream (the phone, an older server): its lines from here.
+    if (rb != null && rt != null) qaLigneJson(OPan.colonnes, rb, rt);
   }
   const b = OPan.balise;
   g('o-balise').innerHTML = !OPan.sdr ? 'Le récepteur ne tourne pas : « Démarrer la réception QO-100 », en haut.'
@@ -14276,79 +14774,43 @@ function qoLut() {
   return QO_LUT.t;
 }
 const QO_PLAN_NOM = { BALISE: 'balise', CW: 'CW', NUMERIQUE: 'numérique', PHONIE: 'BLU', DIFFUSION: 'diffusion', URGENCE: 'URGENCE', MIXTE: 'mixte' };
-const QO_HAUT_PLAN = 13, QO_HAUT_AXE = 17;
+// The band plan and the axis are on the spectrum above (AnalyseurQo100Js): the waterfall uses its whole height.
+const QO_HAUT_PLAN = 0, QO_HAUT_AXE = 0;
 function dessinePano() {
   if (!OP || g('v-qo100').hidden) return;
-  const c = g('o-pano'), w = c.clientWidth, h = c.clientHeight, dpr = window.devicePixelRatio || 1, clair = qoClair();
+  const c = g('o-pano'), w = c.clientWidth, h = c.clientHeight, clair = qoClair();
   const [x] = toile(c);
-  const fondCss = clair ? '#EEF2F6' : '#06131A', encre = clair ? 'rgba(22,32,42,.85)' : 'rgba(232,240,247,.8)';
+  const fondCss = clair ? '#EEF2F6' : '#06131A';
   x.fillStyle = fondCss; x.fillRect(0, 0, w, h);
-  txt('o-pano-msg', oPanHist.length ? '' : (OPan && OPan.sdr ? 'La cascade arrive…' : 'La cascade du transpondeur : « Démarrer la réception QO-100 », en haut, et elle se remplit ici.'));
-  const fz = tqFenetre(), b = fz.b, t = fz.t, X = f => 4 + (w - 8) * (f - b) / (t - b);
-  const y0 = QO_HAUT_PLAN, hc = Math.max(10, h - QO_HAUT_PLAN - QO_HAUT_AXE);
-  if (oPanHist.length) {
-    // The picture made again only when something changed (a row, the window, the size, the palette, the theme): the labels fade over it at no cost.
-    const W = Math.max(1, Math.round((w - 8) * dpr)), H = Math.max(1, Math.round(hc * dpr));
-    const cle = [b, t, W, H, AFF.pal, AFF.contraste, AFF.lum, clair].join('|');
-    if (cle !== oPanCle || !oPanFond) {
-      oPanCle = cle;
-      if (!oPanFond) oPanFond = document.createElement('canvas');
-      if (oPanFond.width !== W || oPanFond.height !== H) { oPanFond.width = W; oPanFond.height = H; oPanImg = null; }
-      const fx = oPanFond.getContext('2d');
-      if (!oPanImg || oPanImg.width !== W || oPanImg.height !== H) { oPanImg = fx.createImageData(W, H); oPanU = new Uint32Array(oPanImg.data.buffer); }
-      // The scale: at least 20 dB, or plain noise would paint as a busy transponder.
-      let lo = 1e9, hi = -1e9;
-      for (const r of oPanHist) for (const v of r.c) if (v != null) { if (v < lo) lo = v; if (v > hi) hi = v; }
-      if (hi < lo + 20) hi = lo + 20;
-      const u = oPanU, lut = qoLut(), [k1, k0] = palEchelle(lo, hi), vide = lut[256], lignes = Math.min(oPanHist.length * 2, hc);
-      for (let yy = 0; yy < H; yy++) {
-        const o = yy * W, ry = Math.floor(yy / dpr / 2);
-        if (ry >= oPanHist.length || yy / dpr >= lignes) { u.fill(vide, o, o + W); continue; }
-        const r = oPanHist[ry], n = r.c.length, kk = n / (r.t - r.b);
-        for (let xx = 0; xx < W; xx++) {
-          const i = Math.floor((b + (t - b) * (xx + .5) / W - r.b) * kk), v = i >= 0 && i < n ? r.c[i] : null;
-          if (v == null) { u[o + xx] = vide; continue; }
-          let k = v * k1 + k0; k = k < 0 ? 0 : k > 255 ? 255 : k | 0; u[o + xx] = lut[k];
-        }
-      }
-      fx.putImageData(oPanImg, 0, 0);
-    }
-    x.drawImage(oPanFond, 4, y0, w - 8, hc);
-  }
-  // The band plan, a coloured strip with its names on top.
-  x.font = '600 9px Drapeaux,system-ui'; x.textAlign = 'center'; x.textBaseline = 'middle';
-  for (const s of OP.segments) {
-    if (s.haut < b || s.bas > t) continue;
-    const a = X(Math.max(b, s.bas)), z = X(Math.min(t, s.haut)), coul = COUL_USAGE[s.usage] || '#9AA7B4';
-    x.fillStyle = coul; x.globalAlpha = s.usage === 'URGENCE' ? 1 : clair ? .55 : .7; x.fillRect(a, 0, Math.max(1, z - a - 1), QO_HAUT_PLAN - 2); x.globalAlpha = 1;
-    const nom = QO_PLAN_NOM[s.usage] || '';
-    if (nom && z - a > x.measureText(nom).width + 6) { x.fillStyle = '#06131A'; x.fillText(nom, (a + z) / 2, (QO_HAUT_PLAN - 2) / 2 + .5); }
-  }
+  txt('o-pano-msg', QA.lignes.length ? '' : (OPan && OPan.sdr ? 'La cascade arrive…' : 'La cascade du transpondeur : « Démarrer la réception QO-100 », en haut, et elle se remplit ici.'));
+  const fz = tqFenetre(), b = fz.b, t = fz.t, X = f => qaX(f, b, t, w);
+  const y0 = 0, hc = Math.max(10, h);
+  // The picture: its own canvas, shifted by a copy at each line (AnalyseurQo100Js); made again only when the view or the levels change.
+  qaChuteDessine(x, 4, y0, w - 8, hc, b, t);
+  // What receives now: translucent bands in the decoders' colours (AnalyseurQo100Js, « Zones en réception »).
+  qzDessine(x, w, b, t, y0, hc, clair, false);
   x.strokeStyle = 'rgba(229,72,229,.8)'; x.setLineDash([3, 3]);
   for (const s of OP.segments) if (s.usage === 'BALISE' && s.repere && s.repere >= b && s.repere <= t) { x.beginPath(); x.moveTo(X(s.repere), y0); x.lineTo(X(s.repere), y0 + hc); x.stroke(); }
   x.setLineDash([]);
-  // The receiver's VFO: its passband shaded, a line, a tab on top.
+  // The receiver's passband (its width, its sideband), its centre and its edges; the VFO's tab.
+  qaDessineBande(x, X, b, t, y0, hc, clair);
   if (O && O.descente >= b && O.descente <= t) {
-    const v = X(O.descente), bp = Math.max(2, X(O.descente + 2700) - v);
-    x.fillStyle = clair ? 'rgba(22,32,42,.10)' : 'rgba(255,255,255,.10)'; x.fillRect(v, y0, bp, hc);
+    const v = X(O.descente);
     x.strokeStyle = clair ? 'rgba(22,32,42,.9)' : 'rgba(255,255,255,.9)'; x.lineWidth = 1.5; x.beginPath(); x.moveTo(v, y0); x.lineTo(v, y0 + hc); x.stroke(); x.lineWidth = 1;
     x.fillStyle = x.strokeStyle; x.beginPath(); x.moveTo(v, y0 + 7); x.lineTo(v - 5, y0); x.lineTo(v + 5, y0); x.fill();
   }
-  // The frequency axis: ticks every step, kHz above 10 489 MHz.
   const ya = y0 + hc;
-  x.fillStyle = fondCss; x.fillRect(0, ya, w, QO_HAUT_AXE);
-  const span = t - b, pas = span > 200000 ? 50000 : span > 60000 ? 10000 : span > 25000 ? 5000 : span > 10000 ? 2000 : 1000;
-  x.strokeStyle = encre; x.fillStyle = encre; x.font = '10px Drapeaux,system-ui'; x.textAlign = 'center'; x.textBaseline = 'alphabetic';
-  for (let f = Math.ceil(b / (pas / 5)) * (pas / 5); f <= t; f += pas / 5) {
-    const px = Math.round(X(f)) + .5, grand = f % pas === 0;
-    x.beginPath(); x.moveTo(px, ya); x.lineTo(px, ya + (grand ? 5 : 2)); x.stroke();
-    if (grand && px > 16 && px < w - 16) x.fillText(String((f - 10489000000) / 1000).replace('.', ','), px, ya + 15);
-  }
   qoDrapeaux(x, X, b, t, y0 + 2);
-  tqEtiquettes(x, w, X, b, t, clair);
-  muMarques(x, X, b, t, ya);
+  // The signals' labels are on the spectrum above (one each, never overlapping): the waterfall stays clear.
+  tqBoites = [];
+  // The zones name « Décodeurs multiples » themselves; their markers only without them.
+  if (!qzActif()) muMarques(x, X, b, t, ya);
+  qzTrouvaille(x, w, b, t, y0, hc, clair);
+  qzEtiquettes(x, w, b, t, y0 + 16, 1, clair, true, 2);
   // The cursor: a thin line where the pointer is (its frequency in the bubble).
   if (oCur && oCur.x >= 4 && oCur.x <= w - 4) { x.strokeStyle = clair ? 'rgba(22,32,42,.5)' : 'rgba(255,255,255,.45)'; x.setLineDash([2, 2]); x.beginPath(); x.moveTo(oCur.x + .5, y0); x.lineTo(oCur.x + .5, ya); x.stroke(); x.setLineDash([]); }
+  QA.cur = oCur ? oCur.x * (g('o-spectre').clientWidth / Math.max(1, w)) : null;
+  qaDessineSpectre();  qaEnvoieVue();
 }
 /** The receiver's memories on a QO-100 scale: a coloured flag each (the names in the tooltip). */
 function qoDrapeaux(x, X, b, t, y) {
@@ -14440,15 +14902,16 @@ function dessineLoupe() {
   r.addEventListener('mousemove', ev => { if (OP) bulle(r, f(ev)); });
   // The cursor: a line on the waterfall, a bubble with the frequency (the label or memory under it named).
   g('o-pano').addEventListener('mousemove', ev => { if (!OP) return; const fz = tqFenetre(), bb = g('o-pano').getBoundingClientRect(), px = ev.clientX - bb.left, py = ev.clientY - bb.top;
-    const X = f => 4 + (bb.width - 8) * (f - fz.b) / (fz.t - fz.b), m = py < 24 ? qoMemoireA(px, X, fz.b, fz.t) : null, q = tqBoiteA(px, py);
-    const hz = fz.b + (fz.t - fz.b) * (px - 4) / (bb.width - 8);
-    const t = m ? esc(m.nom) + ' — ' + qFmt(m.hz) + ' · clic : s’y accorder'
+    const X = f => 4 + (bb.width - 8) * (f - fz.b) / (fz.t - fz.b), m = py < 24 ? qoMemoireA(px, X, fz.b, fz.t) : null;
+    const hz = fz.b + (fz.t - fz.b) * (px - 4) / (bb.width - 8), q = tqBoiteA(px, py) || qaSignalA(hz, (fz.t - fz.b) / Math.max(1, bb.width - 8));
+    const t0 = m ? esc(m.nom) + ' — ' + qFmt(m.hz) + ' · clic : s’y accorder'
       : q ? (q.s.picto ? q.s.picto + ' ' : '') + '<b>' + esc(tqNom(q.s)) + '</b>' + (q.s.texte ? ' · ' + esc(q.s.texte) : '') + ' · ' + qFmt(Math.round(q.s.hz + tqCorr())) +
         (q.s.ligne ? '<br><i>' + esc(q.s.ligne) + '</i>' : '') + '<br>' + (q.decode ? 'clic : le décoder sur un canal à part' : 'clic : y accorder le récepteur') + ' · sûr à ' + Math.round(q.s.confiance * 100) + ' %'
-      : '<b>' + qFmt(Math.round(hz / 10) * 10) + '</b>' + esc(qRegle(Math.round(hz))) + '<br><span class="petit">molette : zoom · glisser : déplacer · double-clic : recentrer</span>';
+      : '<b>' + qFmt(Math.round(hz / 10) * 10) + '</b>' + esc(qaNiveauTxt(hz)) + esc(qRegle(Math.round(hz))) + '<br><span class="petit">clic : accorder · molette : zoom · glisser : déplacer · double-clic : vue entière</span>';
+    const zb = m ? '' : qzBulle(px, bb.width, fz.b, fz.t), t = (zb ? zb + '<hr style="margin:3px 0;border:0;border-top:1px solid var(--ligne)">' : '') + t0;
     const e = g('o-pano-bulle'); if (e.dataset.vu !== t) { e.dataset.vu = t; e.innerHTML = t; }
     e.hidden = false; e.style.left = Math.min(innerWidth - e.offsetWidth - 6, ev.clientX + 14) + 'px'; e.style.top = Math.max(4, ev.clientY - e.offsetHeight - 10) + 'px';
-    pn.style.cursor = q ? 'pointer' : 'crosshair';
+    pn.style.cursor = q || (!m && qzCanalA(px, bb.width, fz.b, fz.t)) ? 'pointer' : 'crosshair';
     oCur = { x: px }; dessinePano(); });
   // The waterfall: a signal named near the click is tuned in its mode; elsewhere, the frequency clicked.
   g('o-pano').addEventListener('click', ev => {
@@ -14460,11 +14923,12 @@ function dessineLoupe() {
     if (lb) { if (lb.decode) tqDecode(lb.s); else tqAccorde(lb.s); return; }
     const X = f => 4 + (bb.width - 8) * (f - fz.b) / (fz.t - fz.b), mf = ev.clientY - bb.top < 18 ? qoMemoireA(ev.clientX - bb.left, X, fz.b, fz.t) : null;
     if (mf) { memAccorde(mf, 'qo100'); return; }
+    // An SSTV channel's band: « Écouter ce canal » (receive only).
+    if (qzClic(ev.clientX - bb.left, bb.width, fz.b, fz.t)) return;
     const hz = fz.b + (fz.t - fz.b) * (ev.clientX - bb.left - 4) / (bb.width - 8);
     const tol = Math.max(600, (fz.t - fz.b) / Math.max(1, bb.width - 8) * 8);
-    const k = tqCorr(), s = tqNommes().filter(q => Math.abs(q.hz + k - hz) <= q.largeurHz / 2 + tol).sort((p, q) => Math.abs(p.hz + k - hz) - Math.abs(q.hz + k - hz))[0];
-    if (s) tqAccorde(s);
-    else tqPost('api/qo100/accorde?hz=' + Math.round(hz / 100) * 100).then(() => chargeQo100());
+    // A recognised signal near the click in its mode, else the point heard in the passband (the sideband taken into account).
+    qaAccordeA(hz, tol / 8);
   });
   g('o-pano').addEventListener('contextmenu', ev => { if (OP && MU && !MU.absent) { ev.preventDefault(); muMenu(ev); } });
   const l = g('o-loupe');
@@ -14491,7 +14955,7 @@ function dessineLoupe() {
   });
   const finGl = () => { if (gl && gl.bouge) { oSautClic = true; ticPano(); } gl = null; };
   pn.addEventListener('pointerup', finGl); pn.addEventListener('pointercancel', () => { gl = null; });
-  pn.addEventListener('dblclick', ev => { tqFen = null; ev.preventDefault(); dessineQo100(); ticPano(); });
+  pn.addEventListener('dblclick', ev => { ev.preventDefault(); tqZ = OP.regletteHaut - OP.regletteBas; tqFen = null; try { g('tq-zoom').value = String(tqZ); } catch (x) {} dessineQo100(); ticPano(); });
   pn.addEventListener('mouseleave', () => { oCur = null; g('o-pano-bulle').hidden = true; dessinePano(); });
   // The arrows, when nothing is being typed.
   document.addEventListener('keydown', ev => {
@@ -14733,7 +15197,7 @@ function tqSpotsRend() {
   e.hidden = !(sk && sk.actif) && !l.length;
   if (e.hidden) return;
   const h = '<div class="tq-spots-t"><b>Spots CW</b> <span class="petit">skimmer du segment CW (10 489,505 – 10 489,540)' + (sk ? ' · ' + sk.traces + ' / ' + sk.maxTraces + ' traces · ' + String(sk.charge).replace('.', ',') + ' % d’un cœur' : '') + '</span></div>' +
-    (l.length ? '<table>' + l.slice(0, 14).map(x => '<tr><td><a href="#" class="tq-spot-c" title="' + esc((x.pays ? x.pays + ' · ' : '') + (x.ligne || '') + ' · clic : y accorder le récepteur') + '" onclick="tqAccordeCw(' + x.hz + ');return false">' + esc(x.call) + '</a></td><td>' +
+    (l.length ? '<table>' + l.slice(0, 14).map(x => '<tr><td><a href="#" class="tq-spot-c" title="' + esc((x.pays ? x.pays + ' · ' : '') + (x.ligne || '') + ' · clic : y accorder le récepteur') + '" onclick="tqAccordeCw(' + x.hz + ');return false">' + esc(x.call) + '</a>' + lmLienCw(x.call, 0, x.hz) + '</td><td>' +
       (x.hz / 1e6).toFixed(4).replace('.', ',') + '</td><td>' + x.wpm + ' wpm</td><td class="petit">' + hm(x.vu, true) + '</td><td>' + (x.cq ? '<b class="tq-cq">CQ</b>' : '') + '</td><td class="petit tq-spot-l">' + esc(x.ligne || '') + '</td></tr>').join('') + '</table>'
       : '<div class="petit">À l’écoute du segment CW : les indicatifs validés s’afficheront ici.</div>');
   if (e.dataset.vu !== h) { e.dataset.vu = h; e.innerHTML = h; }
@@ -14833,14 +15297,17 @@ async function tqFt8() {
   if (!j || !j.present) { txt('tq-ft8-etat', 'FT8 n’est pas disponible ici'); return; }
   H = j;
   txt('tq-ft8-go', H.enMarche ? '■ Arrêter' : '▶ Décoder ' + (H.mode || 'FT8'));
-  txt('tq-ft8-etat', !H.carte ? 'pas de son : démarrer la réception QO-100' : H.enMarche ? H.mode + ' · ' + H.tranches + ' créneaux · niveau ' + Math.round(H.niveau * 100) + ' %' : 'à l’arrêt');
+  const src = H.source, sel = g('tq-ft8-src');
+  sel.hidden = !src;
+  if (src && document.activeElement !== sel) sel.value = src.choix;
+  txt('tq-ft8-etat', src && src.message ? src.message : !H.carte ? 'pas de son : démarrer la réception QO-100' : (H.enMarche ? H.mode + ' · ' + H.tranches + ' créneaux · niveau ' + Math.round(H.niveau * 100) + ' %' : 'à l’arrêt') + (src && src.joue ? ' · ' + f8SourceNom(src) : ''));
   const l = (H.entendus || []).slice(0, 40);
-  const cle = JSON.stringify([H.enMarche, l.length, l.length ? l[0].t + l[0].texte : '']);
+  const cle = JSON.stringify([H.enMarche, l.length, l.length ? l[0].t + l[0].texte : '', lmCle()]);
   if (cle === tqFt8Vu) return;
   tqFt8Vu = cle;
   g('tq-ft8').innerHTML = l.map(e => '<tr><td class="petit">' + new Date(e.t).toISOString().slice(11, 19) + '</td><td>' + f8Drapeau(e.drapeau) + '</td><td class="petit">' + e.db +
     ' dB</td><td class="petit">' + e.hz + ' Hz</td><td style="font-family:ui-monospace,Consolas,monospace' + (e.moi ? ';color:#FF5FA2' : e.cq ? ';color:#5BD68A' : '') + '">' + esc(e.texte) +
-    '</td><td>' + (e.de ? '<button title="Préparer ce contact" onclick="noteFt8(\'' + esc(e.de) + '\',\'' + esc(e.loc) + '\',' + e.db + ')">✎</button>' : '') + '</td></tr>').join('') ||
+    '</td><td>' + (e.de ? '<button title="Préparer ce contact" onclick="noteFt8(\'' + esc(e.de) + '\',\'' + esc(e.loc) + '\',' + e.db + ')">✎</button>' + lmLienFt(e, H.mode) : '') + '</td></tr>').join('') ||
     '<tr><td class="petit">' + (H.enMarche ? 'rien encore décodé : un créneau dure ' + (H.mode === 'FT4' ? '7,5' : '15') + ' s' : 'à l’arrêt : « Décoder »') + '</td></tr>';
 }
 setInterval(tqFt8, 1500);
@@ -16047,6 +16514,8 @@ ${RembobinageJs.PAGE}
 // ---- the audio waterfall and the state strip's radio part (ChuteAudioJs, BandeauEtatJs: shared with TellusMe)
 ${ChuteAudioJs.CODE}
 ${ChuteAudioJs.PAGE}
+${SstvSpectreJs.CODE}
+${SstvSpectreJs.PAGE}
 ${BandeauEtatJs.CODE}
 ${BandeauEtatJs.PAGE}
 ${PuissancePosteJs.CODE}
@@ -17134,7 +17603,8 @@ async function ticFt8() {
   etatMarche('8', H.enMarche, 'aucune');
   if (document.activeElement !== g('8-mode')) g('8-mode').value = H.mode;
   if (g('8-deux')) { g('8-deux').checked = !!H.deuxModes; txt('8-deux-m', '+ ' + (H.mode === 'FT4' ? 'FT8' : 'FT4')); g('8-deux-l').hidden = H.deuxModes == null; }
-  txt('8-etat', !H.carte ? carteArretee() : H.enMarche ? (S && S.actif && S.appareil ? nomCarte(S.appareil) + ' · ' : '') + H.tranches + ' créneaux · niveau ' + Math.round(H.niveau * 100) + ' %' : 'à l’arrêt');
+  txt('8-etat', !H.carte ? (H.source && H.source.choix !== 'auto' ? 'pas de son' : carteArretee()) : H.enMarche ? (!H.source && S && S.actif && S.appareil ? nomCarte(S.appareil) + ' · ' : '') + H.tranches + ' créneaux · niveau ' + Math.round(H.niveau * 100) + ' %' : 'à l’arrêt');
+  try { f8SourceRend(); } catch (x) { console.error(x); }
   // The page served by the phone has no stream of rows: its whole waterfall each time.
   if (f8Complete && H.cascade) { f8Lignes = H.cascade.slice().reverse().map(b => Uint8Array.from(atob(b), ch => ch.charCodeAt(0))); f8Fin = Date.now(); f8Pas = 128; dessineCascade(); }
   for (const f of [dessineAnneau, horlogeFt8, diagFt8, posteFt8, guetFt8, puces, opportunites, listeFt8, messagesFt8]) { try { f(); } catch (x) { console.error(x); } }
@@ -17186,8 +17656,9 @@ function horlogeFt8() {
 // One problem with the reception at a time, gone once solved.
 function diagFt8() {
   const d = H.diag, el = g('8-diag');
-  el.hidden = !d;
-  if (!d) return;
+  // The source's own message is shown once, with its gesture (8-src-msg).
+  el.hidden = !d || !!(H.source && H.source.message && d.detail === H.source.message);
+  if (el.hidden) return;
   el.classList.toggle('ambre', d.code === 'rien');
   el.innerHTML = '<span class="ico">' + (d.code === 'son' ? '🔇' : d.code === 'silence' ? '🔈' : '📭') + '</span><span><b>' + esc(d.titre) + '</b> — ' + esc(d.detail) + '</span>';
 }
@@ -17477,7 +17948,7 @@ function listeFt8() {
   const tx = ftvLignesTx(typeof F8TX !== 'undefined' && F8TX ? F8TX.envoisRecents : null, H.entendus, typeof F8TX !== 'undefined' && F8TX && F8TX.sansRetour, H.mode)
     .filter(e => (!cq || /^CQ /.test(e.texte)) && (!f || e.texte.toUpperCase().includes(f)));
   const l = H.entendus.filter(garde).concat(tx).sort((a, b) => b.t - a.t);
-  const cle = JSON.stringify([f, cq, f8EnBas, l.length, l.length ? l[0].t + l[0].texte : '', tx.length, (H.dejaPassage || []).map(d => d.c + d.t).join(), typeof F8TX !== 'undefined' && F8TX && F8TX.occupes ? JSON.stringify(F8TX.occupes) : '']);
+  const cle = JSON.stringify([f, cq, f8EnBas, l.length, l.length ? l[0].t + l[0].texte : '', tx.length, (H.dejaPassage || []).map(d => d.c + d.t).join(), typeof F8TX !== 'undefined' && F8TX && F8TX.occupes ? JSON.stringify(F8TX.occupes) : '', lmCle()]);
   if (cle === ft8Vu) { dessineRadar(); dessineCarte8(); return; }
   ft8Vu = cle;
   let avant = 0;
@@ -17495,7 +17966,7 @@ function listeFt8() {
       '</td><td style="color:' + coul + ';font-weight:700' + (e.fait || e.passage ? ';text-decoration:underline;text-decoration-color:var(--ok);text-decoration-thickness:2px' : '') + '"' + (e.passage ? ' class="f8-passage" title="Contactée à ' + f8Hm(e.passage) + ' pendant ce passage"' : '') + '>' + esc(e.de || '') + (e.nouveauPays ? ' ★' : '') + '</td><td>' + barre + '<span class="petit">' + e.db + '</span></td><td class="petit">' + e.hz +
       '</td><td style="font-family:ui-monospace,Consolas,monospace;color:' + coul + '">' + ftvPicto(e) + esc(e.texte) + f8Tags(e, true) +
       (e.mode && e.mode !== H.mode ? ' <span class="f8-tag" style="color:var(--mark);border-color:var(--mark)" title="Décodé dans l’autre mode (« + ' + e.mode + ' »)">' + e.mode + '</span>' : '') +
-      '</td><td class="petit">' + (e.km == null ? '' : e.km.toLocaleString() + (e.az != null ? ' · ' + e.az + '°' : '')) + '</td><td class="petit f8-los" data-de="' + esc(e.de || '') + '"></td><td style="white-space:nowrap">' + (e.de ? '<button title="Préparer ce contact dans le carnet" onclick="noteFt8(\'' + esc(e.de) + '\',\'' + esc(e.loc) + '\',' + e.db + ')">✎</button>' + (e.mode && e.mode !== H.mode ? '' :
+      '</td><td class="petit">' + (e.km == null ? '' : e.km.toLocaleString() + (e.az != null ? ' · ' + e.az + '°' : '')) + '</td><td class="petit f8-los" data-de="' + esc(e.de || '') + '"></td><td style="white-space:nowrap">' + (e.de ? '<button title="Préparer ce contact dans le carnet" onclick="noteFt8(\'' + esc(e.de) + '\',\'' + esc(e.loc) + '\',' + e.db + ')">✎</button>' + lmLienFt(e, H.mode) + (e.mode && e.mode !== H.mode ? '' :
         '<button class="f8-rep" title="Répondre à cette station (émission FT8/FT4)" onclick="f8txRepond(f8txLignes[' + i + '])">↩</button>') : '') + '</td></tr>';
   }).join('') || '<tr><td colspan="9" class="petit">' + (H.enMarche ? 'rien encore décodé' : 'prêt') + '</td></tr>';
   if (auBout) defile.scrollTop = defile.scrollHeight;
@@ -17563,8 +18034,8 @@ function dessineCascade() {
   f8Libre = meilleur;
   if (meilleur) { const px = X(meilleur); x.fillStyle = ftvCol('ok', .22); x.fillRect(X(meilleur - 30), 0, X(meilleur + 30) - X(meilleur - 30), h);
     x.font = 'bold 11px Drapeaux,system-ui'; const lt = '▼ libre ' + meilleur + ' Hz', lx = Math.min(w - 90, px + 4); x.fillStyle = ftvCol('s2', .88); x.fillRect(lx - 2, 2, x.measureText(lt).width + 4, 14); x.fillStyle = ftvCol('ok'); x.fillText(lt, lx, 12); }
-  txt('8-libre', meilleur ? '· place libre pour émettre : ' + meilleur + ' Hz' + (surQo ? ' (segment numérique de QO-100)' : '')
-    : surQo && !pl ? '· QO-100 : pas de place proposée, l’accord n’est pas dans les segments numériques (10 489,540 – 10 489,650)' : '');
+  txt('8-libre', meilleur ? '· libre : ' + meilleur + ' Hz'
+    : surQo && !pl ? '· QO-100 : hors des segments numériques (10 489,540 – 10 489,650)' : '');
   // The audio frequencies.
   x.font = '10px Drapeaux,system-ui';
   for (let f = 500; f < H.haute; f += 500) { const px = X(f); x.fillStyle = ftvCol('texte', .8); x.fillRect(px, h - 5, 1, 5); x.fillStyle = ftvCol('s2', .8); x.fillRect(px + 1, h - 17, x.measureText(f).width + 3, 11); x.fillStyle = ftvCol('texte'); x.fillText(f, px + 2, h - 8); }
@@ -17590,6 +18061,45 @@ g('8-cascade').addEventListener('mousemove', ev => {
   el.className = 'f8-survol' + (occ.length ? ' occupe' : ''); el.textContent = hz + ' Hz' + (occ.length ? ' · ' + occ[0].de : '');
 });
 g('8-cascade').addEventListener('mouseleave', () => { g('8-survol').hidden = true; });
+// The waterfall in a floating window (same canvas, same clicks): moved by its title, stretched by its corner, kept in this browser. Échap is
+// never its key (it stops the transmissions).
+var F8G = { on: false, x: null, y: 0, w: 0, h: 0 };
+function f8GrandGarde() { try { localStorage.setItem('satme.f8.cascade', JSON.stringify(F8G)); } catch (x) {} }
+function f8GrandPlace() {
+  const b = g('8-cascade').closest('.f8-cascade-boite'), haut = Math.round((g('tete') ? g('tete').getBoundingClientRect().bottom : 0) + 6), s = b.style;
+  if (!F8G.on) { s.left = s.top = s.width = s.height = ''; return; }
+  F8G.w = Math.max(340, Math.min(innerWidth - 16, F8G.w || innerWidth));
+  F8G.h = Math.max(220, Math.min(innerHeight - haut - 8, F8G.h || Math.round(innerHeight * 0.6)));
+  F8G.x = Math.max(4, Math.min(innerWidth - F8G.w - 4, F8G.x)); F8G.y = Math.max(haut, Math.min(innerHeight - 60, F8G.y));
+  s.left = F8G.x + 'px'; s.top = F8G.y + 'px'; s.width = F8G.w + 'px'; s.height = F8G.h + 'px';
+}
+function f8Grand(on) {
+  // The first time: where it is, as wide, taller (the transmit card and its stop stay in sight).
+  if (on && F8G.x == null) { const r = g('8-cascade').closest('.f8-cascade-boite').getBoundingClientRect(); if (!r.width) return; F8G.x = r.left; F8G.y = r.top; F8G.w = Math.round(r.width); F8G.h = Math.round(innerHeight * 0.65); }
+  F8G.on = !!on;
+  g('8-cascade').closest('.f8-cascade-boite').classList.toggle('flotte', F8G.on);
+  const b = g('8-grand'); b.textContent = F8G.on ? '✕ Réduire' : '⤢ Agrandir'; b.setAttribute('aria-pressed', F8G.on);
+  f8GrandPlace(); f8GrandGarde(); dessineCascade();
+}
+(function () {
+  const b = g('8-cascade').closest('.f8-cascade-boite'), t = b.querySelector('.f8-t');
+  t.addEventListener('pointerdown', ev => {
+    if (!F8G.on || ev.button > 0 || ev.target.closest('button') || ev.target.id === '8-libre') return;
+    ev.preventDefault(); try { t.setPointerCapture(ev.pointerId); } catch (x) {}
+    const dx = ev.clientX - F8G.x, dy = ev.clientY - F8G.y;
+    const mv = e => { F8G.x = e.clientX - dx; F8G.y = e.clientY - dy; f8GrandPlace(); };
+    const fin = () => { t.removeEventListener('pointermove', mv); t.removeEventListener('pointerup', fin); t.removeEventListener('pointercancel', fin); f8GrandGarde(); };
+    t.addEventListener('pointermove', mv); t.addEventListener('pointerup', fin); t.addEventListener('pointercancel', fin);
+  });
+  // Stretched by its corner (the browser's own handle): redrawn and kept. A hidden tab measures 0: nothing learnt from it.
+  new ResizeObserver(() => { if (!F8G.on || !b.offsetWidth) return;
+    if (b.offsetWidth !== F8G.w || b.offsetHeight !== F8G.h) { F8G.w = b.offsetWidth; F8G.h = b.offsetHeight; f8GrandGarde(); }
+    dessineCascade(); }).observe(b);
+  window.addEventListener('resize', () => { if (F8G.on) f8GrandPlace(); });
+  try { const d = JSON.parse(localStorage.getItem('satme.f8.cascade') || 'null'); if (d && typeof d === 'object') Object.assign(F8G, d); } catch (x) {}
+  // Once the whole script has run (the drawing needs what comes after).
+  if (F8G.on) setTimeout(() => f8Grand(true), 0);
+})();
 g('8-libre').addEventListener('click', () => { if (f8Libre && typeof f8txPost === 'function') f8txPost('hz=' + f8Libre).then(() => dessineCascade()); });
 // The right column's tab: « Qui appeler » or the site's passes (only when there are some).
 function f8Droite(v) { const r = document.querySelector('.f8'); if (r) r.classList.toggle('f8-droite-site', v === 'site'); }
@@ -17842,6 +18352,47 @@ function messagesFt8() {
 }
 try { if (localStorage.getItem('ft8-vue') === 'messages') f8Montre('messages'); } catch (x) {}
 async function ft8Marche() { await post('api/ft8?on=' + (H && H.enMarche ? 0 : 1) + '&mode=' + g('8-mode').value); ticFt8(); }
+// FT8/FT4's own source (Auto, SDR, Son du poste): kept by SatMe-PC, apart from the SSTV's and QO-100's; never retunes the receiver.
+async function f8Source(v) {
+  const j = await post('api/ft8?source=' + enc(v));
+  if (j && j.ok === false) annonce('Source FT8/FT4 : ' + (j.erreur || 'refusée'));
+  if (H && j && j.source) H.source = j.source;
+  try { f8SourceRend(); } catch (x) {}
+  ticFt8();
+}
+/** The chain heard, in words: the receiver, the rig's card (opened for FT8 alone or as the decoders' input). */
+function f8SourceNom(s) {
+  if (!s || !s.joue) return '';
+  if (s.joue === 'sdr') return 'SDR';
+  const n = s.nom ? nomCarte(s.nom) : 'son du poste';
+  return s.propre ? n + ' (pour le FT8)' : n;
+}
+/** The selector, which source plays with its level, and why nothing plays with the gesture that mends it. */
+function f8SourceRend() {
+  const s = H && H.source, boite = g('8-src-boite');
+  if (!boite) return;
+  boite.hidden = !s;
+  const msg = g('8-src-msg');
+  if (!s) { msg.hidden = true; return; }
+  if (document.activeElement !== g('8-src')) g('8-src').value = s.choix;
+  const joue = !!s.joue && !s.message;
+  g('8-src-etat').classList.toggle('non', !joue);
+  txt('8-src-t', joue ? f8SourceNom(s) : 'ne joue pas');
+  g('8-src-etat').title = joue ? 'Le FT8/FT4 entend : ' + f8SourceNom(s) + ' · niveau ' + Math.round((s.niveau || 0) * 100) + ' %' : (s.message || 'aucun son pour le FT8/FT4');
+  const vu = g('8-src-vu');
+  vu.style.width = (joue ? Math.round(Math.min(1, s.niveau || 0) * 100) : 0) + '%';
+  vu.style.background = s.niveau > 0.9 ? 'var(--danger)' : 'var(--ok)';
+  msg.hidden = !s.message;
+  if (s.message) {
+    txt('8-src-msg-t', s.message);
+    txt('8-src-msg-b', s.geste === 'sdr' ? 'Ouvrir l’onglet SDR' : 'Réglages › Son du poste');
+    g('8-src-msg-b').hidden = !s.geste;
+  }
+}
+function f8SourceRepare() {
+  const s = H && H.source;
+  if (s && s.geste === 'sdr') vue('sdr'); else spOuvre();
+}
 function noteFt8(call, loc, db) {
   versSaisie(); g('c-call').value = call; g('c-loc').value = loc || '';
   // An FT8 report is in dB, as it is said: "-12".
@@ -20199,6 +20750,7 @@ function mtVa(r) {
   else if (r.sous) { const b = document.querySelector('#v-' + r.onglet + ' .st-nav button[data-p="' + r.sous + '"]'); if (b) b.click(); }
   if (r.ancre) setTimeout(() => {
     const e = g(r.ancre); if (!e) return;
+    for (let d = e; d; d = d.parentElement) if (d.tagName === 'DETAILS') d.open = true;
     e.scrollIntoView({ block: 'center' }); try { e.focus({ preventScroll: true }); } catch (x) {}
     e.classList.add('mt-repere'); setTimeout(() => e.classList.remove('mt-repere'), 1800);
   }, 150);
@@ -20599,7 +21151,7 @@ async function txPeutDemarrer() {
 }
 
 // ------------------------------------------------------------------ the IC-9700 transmitting (api/poste/emission): the PTT held, this browser's microphone, the power
-var PX = null, pxTenu = false, pxVieW = null, pxPuisT = null;
+var PX = null, pxTenu = false, pxVieW = null, pxPuisT = null, pxEspace = false, pxMicEssai = false;
 var pxMic = null, pxWs = null, pxPic = 0, pxSeq = 0, pxGainN = null;
 function pxCle(k, d) { try { const x = localStorage.getItem('ptx-' + k); return x === null ? d : x; } catch (e) { return d; } }
 function pxGarde(k, x) { try { localStorage.setItem('ptx-' + k, x); } catch (e) {} }
@@ -20610,10 +21162,13 @@ async function pxLit() {
 }
 /** The panel where the operator works: the QO-100 cockpit while it is shown, else the Suivi tab. */
 function pxPlace(n) {
-  const p = g('ptx'), slot = g(n === 'qo100' ? 'ptx-slot-qo' : 'ptx-slot-st');
+  const p = g('ptx'), slot = g(n === 'qo100' ? 'ptx-slot-qo' : n === 'carnet' ? 'ptx-slot-carnet' : 'ptx-slot-st');
+  // Leaving the log with the space bar held: the PTT given back.
+  if (n !== 'carnet' && pxEspace && pxTenu) pxRelache();
   // In the TX window: it stays there until the window closes.
   if (p && p.closest('#txf')) return;
   if (p && slot && p.parentElement !== slot) slot.appendChild(p);
+  if (p) { p.classList.toggle('ptx-compact', n === 'carnet'); g('ptx-espace').hidden = n !== 'carnet'; }
 }
 function pxRend() {
   const j = PX, p = g('ptx');
@@ -20625,10 +21180,16 @@ function pxRend() {
   const moi = !!(j.emet && j.moi);
   p.classList.toggle('emet', !!j.emet);
   const e = g('ptx-etat');
-  e.textContent = j.emet ? '● TX' + (j.restant != null ? ' ' + Math.floor(j.restant / 60) + ':' + String(j.restant % 60).padStart(2, '0') : '') : j.pret ? 'prêt' : 'indisponible';
+  e.textContent = j.emet ? '● TX' + (j.restant != null ? ' ' + Math.floor(j.restant / 60) + ':' + String(j.restant % 60).padStart(2, '0') : '') : j.pret ? 'RX · prêt' : 'RX · indisponible';
   e.className = 'ptx-etat' + (j.emet ? ' tx' : j.pret ? ' ok' : '');
+  carnetFreq();
   e.title = j.emet ? 'En émission ; temps restant avant la minuterie (' + j.tot + ' min)' : j.pret ? 'Prêt : maintenir PTT pour émettre' : j.pourquoi;
   txt('ptx-qui', j.emet ? (moi ? 'par cette page' : 'par ' + j.client) : (j.liaison === 'reseau' ? 'par le réseau' : 'par USB') + (j.simule ? ' · simulé' : ''));
+  const nav = g('ptx-mic-on').checked;
+  txt('ptx-src', nav ? 'micro du navigateur' : 'micro de la station'); g('ptx-src').classList.toggle('nav', nav);
+  g('ptx-mic-act').hidden = !(nav && !pxMic && window.isSecureContext);
+  // Permission already given: the microphone opens by itself, so the meter shows the voice before the first PTT.
+  if (nav && !pxMic && !pxMicEssai) { pxMicEssai = true; micAutorise().then(ok => { if (ok && !pxMic && g('ptx-mic-on').checked) pxMicro(); }); }
   const b = g('ptx-ptt');
   b.disabled = !j.pret && !moi && !pxTenu;
   b.classList.toggle('on', moi || pxTenu);
@@ -20648,7 +21209,7 @@ function pxRend() {
   if (j.emet && q.ecart != null) l.push('ton signal vs balise ' + (q.ecart > 0 ? '+' : '') + fr1(q.ecart) + ' dB' + (q.tropFort ? ' : PLUS FORT QUE LA BALISE, baisse la puissance' : ''));
   const qg = q.garde || {};
   if (j.emet && qg.on && qg.message) l.push('garde de niveau : ' + qg.message);
-  txt('ptx-info', l.filter(x => x).join(' · '));
+  txt('ptx-info', l.filter(x => x).join(' · ')); g('ptx-info').title = g('ptx-info').textContent;
   // The level guard's setting (Émission sub-tab of the QO-100 cockpit, the rig's chain).
   const go = g('pxg-on'), gs = g('pxg-seuil');
   if (go && gs) {
@@ -20657,6 +21218,49 @@ function pxRend() {
     if (document.activeElement !== gs) gs.value = String(qg.seuil); gs.disabled = !j.local;
   }
   g('ptx-info').classList.toggle('avert', !!(j.erreur || (j.emet && (j.sortieErreur || j.posteEmet === false)) || (!j.pret && !j.emet) || q.tropFort));
+}
+/**
+ * The space-bar rule of the log: true when this key event should key the PTT. Plain Space only, the log shown, the panel
+ * available, no dialog open, and the target is neither a field (input, textarea, select, editable text) nor something
+ * the space bar already activates (button, link, summary): callsigns and notes are typed there.
+ */
+function pxEspaceVaut(ev, cible, ctx) {
+  if (!(ev.code === 'Space' || ev.key === ' ') || ev.ctrlKey || ev.metaKey || ev.altKey || ev.shiftKey) return false;
+  if (!ctx.carnet || !ctx.panneau || ctx.dialogue) return false;
+  const t = cible || {}, n = String(t.tagName || '').toUpperCase();
+  if (/^(INPUT|TEXTAREA|SELECT|BUTTON|A|SUMMARY)$/.test(n) || t.isContentEditable) return false;
+  return true;
+}
+/**
+ * The arrow rule of the log and of Suivi: the knob's steps this key event asks for (−1 / +1, ×10 with Shift), or 0 when it is
+ * not ours. Plain left / right arrow (Shift allowed), the log or Suivi shown, the rig connected, no dialog open, and the
+ * target is the page itself or the PTT panel (a field, a button, a slider, a tab or a handle keeps its own arrows).
+ */
+function vfoFlecheVaut(ev, cible, ctx) {
+  if (ev.key !== 'ArrowLeft' && ev.key !== 'ArrowRight') return 0;
+  if (ev.ctrlKey || ev.metaKey || ev.altKey) return 0;
+  if (!(ctx.carnet || ctx.suivi) || !ctx.relie || ctx.dialogue) return 0;
+  const t = cible || {}, n = String(t.tagName || '').toUpperCase();
+  if (!ctx.panneau(t) && !(n === 'BODY' || n === 'HTML') || t.isContentEditable) return 0;
+  return (ev.key === 'ArrowLeft' ? -1 : 1) * (ev.shiftKey ? 10 : 1);
+}
+/** Arrow steps sent to the knob (api/molette/tourne, as the wheel on the frequencies): grouped, at most 20 requests a second. */
+var vfoAcc = 0, vfoT = null, vfoDernier = 0, vfoTicT = null;
+function vfoPousse(n) {
+  vfoAcc += n; if (vfoT) return;
+  vfoT = setTimeout(vfoEnvoie, Math.max(0, 50 - (Date.now() - vfoDernier)));
+}
+async function vfoEnvoie() {
+  vfoT = null;
+  const k = Math.max(-50, Math.min(50, vfoAcc)); vfoAcc = 0;
+  if (!k) return;
+  vfoDernier = Date.now();
+  try {
+    const j = await (await fetch('api/molette/tourne?poste=1&n=' + k + '&ctx=' + enc(molVue()), { method: 'POST' })).json();
+    const e = g('vfo-geste'); if (e && j && j.geste) { e.textContent = j.geste; clearTimeout(e.fin); e.fin = setTimeout(() => { e.textContent = ''; }, 2500); }
+  } catch (x) {}
+  if (!vfoTicT) vfoTicT = setTimeout(() => { vfoTicT = null; tic(); }, 150);
+  if (vfoAcc && !vfoT) vfoT = setTimeout(vfoEnvoie, 50);
 }
 async function pxAppuie() {
   if (pxTenu || !PX || g('ptx-ptt').disabled) return;
@@ -20673,7 +21277,7 @@ async function pxAppuie() {
   }
   if (!pxTenu) return;
   // The microphone unavailable: keyed all the same (the rig's own microphone may be the one), said in the panel.
-  if (g('ptx-mic-on').checked) await pxMicro();
+  if (g('ptx-mic-on').checked) { await pxMicro(); pxReveille(); }
   if (!pxTenu) return;
   let r = null;
   try { r = await (await fetch('api/poste/emission/demarre?client=' + TX_CLIENT, { method: 'POST' })).json(); } catch (x) {}
@@ -20688,7 +21292,7 @@ async function pxAppuie() {
   HX.t.ptx = 0; HX.t.ctl = 0;
 }
 function pxRelache() {
-  const etait = pxTenu; pxTenu = false;
+  const etait = pxTenu; pxTenu = false; pxEspace = false;
   const b = g('ptx-ptt'); if (b) b.classList.remove('on');
   pxVie(false);
   if (etait) fetch('api/poste/emission/arrete?client=' + TX_CLIENT, { method: 'POST' }).then(r => r.json())
@@ -20721,6 +21325,25 @@ function pxVie(on) {
   window.addEventListener('blur', () => { if (pxTenu) pxRelache(); });
   document.addEventListener('visibilitychange', () => { if (document.hidden && pxTenu) pxRelache(); });
   window.addEventListener('pagehide', () => { if (pxTenu) navigator.sendBeacon('api/poste/emission/arrete?client=' + TX_CLIENT); });
+  g('ptx-mic-act').addEventListener('click', () => pxMicro());
+  // The log: the space bar anywhere (outside a field) is the PTT; pressed = transmit, released = receive.
+  document.addEventListener('keydown', ev => {
+    if (!pxEspaceVaut(ev, ev.target, { carnet: !g('v-carnet').hidden, panneau: !g('ptx').hidden && !blocCache('ptt'), dialogue: !!document.querySelector('dialog[open]') })) return;
+    ev.preventDefault();
+    if (ev.repeat || pxEspace) return;
+    pxEspace = true; pxAppuie();
+  });
+  document.addEventListener('keyup', ev => {
+    if (ev.code !== 'Space' || !pxEspace) return;
+    ev.preventDefault(); pxEspace = false; if (pxTenu) pxRelache();
+  });
+  // The arrows, the log or Suivi shown: they turn the knob of the rig as the wheel does (held, they repeat).
+  document.addEventListener('keydown', ev => {
+    const n = vfoFlecheVaut(ev, ev.target, { carnet: !g('v-carnet').hidden, suivi: !g('v-station').hidden, relie: !!(E && E.cat && E.cat.connecte),
+      dialogue: !!document.querySelector('dialog[open]'), panneau: t => t === p || t === b });
+    if (!n) return;
+    ev.preventDefault(); vfoPousse(n);
+  });
   g('ptx-pre').addEventListener('click', ev => { const x = ev.target.closest('button[data-pp]'); if (x && !x.disabled) { g('ptx-p').value = x.dataset.pp; pxPuissance(x.dataset.pp); } });
   g('ptx-gain').value = pxCle('gain', '100'); g('ptx-cag').checked = pxCle('cag', '0') === '1'; g('ptx-mic-on').checked = pxCle('micro', '1') === '1';
 })();
@@ -20737,7 +21360,31 @@ function pxPuissance(pct) {
 const pxGainVal = () => Math.max(0, +g('ptx-gain').value || 0) / 100;
 function pxGainRegle(x) { pxGarde('gain', String(x)); if (pxGainN) pxGainN.gain.value = pxGainVal(); }
 function pxCag(on) { pxGarde('cag', on ? '1' : '0'); if (pxMic) { pxMicFerme(); pxMicro(); } }
-function pxMicChange(on) { pxGarde('micro', on ? '1' : '0'); if (on) pxMicro(); else pxMicFerme(); }
+function pxMicChange(on) { pxGarde('micro', on ? '1' : '0'); if (on) pxMicro(); else pxMicFerme(); pxRend(); }
+/** Another input device of this browser chosen: kept here, the microphone opened again with it. */
+function pxMicDev(id) { pxGarde('dev', id || ''); if (pxMic) { pxMicFerme(); pxMicro(); } }
+/** The input devices this browser offers, once it may name them (after the permission), the one in use selected. */
+async function pxMicListe(enCours) {
+  const s = g('ptx-mic-dev'); if (!s || !navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
+  let l = [];
+  try { l = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audioinput' && d.deviceId); } catch (x) {}
+  s.innerHTML = '';
+  l.forEach((d, i) => { const o = document.createElement('option'); o.value = d.deviceId === 'default' ? '' : d.deviceId; o.textContent = d.label || ('micro ' + (i + 1)); s.appendChild(o); });
+  s.hidden = l.length < 2;
+  if (enCours) s.value = [...s.options].some(o => o.value === enCours) ? enCours : '';
+}
+/** An AudioContext opened without a click starts suspended in most browsers: no sound, the meter still. Resumed at the next click or key. */
+function pxReveille() { if (pxMic && pxMic.ctx.state === 'suspended') pxMic.ctx.resume().then(() => pxMicEtatDit()).catch(() => {}); }
+['pointerdown', 'keydown', 'touchstart'].forEach(ev => document.addEventListener(ev, pxReveille, { capture: true, passive: true }));
+var pxSonT = 0, pxSilDit = false;
+/** The microphone's state said: its name, the sound running or waiting for a click. */
+function pxMicEtatDit() {
+  const m = pxMic; if (!m) return;
+  const piste = m.flux.getAudioTracks()[0], nom = piste && piste.label ? piste.label : 'micro';
+  if (m.ctx.state === 'suspended') pxMicEtat('« ' + nom + ' » ouvert, son en attente : cliquer n’importe où dans la page', true);
+  else if (piste && piste.muted) pxMicEtat('« ' + nom + ' » muet (coupé par l’appareil ou par Windows)', true);
+  else pxMicEtat('« ' + nom + ' » : ' + Math.round(m.ctx.sampleRate / 100) / 10 + ' kHz, trames de 20 ms' + (g('ptx-cag').checked ? ', CAG du navigateur' : ''));
+}
 /** Runs inside the AudioWorklet (its text is sent there): 20 ms blocks to the page. Never called on the page. */
 function pxProcesseur() {
   registerProcessor('satme-micro', class extends AudioWorkletProcessor {
@@ -20757,8 +21404,13 @@ async function pxMicro() {
     pxMicEtat('micro refusé par le navigateur : page non sûre (http depuis une autre machine). Passer en HTTPS : Réglages › Accès à distance.', true); return false;
   }
   let flux;
-  try { flux = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, sampleRate: 48000, echoCancellation: false, noiseSuppression: false, autoGainControl: g('ptx-cag').checked } }); }
-  catch (x) { pxMicEtat('micro : ' + (x.message || x.name), true); return false; }
+  const voulu = pxCle('dev', ''), contraintes = d => ({ audio: Object.assign({ channelCount: 1, sampleRate: 48000, echoCancellation: false, noiseSuppression: false, autoGainControl: g('ptx-cag').checked }, d ? { deviceId: { exact: d } } : {}) });
+  try { flux = await navigator.mediaDevices.getUserMedia(contraintes(voulu)); }
+  catch (x) {
+    // The device kept here is gone (unplugged, another machine): the browser's default one.
+    if (voulu && (x.name === 'OverconstrainedError' || x.name === 'NotFoundError')) { pxGarde('dev', ''); try { flux = await navigator.mediaDevices.getUserMedia(contraintes('')); } catch (y) { x = y; } }
+    if (!flux) { pxMicEtat('micro : ' + (x.message || x.name), true); return false; }
+  }
   let ctx;
   try { ctx = new AudioContext({ sampleRate: 48000, latencyHint: 'interactive' }); } catch (x) { ctx = new AudioContext({ latencyHint: 'interactive' }); }
   const src = ctx.createMediaStreamSource(flux);
@@ -20779,9 +21431,15 @@ async function pxMicro() {
     noeud.onaudioprocess = ev => { const x = ev.inputBuffer.getChannelData(0); for (let i = 0; i < x.length; i++) { b[k++] = x[i]; if (k === n) { pxBloc(b.slice(0), ctx.sampleRate); k = 0; } } };
   }
   comp.connect(noeud); noeud.connect(ctx.destination);
-  pxMic = { flux, ctx, noeud };
+  pxMic = { flux, ctx, noeud, t0: performance.now() };
+  pxSonT = 0; pxSilDit = false;
+  if (ctx.state === 'suspended') ctx.resume().then(() => pxMicEtatDit()).catch(() => {});
+  const piste = flux.getAudioTracks()[0];
+  if (piste) { piste.onmute = pxMicEtatDit; piste.onunmute = pxMicEtatDit; }
   pxSocket();
-  pxMicEtat('micro ouvert : ' + Math.round(ctx.sampleRate / 100) / 10 + ' kHz, trames de 20 ms' + (g('ptx-cag').checked ? ', CAG du navigateur' : ''));
+  pxMicEtatDit();
+  pxMicListe(piste && piste.getSettings ? (voulu || '') : '');
+  pxRend();
   return true;
 }
 function pxSocket() {
@@ -20799,12 +21457,13 @@ function pxMicFerme() {
   try { m.flux.getTracks().forEach(t => t.stop()); } catch (x) {}
   try { m.noeud.disconnect(); } catch (x) {}
   try { m.ctx.close(); } catch (x) {}
-  pxMicEtat('micro fermé');
+  pxMicEtat('micro fermé'); pxRend();
 }
 /** One 20 ms block: its peak for the meter; to the rig (16-bit, the remote sound's head, kind 0x81) while the PTT is held. */
 function pxBloc(x, rate) {
   let c = 0; for (let i = 0; i < x.length; i++) { const a = Math.abs(x[i]); if (a > c) c = a; }
   if (c > pxPic) pxPic = c;
+  if (c > 0.0005) pxSonT = performance.now();
   if (!pxTenu || !pxWs || pxWs.readyState !== 1) return;
   // A slow link: old sound dropped here, never piled up (the rig would lag behind the voice).
   if (pxWs.bufferedAmount > 64000) return;
@@ -20813,14 +21472,36 @@ function pxBloc(x, rate) {
   for (let i = 0; i < x.length; i++) dv.setInt16(16 + 2 * i, Math.max(-32768, Math.min(32767, Math.round(x[i] * 32767))), true);
   pxWs.send(b);
 }
-setInterval(() => {
-  const i = g('ptx-vu'); if (!i || g('ptx').hidden) return;
-  const db = pxPic > 0 ? 20 * Math.log10(pxPic) : -99;
-  i.style.width = Math.max(0, Math.min(100, (db + 60) / 60 * 100)) + '%';
-  i.style.background = db > -3 ? 'var(--danger)' : db > -10 ? 'var(--warn)' : 'var(--ok)';
-  txt('ptx-mic-db', pxMic ? (db > -99 ? Math.round(db) + ' dBFS' : '—') : '');
-  pxPic *= 0.5;
-}, 100);
+/** Whether the browser already holds the microphone permission (no prompt then). */
+async function micAutorise() { try { return (await navigator.permissions.query({ name: 'microphone' })).state === 'granted'; } catch (x) { return false; } }
+/** Meter scale: dBFS of a peak (linear, 0..1). */
+function vuMicDb(p) { return p > 0 ? 20 * Math.log10(p) : -99; }
+/** Meter zone of a level: green up to -12 dBFS, amber up to -3, red above. */
+function vuMicZone(db) { return db >= -3 ? 'danger' : db >= -12 ? 'warn' : 'ok'; }
+/** Draws a microphone meter (bar, peak-hold tick, dBFS, clip flag held 1.5 s) from the peak [p] and the state [st]; returns the decayed peak. */
+function vuMicDessine(p, st, ids, ouvert) {
+  const i = g(ids.vu); if (!i) return p * 0.93;
+  const db = vuMicDb(p), t = performance.now(), pc = d => Math.max(0, Math.min(100, (d + 60) / 60 * 100));
+  i.style.width = pc(db) + '%';
+  i.style.background = 'var(--' + vuMicZone(db) + ')';
+  if (db > st.maxDb || t - st.maxT > 1200) { st.maxDb = db; st.maxT = t; }
+  const h = g(ids.pic); if (h) { h.style.left = pc(st.maxDb) + '%'; h.hidden = !ouvert || st.maxDb < -59; }
+  if (p >= 0.98) st.sat = t;
+  const e = g(ids.sat); if (e) e.hidden = !(ouvert && t - st.sat < 1500);
+  txt(ids.db, ouvert ? (db > -99 ? Math.round(db) + ' dBFS' : '—') : '');
+  return p * 0.93;
+}
+var pxVuSt = { maxDb: -99, maxT: 0, sat: -1e9 };
+// Drawn whenever the panel is shown, the PTT held or not: the voice can be set before transmitting.
+requestAnimationFrame(function vuPx() {
+  if (!g('ptx').hidden && !document.hidden) pxPic = vuMicDessine(pxPic, pxVuSt, { vu: 'ptx-vu', pic: 'ptx-vu-pic', sat: 'ptx-sat', db: 'ptx-mic-db' }, !!pxMic);
+  // Open and running for 4 s without a sound above −66 dBFS: the wrong device, or one Windows keeps silent.
+  const tS = performance.now();
+  if (pxMic && pxMic.ctx.state === 'running' && !pxSilDit && tS - pxMic.t0 > 4000 && tS - pxSonT > 4000) {
+    pxSilDit = true; pxMicEtat('aucun son de « ' + ((pxMic.flux.getAudioTracks()[0] || {}).label || 'micro') + ' » : choisir un autre micro dans la liste, ou vérifier Windows (Paramètres › Son › Entrée)', true);
+  } else if (pxSilDit && pxMic && tS - pxSonT < 500) { pxSilDit = false; pxMicEtatDit(); }
+  requestAnimationFrame(vuPx);
+});
 
 // ---- Réglages › Émission › the rig: allowed over the network (this PC only), time-out, cap, the rig's card, the network TX format checked on a capture
 function pxReglagesRend() {
@@ -20882,7 +21563,7 @@ async function pxTrace(input) {
 // ------------------------------------------------------------------ QO-100's narrow band by the Pluto (api/be/emission): the PTT held, the microphone or a card, CW; the uplink profiles
 var BX = null, bxTenu = false, bxVerrouille = false, bxVieW = null, bxConfirme = false, bxCleTient = false, bxCwAuto = false, bxCwMs = 0;
 var bxCwAttente = 1500, bxVoixEnCours = 0, bxFrappeQ = Promise.resolve(), bxRec = null;
-var bxMic = null, bxWs = null, bxPic = 0, bxSeq = 0, bxGainN = null, bxGT = null;
+var bxMic = null, bxWs = null, bxPic = 0, bxSeq = 0, bxGainN = null, bxGT = null, bxMicEssai = false;
 const bxPluto = () => !!(BX && BX.ok && !BX.absent && (BX.profils || []).some(p => p.nom === BX.profil && p.chaine === 'pluto'));
 async function bxLit() {
   if (window.SATME_TELEPHONE) return;
@@ -20922,6 +21603,10 @@ function bxRend() {
   [sel, g('btx-source'), g('btx-charge')].forEach(x => x.disabled = !!j.emet);
   g('btx-source').hidden = j.mode === 'cw';
   g('btx-micl').hidden = j.mode === 'cw' || j.source !== 'micro';
+  { const nav = j.mode !== 'cw' && j.source === 'micro';
+    g('btx-mic-act').hidden = !(nav && !bxMic && window.isSecureContext);
+    // Permission already given: the microphone opens by itself, so the meter shows the voice before the first PTT.
+    if (nav && !bxMic && !bxMicEssai) { bxMicEssai = true; micAutorise().then(ok => { if (ok && !bxMic) bxMicro(); }); } }
   g('btx-cw').hidden = j.mode !== 'cw';
   g('btx-charge').checked = !!j.charge; g('btx-charge').disabled = !!j.emet || !j.local || !!j.simulation;
   g('btx-sim').checked = !!j.simulation; g('btx-sim').disabled = !!j.emet || !j.local || !!j.simulationSeule;
@@ -21449,6 +22134,7 @@ async function bxMicro() {
   bxMic = { flux, ctx, noeud };
   bxSocket();
   bxMicEtat('micro ouvert : ' + Math.round(ctx.sampleRate / 100) / 10 + ' kHz, trames de 20 ms');
+  g('btx-mic-act').hidden = true;
   return true;
 }
 function bxSocket() {
@@ -21469,14 +22155,11 @@ function bxBloc(x, rate) {
   for (let i = 0; i < x.length; i++) dv.setInt16(16 + 2 * i, Math.max(-32768, Math.min(32767, Math.round(x[i] * 32767))), true);
   bxWs.send(b);
 }
-setInterval(() => {
-  const i = g('btx-vu'); if (!i || g('btx').hidden) return;
-  const db = bxPic > 0 ? 20 * Math.log10(bxPic) : -99;
-  i.style.width = Math.max(0, Math.min(100, (db + 60) / 60 * 100)) + '%';
-  i.style.background = db > -3 ? 'var(--danger)' : db > -10 ? 'var(--warn)' : 'var(--ok)';
-  txt('btx-mic-db', bxMic ? (db > -99 ? Math.round(db) + ' dBFS' : '—') : '');
-  bxPic *= 0.5;
-}, 100);
+var bxVuSt = { maxDb: -99, maxT: 0, sat: -1e9 };
+requestAnimationFrame(function vuBx() {
+  if (!g('btx').hidden && !document.hidden) bxPic = vuMicDessine(bxPic, bxVuSt, { vu: 'btx-vu', pic: 'btx-vu-pic', sat: 'btx-sat', db: 'btx-mic-db' }, !!bxMic);
+  requestAnimationFrame(vuBx);
+});
 // Read each second while the QO-100 tab is shown or the PTT held (the header reads it too).
 setInterval(() => { if (!document.hidden && (!g('v-qo100').hidden || bxTenu)) bxLit(); }, 1000);
 
@@ -22013,14 +22696,14 @@ async function ylRegle(q) {
 setInterval(() => { if (!g('v-reglages').hidden) ylLis(); }, 3000); ylLis();
 async function arretEmissions() {
   const avant = emissionsEnCours(), inconnu = !HX.dtx && !HX.stx;
-  const l = ['api/aprs/auto?arret=1', 'api/ft8/tx?arret=1&client=' + TX_CLIENT, 'api/trafic-sat?arret=1&client=' + TX_CLIENT, 'api/datv/emission/arrete', 'api/sstv/emission/arrete', 'api/mire/stop', 'api/poste/emission/arrete?client=' + TX_CLIENT, 'api/be/emission/arrete?client=' + TX_CLIENT, 'api/cw/tx/stop', 'api/eme/tx?action=stop', 'api/vara/session/stop'];
+  const l = ['api/aprs/auto?arret=1', 'api/ft8/tx?arret=1&client=' + TX_CLIENT, 'api/trafic-sat?arret=1&client=' + TX_CLIENT, 'api/datv/emission/arrete', 'api/sstv/emission/arrete', 'api/sstv/cockpit/arrete', 'api/mire/stop', 'api/poste/emission/arrete?client=' + TX_CLIENT, 'api/be/emission/arrete?client=' + TX_CLIENT, 'api/cw/tx/stop', 'api/eme/tx?action=stop', 'api/vara/session/stop'];
   if (!HX.iq || HX.iq.actif) l.push('api/iq/arrete');
   pxTenu = false; pxVie(false);
   bxTenu = false; bxVerrouille = false; bxCwAuto = false; bxVie(false); { const b = g('btx-ptt'); if (b) b.classList.remove('on'); }
   await Promise.all(l.map(u => fetch(u, { method: 'POST' }).catch(() => null)));
   if (avant.length || inconnu) annonce(avant.length ? '■ Émission arrêtée : ' + avant.join(', ') : '■ Arrêt de toute émission demandé', true);
   HX.t = {}; ticTete();
-  try { if (!g('v-datv').hidden) ticEmission(); if (!g('v-sstv').hidden) { xsCharge(); ticMire(true); } if (!g('v-reglages').hidden) chargeIq(); } catch (x) {}
+  try { if (!g('v-datv').hidden) ticEmission(); if (!g('v-sstv').hidden) { xsCharge(); xcCharge(); ticMire(true); } if (!g('v-reglages').hidden) chargeIq(); } catch (x) {}
 }
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape') { arretEmissions(); popCache(); dReduit(); if (MT.sel) mtFicheFerme(); return; }

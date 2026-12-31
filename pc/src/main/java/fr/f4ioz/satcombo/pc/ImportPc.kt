@@ -31,7 +31,9 @@ class ImportPc(private val station: StationPc, private val carnet: CarnetPc, pri
     private val predicteur = PassPredictor()
 
     /** [inconnus]: on a satellite the AMSAT bulletin does not know (logged without its position, no pass rebuilt). */
-    data class Bilan(val lus: Int, val ajoutes: Int, val passages: Int, val inconnus: Int, val message: String = "")
+    data class Bilan(val lus: Int, val ajoutes: Int, val passages: Int, val inconnus: Int, val message: String = "",
+                     /** The contacts added already marked as sent to the online log (they can be sent again by hand). */
+                     val marques: List<Long> = emptyList())
 
     /** The station locations declared in the online log, each with its square. */
     suspend fun profils(): Pair<List<ProfilsStation.Profil>, String?> {
@@ -73,7 +75,7 @@ class ImportPc(private val station: StationPc, private val carnet: CarnetPc, pri
     fun importe(contacts: List<AdifImport.ContactEnLigne>, dejaEnLigne: Boolean): Bilan {
         val J = JournalPassage
         val maintenant = horloge()
-        var ajoutes = 0; var inconnus = 0
+        var ajoutes = 0; var inconnus = 0; val marques = ArrayList<Long>()
         val locaux = carnet.contacts().toMutableList()
         val evts = ArrayList<JournalPassage.Evenement>()
         for (q in contacts) {
@@ -95,8 +97,9 @@ class ImportPc(private val station: StationPc, private val carnet: CarnetPc, pri
                 downlinkMhz = q.freqRxMhz, uplinkMhz = q.freqMhz,
                 envoyeMs = if (dejaEnLigne) maintenant else 0L).let(q::complete)
             carnet.store.add(e); locaux += e; ajoutes++
+            if (dejaEnLigne) marques += e.timeMs
         }
         val passages = journal.importe(journal.candidats(evts))
-        return Bilan(contacts.size, ajoutes, passages, inconnus)
+        return Bilan(contacts.size, ajoutes, passages, inconnus, marques = marques)
     }
 }

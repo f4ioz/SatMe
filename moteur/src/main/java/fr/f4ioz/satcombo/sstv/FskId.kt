@@ -70,6 +70,9 @@ class FskId(private val rate: Int, private val trouve: (Id) -> Unit) {
     private var candidatSaut = -1L
     private var dernier = ""; private var dernierSaut = -1L
 
+    /** A header was heard and its text is being read now (a second and a half at most): « identifier coming in ». */
+    @Volatile var enLecture: Boolean = false; private set
+
     /** [n] samples of sound. */
     fun ajoute(pcm: ShortArray, n: Int) {
         for (i in 0 until n) {
@@ -129,6 +132,7 @@ class FskId(private val rate: Int, private val trouve: (Id) -> Unit) {
             }
             if (ok && somme / ENTETE.size >= NET_ENTETE && saut > SUR.toLong() * ENTETE.size) v.lectures += Lecture(saut)
         }
+        enLecture = voies.any { it.lectures.isNotEmpty() }
         // The same text comes out of neighbouring instants and tunings: the clearest, said once.
         if (candidats.isNotEmpty() && saut - candidatSaut >= ATTENTE) {
             val poids = candidats.groupBy { it.texte }.mapValues { (_, l) -> l.sumOf { it.nettete } }

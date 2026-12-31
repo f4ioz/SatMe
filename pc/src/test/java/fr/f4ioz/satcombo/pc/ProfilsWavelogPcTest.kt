@@ -36,8 +36,8 @@ class ProfilsWavelogPcTest {
     private val profils = mutableListOf(
         JSONObject().put("station_id", "1").put("station_gridsquare", "JN18FS").put("station_callsign", "F4IOZ").put("station_profile_name", "F4IOZ @ JN18"),
         JSONObject().put("station_id", "2").put("station_gridsquare", "JN19").put("station_callsign", "F4IOZ").put("station_profile_name", "Portable"),
-        // Another station callsign: never F4IOZ's contacts (the phone's rule; Wavelog would refuse them).
-        JSONObject().put("station_id", "9").put("station_gridsquare", "JN07").put("station_callsign", "F4IOZ/P").put("station_profile_name", "Portable /P"))
+        // Another operator: never F4IOZ's contacts.
+        JSONObject().put("station_id", "9").put("station_gridsquare", "JN07").put("station_callsign", "F4XYZ/P").put("station_profile_name", "Portable /P"))
     private lateinit var st: StationPc
     private val depots = java.util.concurrent.CopyOnWriteArrayList<JSONObject>()
     private val creations = java.util.concurrent.CopyOnWriteArrayList<JSONObject>()
@@ -74,7 +74,7 @@ class ProfilsWavelogPcTest {
         c.store.add(contact("F5AAA", 1_000L, "JN18FS")); c.store.add(contact("F5BBB", 2_000L, "JN19AB")); c.store.add(contact("F5CCC", 3_000L, "JN07XX"))
         assertNull(runBlocking { c.releveProfils() })
         assertEquals(setOf("JN18"), c.ici())
-        assertEquals(listOf("JN07" to null, "JN18" to "1", "JN19" to "2"), c.lieuxDuCarnet().map { (l, _, p) -> l.single() to p })
+        assertEquals(listOf("JN07XX" to null, "JN18FS" to "1", "JN19AB" to "2"), c.lieuxDuCarnet().map { (l, _, p) -> l.single() to p })
 
         // Made in JN19: its profile, under its station callsign.
         assertTrue(runBlocking { c.depose(2_000L) }.endsWith("déposé au carnet en ligne"))
@@ -92,6 +92,20 @@ class ProfilsWavelogPcTest {
         assertEquals("4", depots.last().getString("station_profile_id"))
         // Without the ITU zone, nothing is created (Wavelog would then refuse every contact).
         assertTrue(runBlocking { c.creeProfils(listOf(setOf("JN08")), "227", "FRANCE", "14", "") }.startsWith("zone ITU obligatoire"))
+    }
+
+    @Test
+    fun un_profil_portable_a_six_caracteres_prend_les_contacts_de_son_locator() {
+        val c = carnet()
+        fun p(id: String, carre: String, ind: String) = JSONObject().put("station_id", id).put("station_gridsquare", carre).put("station_callsign", ind).put("station_profile_name", id)
+        profils += listOf(p("22", "IN77US", "F4IOZ/M"), p("21", "IN77US", "F4IOZ/P"), p("11", "JN25JU", "F4IOZ/P"), p("12", "JN25IU", "F4IOZ/P"))
+        c.store.add(contact("F5AAA", 1_000L, "IN77US")); c.store.add(contact("F5BBB", 2_000L, "JN25IU"))
+        runBlocking { c.releveProfils() }
+        assertEquals(listOf("IN77US" to "21", "JN25IU" to "12"), c.lieuxDuCarnet().map { (l, _, id) -> l.single() to id })
+        assertTrue(runBlocking { c.depose(1_000L) }.endsWith("déposé au carnet en ligne"))
+        assertEquals("21", depots.last().getString("station_profile_id"))
+        // Under the profile's callsign, which Wavelog checks.
+        assertTrue(depots.last().getString("string").contains("<STATION_CALLSIGN:7>F4IOZ/P"))
     }
 
     @Test

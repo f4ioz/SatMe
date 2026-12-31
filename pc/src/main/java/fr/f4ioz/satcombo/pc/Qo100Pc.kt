@@ -27,6 +27,11 @@ class Qo100Pc(private val station: StationPc, private val sdr: SdrPc, private va
     val signaux = SignauxQo100Pc(sdr, suivi, horloge)
     /** The CW segment skimmed (« Décoder tout le transpondeur »): after [signaux], it shares the receiver's raw IQ with it. */
     val skimmerCw = SkimmerQo100Pc(sdr, horloge)
+    /** The analyser's fine lines (spectrum and waterfall of the cockpit): after the skimmer, it shares the same raw IQ. */
+    val analyseur = AnalyseurQo100Pc(sdr, horloge).also { a ->
+        val avant = sdr.iqQo100
+        sdr.iqQo100 = { b8, b16, n, pll -> avant?.invoke(b8, b16, n, pll); a.recoit(b8, b16, n, pll) }
+    }
     /** LEILA in the dongle's sound, and in the card's when the rig is on QO-100. */
     private val leila = fr.f4ioz.satcombo.domain.DetecteurLeila(fr.f4ioz.satcombo.sdr.Dsp.AUDIO_RATE)
     @Volatile private var leilaCarte: fr.f4ioz.satcombo.domain.DetecteurLeila? = null
@@ -71,7 +76,7 @@ class Qo100Pc(private val station: StationPc, private val sdr: SdrPc, private va
         val calage = station.qo100.etat.value.calageHz
         // Known lately: looked for within 3 kHz only; lost, within 20 kHz.
         val fenetre = if (suivi.verrouille(t, 120_000L)) 3_000.0 else 20_000.0
-        suivi.mesure(t, sdr.mesureBaliseCentre(fenetre), calage, auto && entreEmissions(t))?.let {
+        suivi.mesure(t, sdr.mesureBaliseCentre(fenetre), calage, auto && calageAutorise(t, creneauMs(), runCatching { imageSstv() }.getOrDefault(false)))?.let {
             station.qo100.calage(it)
             trameEcrite = sdr.panoramaTrames
         }
@@ -88,7 +93,13 @@ class Qo100Pc(private val station: StationPc, private val sdr: SdrPc, private va
      */
     @Volatile var creneauMs: () -> Long? = { null }
 
-    private fun entreEmissions(t: Long): Boolean = entreEmissions(t, creneauMs())
+    /**
+     * An SSTV picture under way on the dongle's sound. Each calibration write
+     * retunes the whole stream at once: under a picture its colours jumped
+     * (QO-100, 27/12/2026: writes of 20 to 50 Hz in the last second of each
+     * FT8 slot, the picture's own tuning bringing them back by steps).
+     */
+    @Volatile var imageSstv: () -> Boolean = { false }
 
     /** LEILA heard lately (10 s), in the dongle's sound or the card's. */
     fun leilaEntendue(): Boolean = horloge().let { t -> listOfNotNull(leila, leilaCarte).any { it.entendue(t) } }
@@ -143,6 +154,9 @@ class Qo100Pc(private val station: StationPc, private val sdr: SdrPc, private va
          * station still ends before the last second.
          */
         const val FIN_DE_CRENEAU_MS = 1_000L
+
+        /** A calibration write allowed at [t]: no SSTV picture under way ([image]), and between FT8/FT4 transmissions. */
+        fun calageAutorise(t: Long, creneauMs: Long?, image: Boolean): Boolean = !image && entreEmissions(t, creneauMs)
 
         /** A calibration write allowed at [t]: no FT8/FT4 slot heard, or its last second (between transmissions). */
         fun entreEmissions(t: Long, creneauMs: Long?): Boolean {

@@ -62,12 +62,33 @@ class Ft8Pc(
      * this much later so that DT reads as it should (« Caler » by the Horloge line). Receive only: transmissions keep the PC's clock.
      */
     var calageMs: Long
-        get() = stockage?.getLong(CLE_CALAGE, 0L) ?: calageSansReglages
+        // Kept per receive chain ([sourceRx]): the receiver's sound and the rig's card do not come equally late.
+        get() = stockage?.getLong(CLE_CALAGE + fr.f4ioz.satcombo.domain.SourceFt8.suffixe(sourceRx), 0L) ?: calageSansReglages
         set(v) {
             val n = v.coerceIn(-CALAGE_MAX_MS, CALAGE_MAX_MS)
-            if (stockage != null) stockage.edit().putLong(CLE_CALAGE, n).apply() else calageSansReglages = n
+            if (stockage != null) stockage.edit().putLong(CLE_CALAGE + fr.f4ioz.satcombo.domain.SourceFt8.suffixe(sourceRx), n).apply() else calageSansReglages = n
             calageDepuisMs = horloge()
         }
+
+    /** The receive chain heard now ([fr.f4ioz.satcombo.domain.SourceFt8.SDR] or [fr.f4ioz.satcombo.domain.SourceFt8.POSTE]; "" before any), set by [SourceFt8Pc]. */
+    @Volatile override var sourceRx: String = ""
+        private set
+    @Volatile override var sourceDepuisMs: Long = 0L
+        private set
+
+    /**
+     * Another chain feeds the decoder from now on: the slot being filled (half one, half the other) is dropped, the clock's and the
+     * return's measures start again from here. The first chain known (at start-up) changes nothing.
+     */
+    @Synchronized fun changeSource(cle: String) {
+        if (cle == sourceRx) return
+        val avant = sourceRx
+        sourceRx = cle
+        if (avant.isEmpty()) return
+        val t = horloge()
+        sourceDepuisMs = t; calageDepuisMs = t
+        principal = Fil(mode); autre = null; cadence = 0
+    }
     @Volatile private var calageSansReglages = 0L
     /** When the lateness was last changed: the clock is read again from the slots heard after. */
     @Volatile var calageDepuisMs = 0L

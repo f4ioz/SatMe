@@ -356,6 +356,14 @@ object CarnetEnLigne {
             message = o.optString("message"))
     }
 
+    /**
+     * The server's `api/version` answer (a POST with the key, as Wavelog asks; it reads, it changes nothing). A LogMe
+     * says so in it (`"program": "LogMe"`, [fr.f4ioz.satcombo.domain.LienLogMe.estLogMe]).
+     */
+    suspend fun version(base: String, cle: String): String = withContext(Dispatchers.IO) {
+        runCatching { poste(base, "api/version", JSONObject().put("key", cle.trim()).toString()) }.getOrElse { it.javaClass.simpleName }
+    }
+
     /** A plain GET, trying both URL forms. */
     private fun lit(base: String, route: String): String {
         val racine = base.trim().trimEnd('/')

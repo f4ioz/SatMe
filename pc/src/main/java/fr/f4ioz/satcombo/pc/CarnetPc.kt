@@ -525,6 +525,42 @@ class CarnetPc(private val station: StationPc, val store: LogStore, private val 
         return if (pris) "${e.callsign} déposé au carnet en ligne" else CarnetEnLigne.raison(r)
     }
 
+    /** What became of a contact sent again. */
+    enum class Issue { ENVOYE, DOUBLON, ERREUR, SANS_PROFIL }
+
+    /** One line of [renvoie]: the contact, what happened, in words, and the location it was made from. */
+    data class Renvoi(val timeMs: Long, val indicatif: String, val issue: Issue, val dit: String, val lieu: String)
+
+    /**
+     * Sends contacts to the online log although they are marked as sent already (an import ticked « already online » by
+     * mistake, a log emptied there): each to the profile of its own location, one at a time, never held back by one failure.
+     * Wavelog may answer « duplicate » when it has the contact: said, and the contact stays marked. Only an operator's click
+     * reaches here (the page asks first); nothing is changed in the settings.
+     */
+    suspend fun renvoie(times: Set<Long>): List<Renvoi> {
+        ModeDemo.refus("l'envoi au carnet en ligne")?.let { r -> return times.map { Renvoi(it, "", Issue.ERREUR, r, "") } }
+        val s = station.settings
+        val a = store.load().filter { it.timeMs in times }.sortedBy { it.timeMs }
+        if (s.carnetUrl.isBlank() || s.carnetCle.isBlank())
+            return a.map { Renvoi(it.timeMs, it.callsign, Issue.ERREUR, "renseigne l'adresse et une clé en écriture du carnet en ligne", "") }
+        if (profils.isEmpty()) releveProfils()
+        return a.map { e ->
+            val lieu = ProfilsStation.nomEmplacement(lieuDe(e))
+            val profil = profilPour(e)
+            if (profil == null) return@map Renvoi(e.timeMs, e.callsign, Issue.SANS_PROFIL,
+                "aucun profil Wavelog pour $lieu : le créer dans Carnet › Lieux, ou choisir un profil dans Réglages", lieu)
+            val adif = Adif.enregistrement(e, stationDuProfil(profil), s.callsign)
+            if (adif.isBlank()) return@map Renvoi(e.timeMs, e.callsign, Issue.ERREUR, "contact incomplet", lieu)
+            val r = CarnetEnLigne.depose(s.carnetUrl, s.carnetCle, profil, adif)
+            when {
+                CarnetEnLigne.doublon(r) -> { store.marqueEnvoye(e.timeMs, horloge(), envoi(e)); Renvoi(e.timeMs, e.callsign, Issue.DOUBLON, "déjà dans Wavelog (doublon refusé par lui)", lieu) }
+                CarnetEnLigne.issue(r) == CarnetEnLigne.Issue.PRIS -> { store.marqueEnvoye(e.timeMs, horloge(), envoi(e)); Renvoi(e.timeMs, e.callsign, Issue.ENVOYE, "envoyé au profil $lieu", lieu) }
+                CarnetEnLigne.issue(r) == CarnetEnLigne.Issue.REFUS -> Renvoi(e.timeMs, e.callsign, Issue.ERREUR, "refusé : " + CarnetEnLigne.raison(r), lieu)
+                else -> Renvoi(e.timeMs, e.callsign, Issue.ERREUR, "pas de réponse claire de Wavelog (peut-être reçu : à vérifier là-bas)", lieu)
+            }
+        }
+    }
+
     // ------------------------------------------- Wavelog's station locations, as on the phone
 
     /** The station locations the online log declares (read by [releveProfils]). */
@@ -549,7 +585,11 @@ class CarnetPc(private val station: StationPc, val store: LogStore, private val 
     /** Where the station is now, as a location (one square, or the squares of a grid line). */
     fun ici(): Set<String> = ProfilsStation.emplacement(station.etat.value.locator, mesCarres())
 
-    fun lieuDe(e: LogEntry): Set<String> = ProfilsStation.emplacement(e.myLocator, e.myGrids)
+    /** The same with the full locator (JN18FS), to tell apart the profiles of one square. */
+    fun iciPrecis(): Set<String> = ProfilsStation.emplacement(station.etat.value.locator, mesCarres(), 6)
+
+    /** Where a contact was made from, as finely as the log knows it. */
+    fun lieuDe(e: LogEntry): Set<String> = ProfilsStation.emplacement(e.myLocator, e.myGrids, 6)
 
     /** Reads the profiles from the online log; null when read, else why not. */
     suspend fun releveProfils(): String? {
@@ -560,23 +600,22 @@ class CarnetPc(private val station: StationPc, val store: LogStore, private val 
     }
 
     /**
-     * The profile a contact goes to: the one covering **exactly** where it
-     * was made from; for here, the one chosen in the settings when none
+     * The profile a contact goes to: the one of the same square(s), the same
+     * full locator first ([ProfilsStation.choisit]); for here, the one chosen in the settings when none
      * matches; null when there is none.
      */
     fun profilPour(e: LogEntry): String? = profilPourLieu(lieuDe(e))
 
     fun profilPourLieu(lieu: Set<String>): String? {
-        val trouve = ProfilsStation.apparieEmplacements(listOf(lieu), profils, station.settings.callsign)[lieu]
-        if (trouve != null) return trouve
+        ProfilsStation.choisit(lieu, profils, station.settings.callsign)?.let { return it.id }
         // Here, or no list read: the profile chosen by hand.
         val choisi = station.settings.carnetProfil.ifBlank { null }
-        return if (profils.isEmpty() || lieu == ici()) choisi else null
+        return if (profils.isEmpty() || lieu.map { it.take(4) }.toSet() == ici()) choisi else null
     }
 
-    /** Does a profile cover exactly [lieu] (rather than being only the one chosen by hand)? */
+    /** Does a profile cover [lieu] (rather than being only the one chosen by hand)? */
     fun couvre(id: String?, lieu: Set<String>): Boolean =
-        id != null && ProfilsStation.apparieEmplacements(listOf(lieu), profils, station.settings.callsign)[lieu] == id
+        id != null && ProfilsStation.choisit(lieu, profils, station.settings.callsign)?.id == id
 
     /** The station callsign of a profile ("F4IOZ/P"), else the settings' (Wavelog refuses a different one). */
     fun stationDuProfil(id: String): String =

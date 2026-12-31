@@ -85,12 +85,16 @@ object ApiSon {
         val peutGif: Boolean = true,
         /** The automatic tuning; null where there is none. */
         val calage: Calage? = null,
+        /** The wide search for a signal far off tune (QO-100), as the PC writes it; null where there is none. */
+        val large: JSONObject? = null,
         /** A damaged header mended when the mode is expected for the satellite: on; the last note; the table. */
         val visCorrection: Boolean = true,
         val visNote: String = "",
         /** The callsign sent in FSK after the last picture ("" none), and that picture's file ("" not kept). */
         val idFin: String = "",
         val idFinImage: String = "",
+        /** An end identifier is being received now. */
+        val idEnCours: Boolean = false,
         val attendus: List<fr.f4ioz.satcombo.sstv.ModesAttendus.Ligne> = fr.f4ioz.satcombo.sstv.ModesAttendus.TABLE,
     )
 
@@ -126,8 +130,9 @@ object ApiSon {
         .put("erreur", d.erreur).put("conseil", d.conseil)
         .put("redecode", d.redecode).put("redecodeProgres", Math.round(d.redecodeProgres * 1000.0) / 1000.0).put("redecodeImages", d.redecodeImages)
         .put("gif", d.gif).put("peutRedecoder", d.peutRedecoder).put("peutGif", d.peutGif)
-        .put("idFin", d.idFin).put("idFinImage", d.idFinImage)
+        .put("idFin", d.idFin).put("idFinImage", d.idFinImage).put("idEnCours", d.idEnCours)
         .put("afc", d.calage?.let { calage(it) } ?: JSONObject.NULL)
+        .put("large", d.large ?: JSONObject.NULL)
         .put("modes", JSONArray(SstvMode.ALL.map { it.name }))
         .put("visCorrection", d.visCorrection).put("visNote", d.visNote)
         .put("attendus", JSONArray(d.attendus.map { JSONObject().put("sat", it.satellite).put("modes", JSONArray(it.modes)).put("periode", it.periode).put("aVerifier", it.aVerifier) }))
@@ -157,6 +162,8 @@ object ApiSon {
             if (it.trous.isNotEmpty()) o.put("trous", fr.f4ioz.satcombo.sstv.SstvMeta.trousTexte(it.trous))
             if (it.sonPerduMs > 0L) o.put("sonPerdu", it.sonPerduMs)
             if (it.idFin.isNotBlank()) o.put("idFin", it.idFin)
+            if (it.horlogePpm != 0) o.put("horlogePpm", it.horlogePpm)
+            if (it.note == fr.f4ioz.satcombo.sstv.SstvMeta.NOTE_ENREGISTREMENT) o.put("depuisEnreg", true)
             if (it.reunion.isNotEmpty()) o.put("reunion", JSONArray(it.reunion))
             if (avec != null) o.put("reunirAvec", avec)
             e.dossierImages?.let { d ->
@@ -165,8 +172,11 @@ object ApiSon {
                     .put("source", it.source).put("enregistrement", it.recording).put("redecode", it.redecodeMs > 0L)
                 // Its own finish (« IA », colour) for the gallery's badges.
                 val r = fr.f4ioz.satcombo.sstv.RetouchesGalerie.reglageDe(d, it.fileName)
-                if (r.iaVoulue) o.put("ia", true)
-                if (r.ia == null && r.iaAuto) o.put("iaAuto", true)
+                // « IA » is shown only when the owner asked for the mention (SSTV › Réglages).
+                if (fr.f4ioz.satcombo.sstv.Planche.mentionIa) {
+                    if (r.iaVoulue) o.put("ia", true)
+                    if (r.ia == null && r.iaAuto) o.put("iaAuto", true)
+                }
                 if (r.couleur != null) o.put("couleur", r.couleur)
             }
             o

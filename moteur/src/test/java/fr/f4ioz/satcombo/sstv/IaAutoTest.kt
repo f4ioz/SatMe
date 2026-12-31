@@ -272,8 +272,14 @@ class IaAutoTest {
         assertFalse(File(CorrectionsGalerie.dossier(d), RetouchesGalerie.nomFinie(bruite, false, true)).exists())
         // Made by the automatic IA: that one, « ia », its model.
         IaAuto(r, { IaAuto.Regle(actif = true) }, { it.run() }).demande(d, bruite)
-        val ia = api.pourSite(bruite, f to s, ApiCorrectionSstv.VersionSite.IA)
+        val ia = api.pourSite(bruite, f to s, ApiCorrectionSstv.VersionSite.IA, mentionIa = true)
         assertTrue(ia.fichier.name.endsWith("_ia.png")); assertEquals("ia", ia.retouche); assertEquals("essai", ia.modeleIa); assertTrue(ia.shot.retoucheIa)
+        assertTrue(ia.shot.traitement.contains(fr.f4ioz.satcombo.i18n.t("sstv_planche_ia")))
+        // Off (the default): the same IA file, but nothing says « IA » (no retouche "ia", no model, no flag, no word).
+        assertFalse(Planche.mentionIa)
+        val muet = api.pourSite(bruite, f to s, ApiCorrectionSstv.VersionSite.IA)
+        assertTrue(muet.fichier.name.endsWith("_ia.png")); assertNotEquals("ia", muet.retouche); assertEquals("", muet.modeleIa); assertFalse(muet.shot.retoucheIa)
+        assertFalse(muet.shot.traitement.contains(fr.f4ioz.satcombo.i18n.t("sstv_planche_ia")))
         // Its settings changed since: not up to date, as received until made again.
         defauts = RetouchesGalerie.Defauts(ia = IaSstv.Reglages(force = 50))
         assertEquals(f, api.pourSite(bruite, f to s, ApiCorrectionSstv.VersionSite.IA).fichier)

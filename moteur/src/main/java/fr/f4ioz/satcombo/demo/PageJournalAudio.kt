@@ -22,7 +22,7 @@ object PageJournalAudio {
         "pj_ae_ouvrir", "pj_ae_titre", "pj_ae_aide", "pj_ae_charge", "pj_ae_echec", "pj_ae_aucun", "pj_ae_fermer",
         "pj_ae_lire", "pj_ae_pause", "pj_ae_plus", "pj_ae_moins", "pj_ae_tout", "pj_ae_gauche", "pj_ae_droite", "pj_ae_reperes",
         "pj_ae_k_aos", "pj_ae_k_tca", "pj_ae_k_los", "pj_ae_k_num", "pj_ae_k_ft", "pj_ae_k_phonie", "pj_ae_k_parole",
-        "pj_ae_k_qso", "pj_ae_k_aprs", "pj_ae_k_sstv", "pj_ae_k_signet", "pj_ae_k_tx",
+        "pj_ae_k_qso", "pj_ae_k_aprs", "pj_ae_k_sstv", "pj_ae_k_signet", "pj_ae_k_tx", "pj_ae_k_sperdu", "pj_ae_decoder_zone", "pj_ae_zone_lancee",
     )
 
     const val CSS = """
@@ -49,9 +49,9 @@ object PageJournalAudio {
     const val JS = """
 // ------------------------------------------------------------ the audio explorer (a recording's shape, markers, zoom, playing)
 const AE_COUL = { aos:'#9AA7B4', tca:'#9AA7B4', los:'#9AA7B4', num:'#8B6CFF', ft:'#8B6CFF', phonie:'#3FE0C8', parole:'#3FE0C8',
-  qso:'#FF4FA3', aprs:'#4C8DFF', sstv:'#FF8A1F', signet:'#B98CFF', tx:'#E5484D' };
+  qso:'#FF4FA3', aprs:'#4C8DFF', sstv:'#FF8A1F', sperdu:'#FFB454', signet:'#B98CFF', tx:'#E5484D' };
 // Lanes under the shape: 0 the flags (pass, contacts, pictures, frames), 1 the digital, 2 the voice, 3 the station's own transmissions.
-const AE_VOIE = { aos:0, tca:0, los:0, qso:0, aprs:0, sstv:0, signet:0, num:1, ft:1, phonie:2, parole:2, tx:3 };
+const AE_VOIE = { aos:0, tca:0, los:0, qso:0, aprs:0, sstv:0, sperdu:0, signet:0, num:1, ft:1, phonie:2, parole:2, tx:3 };
 let AE = null;
 function aeOuvre(s) {
   if (joue) bascule();
@@ -93,7 +93,14 @@ function aeListeMarques() {
   AE.marques.forEach(m => z.appendChild(el('div', { class: 'aeLigne', onclick: () => aeVa(m.de - AE.s.o) }, [
     el('span', { class: 'h', text: hms(m.de) }),
     el('span', { class: 'p', text: aeLegende(m.k), style: 'background:' + (AE_COUL[m.k] || '#9AA7B4') }),
-    el('span', { class: 'x', text: m.l })])));
+    el('span', { class: 'x', text: m.l })].concat(m.k === 'sperdu' && window.SATME_PC ? [el('button', { class: 'discret', text: T.ae_decoder_zone, onclick: ev => { ev.stopPropagation(); aeDecodeZone(m, ev.target); } })] : []))));
+}
+// « Décoder cette zone en SSTV »: the decoder on the stretch of the recording (the picture joins the gallery).
+async function aeDecodeZone(m, bt) {
+  bt.disabled = true;
+  let j = null; try { j = await lire('/sstv-zone', { id: P.id, n: AE.s.n, de: Math.round(m.de), a: Math.round(m.a) }); } catch (x) {}
+  bt.textContent = j && j.ok ? T.ae_zone_lancee : (j && j.erreur) || T.echec;
+  if (!(j && j.ok)) bt.disabled = false;
 }
 function aeVue(v0, v1) {
   const du = AE.du, min = Math.min(2000, du);

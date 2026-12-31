@@ -735,11 +735,11 @@ object Planche {
             .maxByOrNull { it.value }?.key ?: ""
 
     /**
-     * Whether a sheet writes « IA » on a picture through the learnt denoiser (legend, corner label, processing
-     * text). On by default — honesty first; the owner may switch it off (SSTV › Réglages, [OptionsSstv.mentionIaPlanches]).
-     * Only the drawing of sheets reads it: the gallery badge and the recorded metadata ([SstvMeta.SstvShot.retoucheIa]) never change.
+     * Whether « IA » is written on a picture through the learnt denoiser: gallery and viewer badges, sheets (legend, corner
+     * label, processing text), what goes to the web site. Off by default; the owner may switch it on (SSTV › Réglages,
+     * [OptionsSstv.mentionIaPlanches]). The recorded metadata ([SstvMeta.SstvShot.retoucheIa]) never change.
      */
-    @Volatile var mentionIa: Boolean = true
+    @Volatile var mentionIa: Boolean = false
 
     /** The name prefixes of the pictures made by the local image engine ([IA_DECOR], [IA_ECUSSON]): the sheet that uses one says so. */
     const val IA_DECOR = "decor_ia_"

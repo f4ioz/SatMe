@@ -8,6 +8,8 @@
  */
 package fr.f4ioz.satcombo.domain
 
+import fr.f4ioz.satcombo.location.Maidenhead
+
 /**
  * Which station profile an uploaded contact belongs to.
  *
@@ -56,7 +58,8 @@ object ProfilsStation {
      * order does not matter.
      */
     fun emplacement(monCarre: String, mesCarres: String, precision: Int = 4): Set<String> {
-        val revendiques = mesCarres.split(",").mapNotNull { g ->
+        // An imported contact may hold the whole line in its locator ("JN06,JN16").
+        val revendiques = mesCarres.ifBlank { monCarre }.split(",").mapNotNull { g ->
             carreCourt(g, precision).ifBlank { null }
         }
         return if (revendiques.size >= 2) revendiques.toSet()
@@ -86,6 +89,42 @@ object ProfilsStation {
                     (ind.isEmpty() || p.indicatif.trim().uppercase() == ind)
             }?.id
         }
+    }
+
+    /**
+     * The profile for a location given as finely as the log knows it
+     * ({IN77US}, or the squares of a grid line). The big squares must be the
+     * same set, as in [apparieEmplacements], and the operator the same: a
+     * portable profile (F4IOZ/P, SV9/F4IOZ) is F4IOZ's too, and the contact is
+     * then uploaded under the profile's callsign. Among several: the same full
+     * locator, then the same callsign, then /P, then a profile declared for
+     * the whole square, then the nearest.
+     */
+    fun choisit(lieu: Set<String>, profils: List<Profil>, indicatif: String): Profil? {
+        val cle = lieu.mapNotNull { carreCourt(it).ifBlank { null } }.toSet()
+        if (cle.isEmpty()) return null
+        val ind = indicatif.trim().uppercase()
+        val base = IndicatifCompose.base(ind)
+        val fin = lieu.singleOrNull()?.let { carreCourt(it, 6) }
+        val ici = fin?.let { Maidenhead.centre(it) }
+        fun carre(p: Profil) = carreCourt(p.carre, 6)
+        fun rangIndicatif(p: Profil): Int {
+            val i = p.indicatif.trim().uppercase()
+            return if (i == ind) 0 else if (i == "$base/P") 1 else 2
+        }
+        fun ecart(p: Profil): Double {
+            val la = Maidenhead.centre(carre(p))
+            if (ici == null || la == null) return 0.0
+            val x = (la.second - ici.second) * Math.cos(Math.toRadians(ici.first))
+            return Math.hypot(la.first - ici.first, x)
+        }
+        return profils
+            .filter { carresDuProfil(it) == cle && (ind.isEmpty() || IndicatifCompose.base(it.indicatif) == base) }
+            .minWithOrNull(compareBy<Profil>(
+                { if (fin == null || carre(it) == fin) 0 else 1 },
+                { rangIndicatif(it) },
+                { if (carre(it).length <= 4) 0 else 1 },
+                { ecart(it) }))
     }
 
     /**

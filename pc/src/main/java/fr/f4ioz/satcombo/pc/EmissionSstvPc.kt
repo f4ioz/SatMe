@@ -203,7 +203,9 @@ class EmissionSstvPc(
      * satellite » ticked: [satellite]). Null once transmitting, else why not.
      */
     @Synchronized
-    fun demarre(confirme: Boolean, interieur: Boolean = false, charge: Boolean = false, satellite: Boolean = false): String? {
+    fun demarre(confirme: Boolean, interieur: Boolean = false, charge: Boolean = false, satellite: Boolean = false,
+                /** The SSTV cockpit's picture (callsign band included) and its mode, sent once instead of the settings' source. */
+                impose: Pair<SstvMode, IntArray>? = null, fsk: String? = null): String? {
         ModeDemo.refus("l'émission SSTV")?.let { return it }
         if (!confirme) return "émission non confirmée"
         if (etat.emet) return "déjà en émission"
@@ -213,10 +215,11 @@ class EmissionSstvPc(
         // Through the node: its board of this kind, its guards there; this PC's board stays free.
         val noeud = noeudTx()
         if (noeud == null) (if (blade) bladerfOccupe() else plutoOccupe())?.let { return it }
-        val m = mode
-        val px = image(m).getOrElse { return it.message ?: "image impossible" }
+        val m = impose?.first ?: mode
+        val px = impose?.second?.takeIf { it.size == m.width * m.height } ?: if (impose != null) return "image composée à la mauvaise taille"
+            else image(m).getOrElse { return it.message ?: "image impossible" }
         val call = indicatif().trim().uppercase()
-        val prog = ProgrammeSstv(List(repetitions) { m to px }, DEBIT_AUDIO, cw = if (cwId) "DE $call" else null, cwWpm = CW_WPM)
+        val prog = ProgrammeSstv(List(if (impose != null) 1 else repetitions) { m to px }, DEBIT_AUDIO, cw = if (cwId) "DE $call" else null, cwWpm = CW_WPM, fsk = fsk)
         val d = demande(true, interieur, charge, satellite, prog.secondes)
         ReglesSstvRf.refus(d)?.let { return it }
         val plafond = ReglesSstvRf.plafondDb(d, minOf(gainMaxDb(), 0.0))

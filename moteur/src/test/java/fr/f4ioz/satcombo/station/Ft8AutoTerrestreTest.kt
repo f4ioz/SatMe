@@ -197,6 +197,31 @@ class Ft8AutoTerrestreTest {
         assertTrue("noté : $carnet", "DF0FHK" in carnet)
     }
 
+    @Test fun arreter_avec_rester_en_auto_coupe_le_contact_sans_pause_et_echap_met_toujours_en_pause() {
+        coutConnu = 300
+        val c = coeur()
+        assertFalse("décoché d'origine", c.autoReste)
+        c.reglage(mapOf("reste" to "1")); assertTrue(c.autoReste); assertTrue(c.json().getJSONObject("auto").getBoolean("reste"))
+        programmeDf0fhk()
+        clicDf0fhk(c)
+        pas(c, s("19:11:40"))
+        c.arreteBouton()
+        assertTrue(c.autoMarche); assertFalse(c.pause); assertFalse(c.arme); assertEquals(null, c.sequence.partenaire)
+        assertFalse(journal.toString(), journal.any { it.startsWith("PAUSE") })
+        // Its « -18 » of 19:12:00: the station just stopped is not called again by itself.
+        pas(c, s("19:12:40"))
+        assertEquals(listOf("19:10:45 DF0FHK F4IOZ JN18", "19:11:15 DF0FHK F4IOZ JN18"), vus())
+        assertFalse(c.pause)
+        // Échap, the TX light: the ordinary stop, always a pause.
+        c.arrete()
+        assertTrue(c.pause)
+        // Already paused: the button does not start it again.
+        c.arreteBouton(); assertTrue(c.pause)
+        // Unticked: the button pauses.
+        assertEquals(null, c.metAuto(true, true)); c.autoReste = false
+        c.arreteBouton(); assertTrue(c.pause)
+    }
+
     @Test fun stop_met_en_pause_le_dit_en_grand_et_reprendre_l_auto_repart() {
         coutConnu = 300
         val c = coeur()

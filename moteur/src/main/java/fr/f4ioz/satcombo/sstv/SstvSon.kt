@@ -56,6 +56,10 @@ object SstvSon {
             }
         }
 
+        /** The oldest sample still kept, counted in samples *received* (where [extrait] starts when asked earlier). */
+        @Synchronized
+        fun premier(): Long = (gardes - tampon.size).coerceAtLeast(0L) * facteur
+
         /**
          * The sound between two positions counted in samples *received*, as
          * far as it is still kept.

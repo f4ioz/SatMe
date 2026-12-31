@@ -184,7 +184,7 @@ fun main(args: Array<String>) {
     son.sstv.satelliteDe = { src -> satelliteSstv(src, son, sdr, station) }
     // SSTV's own source on QO-100: the receiver's sound while it is on QO-100 and the rig's satellite is not up.
     son.sstv.stationQo100 = { SstvPc.StationQo100(sdr.etat.value.actif && station.qo100.etat.value.aLaCle,
-        station.etat.value.let { e -> e.suivi != null && (e.position?.elevationDeg ?: -1.0) >= 0.0 }) }
+        station.etat.value.let { e -> e.suivi != null && (e.position?.elevationDeg ?: -1.0) >= 0.0 }, station.qo100.etat.value.auPoste) }
     // QO-100 with the dongle: the beacon followed, the calibration held on it when chosen.
     val qo100 = Qo100Pc(station, sdr)
     son.son.auditeurs += { pcm, n, rate -> qo100.ecouteCarte(pcm, n, rate) }
@@ -206,8 +206,40 @@ fun main(args: Array<String>) {
     // SSTV hears the dongle directly (« auto »: while it plays), not only through the Son tab.
     sdr.ecouteSstv = { pcm, n -> son.sstv.ecouteSdr(pcm, n, fr.f4ioz.satcombo.sdr.Dsp.AUDIO_RATE) }
     sdr.ecouteHamDrm = { pcm, n -> son.hamdrm.ecouteSdr(pcm, n, fr.f4ioz.satcombo.sdr.Dsp.AUDIO_RATE) }
+    // FT8/FT4 with « SDR » as its source: the receiver's sound straight, the decoders' common input left as it is.
+    sdr.ecouteFt8 = { pcm, n -> son.sourceFt8.deSdr(pcm, n, fr.f4ioz.satcombo.sdr.Dsp.AUDIO_RATE) }
     // The SSTV automatic tuning: the dongle's fine offset when it feeds the decoder, else the rig through the CAT loop.
     son.sstv.cibleAfc = { src -> cibleAfcSstv(src, son, sdr, station) }
+    // Where the receiver listens for each block: its steps under a picture followed by the decoder (receive only).
+    son.sstv.accordSon = { src -> accordSonSstv(src, son, sdr, station) }
+    // SSTV QO-100 far off tune: searched in the receiver's wide IQ after a silence, recentred the same way (receive only).
+    son.rechercheLarge = RechercheLargeSstvPc(sdr, son.sstv, station.stockage,
+        { son.sstv.sourceActive == SstvPc.SDR || son.son.etat.value.appareil == SdrPc.NOM_SOURCE || son.sstv.paralleleEcoute() }).also { rl ->
+        rl.journal = { son.sstv.journal(it) }
+        // « QO-100 en parallèle » holding QO-100's sound: the search watches that decoder.
+        rl.ecoutant = { if (son.sstv.paralleleEcoute()) son.sstvQo100 else son.sstv }
+        // « Tout le transpondeur » › « Aller écouter »: QO-100's dial set as a proposed frequency (heard; never an uplink on a beacon or the emergency segment).
+        rl.cadranQo100 = { station.qo100.etat.value.descenteHz }
+        rl.accordeQo100 = { hz -> station.qo100.descente(hz, fr.f4ioz.satcombo.domain.GardeQo100.Origine.PROPOSEE) }
+        rl.qo100AuPoste = { station.qo100.etat.value.auPoste }
+        // « Canaux SSTV simultanés »: the transponder's stream to the SSTV channels; never on the main decoder's picture.
+        rl.canauxSstv = son.canauxSstv
+        rl.calageHz = { station.qo100.etat.value.calageHz.toLong() }
+        son.canauxSstv.principalHz = { rl.principalCiel() }
+        // Its decoder busy (a picture under way): no channel under it; idle, a picture seen there was missed.
+        son.canauxSstv.principalDecode = { rl.ecoutant().decodeMaintenant() }
+        // A picture whose sound jumped (recentred, retuned by more than 60 Hz) decoded again from its start from the IQ kept.
+        val reprises = listOf(son.sstv, son.sstvQo100).associateWith { x ->
+            RepriseIqPc(son.canauxSstv, x).also { r ->
+                r.principalHz = { rl.principalCiel() }
+                r.calageHz = { station.qo100.etat.value.calageHz.toLong() }
+                x.reprise = r
+            }
+        }
+        rl.surRecentrage = { hz -> reprises[rl.ecoutant()]?.signaleSaut(hz) }
+        val avant = sdr.iqQo100
+        sdr.iqQo100 = { b8, b16, n, pll -> avant?.invoke(b8, b16, n, pll); rl.recoit(b8, b16, n, pll) }
+    }
     // « Décodeurs multiples » on QO-100: off unless chosen; a channel's voice written with its own dial.
     val canaux = CanauxPc(station.stockage, son.sstv, phonie)
     canaux.indicatif = { station.etat.value.indicatif }
@@ -215,9 +247,13 @@ fun main(args: Array<String>) {
     sdr.canaux = canaux
     // The QO-100 calibration moves only between FT8/FT4 transmissions while they decode the dongle's sound.
     qo100.creneauMs = {
-        val f = son.ft8.takeIf { it.enMarche && son.son.etat.value.appareil == SdrPc.NOM_SOURCE && son.son.etat.value.actif }
+        val f = son.ft8.takeIf { it.enMarche && son.sourceFt8.decision.cle == fr.f4ioz.satcombo.domain.SourceFt8.SDR }
         listOfNotNull(f?.let { if (it.mode == "FT4") 7_500L else 15_000L }, if (sdr.etat.value.actif) canaux.creneauMs() else null).maxOrNull()
     }
+    // Nothing steps the receiver's tuning under an SSTV picture heard from it: the calibration and the beacon lock wait.
+    val imageSstvSurLaCle = { son.sstv.imageSurLaCle() || son.sstvQo100.imageSurLaCle() }
+    qo100.imageSstv = imageSstvSurLaCle
+    sdr.imageSstv = imageSstvSurLaCle
     // BPSK telemetry: the QO-100 beacon through its channel, FUNcube-like satellites by the main receiver (off by default).
     val telemesure = TelemesurePc(station.stockage, dossier, canaux)
     telemesure.satellite = { station.etat.value.suivi?.name.orEmpty() }
@@ -442,6 +478,12 @@ fun main(args: Array<String>) {
     serveur.icomReseau = icomReseau
     // Windows only: the rig's USB driver found missing, installed on the operator's click.
     serveur.piloteUsb = PiloteUsbPc(dossier).also { it.rafraichis() }
+    // The online log when it is a LogMe: « Noter dans LogMe » links in the page, and its contacts read back
+    // (every 25 s during a pass, 5 min otherwise). Reading only.
+    val logme = LogMePc(station, carnet, ImportPc(station, carnet, journal))
+    logme.passageEnCours = { serveur.occupation().passageEnCours }
+    serveur.logme = logme
+    portee.launch { while (true) { runCatching { logme.tic() }; kotlinx.coroutines.delay(1000) } }
     serveur.fichiersDatv = fichiersDatv
     serveur.qrzDatv = QrzDatvPc(dossier, { station.settings.qrzUser.isNotBlank() && station.settings.qrzMdp.isNotBlank() },
         { c -> kotlinx.coroutines.runBlocking { carnet.ficheQrz(c) } })
@@ -585,6 +627,14 @@ fun main(args: Array<String>) {
     emissionPoste.signauxQo100 = { qo100.signaux.recents() }
     emissionPoste.demarre()
     serveur.emissionPoste = emissionPoste
+    // The SSTV cockpit: pictures composed, queued and sent one click at a time, by the Pluto (above) or by this rig.
+    val sstvPoste = EmissionSstvPostePc(station.stockage, EmissionSstvPostePc.DuPc(emissionPoste), { station.settings.callsign },
+        { station.stationCat.etat.value.monteeHz?.let { station.posteTxCat(it) } ?: station.stationCat.etat.value.descenteHz })
+    sstvPoste.demarreBoucle()
+    val cockpitSstv = CockpitSstvPc(station.stockage, File(dossier, "sstv-emission"), { station.settings.callsign }, { station.settings.manualLocator },
+        emissionSstv, sstvPoste, recues = { son.sstv.images() }, fichierRecu = { son.fichierImage(it) }, planche = { planche.image(it) })
+    portee.launch { while (true) { runCatching { cockpitSstv.tic() }; kotlinx.coroutines.delay(1000) } }
+    serveur.sstvPoste = sstvPoste; serveur.cockpitSstv = cockpitSstv
     // What goes with each rig (its sound cards, its Icom link): kept at each connection, brought back when it is chosen again.
     val memoirePoste = MemoirePostePc(station, { son }, { emissionPoste }, { icomReseau })
     son.surCarte = { memoirePoste.carteEntree(it) }
@@ -987,6 +1037,8 @@ fun main(args: Array<String>) {
     serveur.calendrier = CalendrierPc(station, { autopilote }, { activites })
     // The SSTV gallery sorted by slide (marks, groups, the footer read) and the series' timetable.
     val classement = ClassementSstvPc(son.sstv, station, { activites }, { autopilote })
+    // The AI reading waits for a picture under way on either decoder.
+    classement.autreRecoit = { son.sstvQo100.recoit() }
     serveur.classement = classement
     planche.classement = classement
     planche.montage = serveur.montage
@@ -999,12 +1051,17 @@ fun main(args: Array<String>) {
         if (r.on && r.veut(fr.f4ioz.satcombo.annonces.Annonces.Sorte.AOS)) annonces.file.propose(fr.f4ioz.satcombo.annonces.Annonces.Sorte.AOS, t)
     }
     son.enregistreSerie = { optionsSstv.enregistreSerie() }
+    // « Toujours enregistrer le son pendant le décodage SSTV »: the sound kept, the pulses of pictures left undecoded found in it.
+    son.toujoursEnregistrer = { optionsSstv.options.toujoursEnregistrer }
+    ZonesEnregPc(son) { serveur.occupation().passageEnCours }.also { optionsSstv.zonesEnreg = it; journalWeb.zonesEnreg = it }
     // « Re-décoder chaque image à la fin »: each picture kept live, decoded again from its sound in the background.
     // A better version kept: its IA made too when the picture has it (the automatic IA, below).
     var iaApresCorrection: (String) -> Unit = {}
     val redecodageAuto = fr.f4ioz.satcombo.sstv.RedecodageAuto(classement.corrections.api.corrections, { optionsSstv.options.redecodeFin },
         fini = { png, issue -> if (issue.fiche != null) iaApresCorrection(png) })
-    son.sstv.imageGardee = { d, s -> redecodageAuto.demande(d, s) }
+    son.sstv.imageGardee = { d, s -> redecodageAuto.demande(d, s, force = fr.f4ioz.satcombo.sstv.RedecodageAuto.horlogeAFaire(s)) }
+    // A picture joined late, decoded again from its true start (its header, its first rows): kept when it marks better.
+    son.sstv.rattrapage = { d, s, v -> classement.corrections.api.corrections.gardeSiMieux(d, s, v).fiche != null && run { iaApresCorrection(s.fileName); true } }
     // « Réunir »: two partial pictures put together from the pass recording when their own sounds are gone.
     son.sstv.enregistrementDe = { son.fichierEnregistrement(it) }
     serveur.optionsSstv = optionsSstv
@@ -1077,7 +1134,21 @@ fun main(args: Array<String>) {
     sourcesSite.versionSstv = { site.versionSstv }
     siteIa = { png -> runCatching { site.iaFaite(png) } }
     classement.corrections.api.iaFaite = { png -> siteIa(png) }
-    son.sstv.nouvelleImage = { nom, _ -> site.nouvelleImage(nom); iaAuto.demande(son.sstv.dossier, nom) }
+    // What is written in each picture (its sender, the one called, the square), read on this PC once its models are installed;
+    // the site gets the picture with its sender.
+    val lectureSstv = LectureSstvPc(station.stockage, dossier, { son.sstv.dossier }, { carnet.contacts().map { it.callsign } }, { station.settings.callsign },
+        occupe = { son.sstv.recoit() || son.sstvQo100.recoit() || serveur.occupation().passageEnCours })
+    lectureSstv.gardeMoteur = { iaSstv.installe() }
+    iaSstv.gardeMoteur = { lectureSstv.lecteur.installe() }
+    optionsSstv.lecture = lectureSstv
+    sourcesSite.emetteurLu = { lectureSstv.emetteurSur(it) }
+    cockpitSstv.lecture = { nom -> lectureSstv.elements(nom)?.let { lectureSstv.emetteurSur(nom) to it.locators.firstOrNull().orEmpty() } }
+    lectureSstv.demarre()
+    moteursIa.externes += MoteurExterneIa("lecture", fr.f4ioz.satcombo.i18n.t("mia_x_lecture"), "31 Mo", "Apache-2.0 (PP-OCRv6), MIT (ONNX Runtime)",
+        { lectureSstv.lecteur.installe() }, { lectureSstv.action("installer") { "" }?.let { fr.f4ioz.satcombo.i18n.t("mia_deja_en_cours") } },
+        { lectureSstv.lecteur.etat().let { e -> org.json.JSONObject().put("enCours", e.getBoolean("enCours")).put("etape", e.getString("etape")).put("erreur", e.getString("erreur"))
+            .put("progres", e.getLong("recus").toDouble() / maxOf(1L, e.getLong("total"))) } })
+    son.sstv.nouvelleImage = { nom, _ -> lectureSstv.recue(nom) { site.nouvelleImage(nom) }; iaAuto.demande(son.sstv.dossier, nom) }
     carnet.ecouteurs += { c -> site.nouveauContact(c.timeMs) }
     serveur.relectureAprs = RelectureAprsPc(son.aprs, { son.enregistrements() }, { f -> journal.debutPrecis(f) }, { serveur.occupation().passageEnCours }, dossier)
     serveur.lieuxStation = LieuxPc(station, carnet, ImportPc(station, carnet, journal), File(dossier, "lieux.json"))
@@ -1113,6 +1184,8 @@ fun main(args: Array<String>) {
         son.sstv.imageEnCours() ?: son.images().filter { it.timeMs >= aos - 60_000L && !SstvPc.horsAntenne(it) }.maxByOrNull { it.timeMs }
             ?.let { son.sstv.fichier(it.fileName)?.readBytes() }
     }
+    // QO-100's SSTV picture coming in, on whichever decoder hears QO-100 (the main one, the second, a channel): the one furthest on.
+    directSite.sstvQo100 = { son.imageQo100EnCours() }
     // « Réception numérique »: the SSDV picture growing (the assembly's hook, kept beside the « Publication web » one) and the voice messages of the journal.
     val surAjoutSite = telemesure.paquets.assemblage.surAjout
     telemesure.paquets.assemblage.surAjout = { ph -> surAjoutSite?.invoke(ph); directSite.ssdvRecu(ph) }
@@ -1389,7 +1462,7 @@ fun main(args: Array<String>) {
         // Nor any bladeRF-cli (the receiver's stopped just above, gently).
         a.fais("Bladerf.arreteTout") { fr.f4ioz.satcombo.sdr.Bladerf.arreteTout() }
         a.fais("datv.arrete") { datv.arrete() }
-        a.fais("son.arreteEnregistrement") { son.arreteEnregistrement(); son.son.arrete() }
+        a.fais("son.arreteEnregistrement") { son.arreteEnregistrement(); son.arreteContinu(); son.sourceFt8.arrete(); son.son.arrete() }
         a.fais("station.deconnecteCat") { station.deconnecteCat() }
         // The IC-9700's one network session handed back, or the owner is locked out a while.
         a.fais("station.icomReseau") { station.icomReseau.ferme() }
@@ -1513,6 +1586,38 @@ internal fun cibleAfcSstv(source: String, son: SonStation, sdr: SdrPc, station: 
         override fun position() = station.afcSstvHz
         override fun deplace(hz: Int) { station.afcSstvHz = station.afcSstvHz + hz }
     }
+}
+
+/**
+ * Where SatMe has the receiver feeding [source] listen, for the SSTV decoder to follow its steps under a picture
+ * ([fr.f4ioz.satcombo.sstv.SuiviVfoSstv]); read only, nothing is moved here.
+ * - The dongle's sound (directly, or through the card that is the dongle): what its loop applied to the block just
+ *   given ([SdrPc.accordSonHz]), at once; or the SSTV channel's dial of « Décodeurs multiples ».
+ * - The rig's sound through its card: QO-100 driven at the rig, its dial; a satellite whose Doppler the CAT loop
+ *   drives, its rest and offsets (the Doppler out), heard [fr.f4ioz.satcombo.sstv.SstvAfc.ATTENTE_MS] later; otherwise
+ *   the dial read back, heard before it is read.
+ */
+internal fun accordSonSstv(source: String, son: SonStation, sdr: SdrPc, station: StationPc): fr.f4ioz.satcombo.sstv.SuiviVfoSstv.Accord? {
+    val parLaCle = source == SstvPc.SDR || son.son.etat.value.appareil == SdrPc.NOM_SOURCE
+    if (parLaCle) {
+        if (!sdr.etat.value.actif) return null
+        sdr.canaux?.takeIf { it.tientSstv() }?.let { c -> return c.cadranSstv()?.let { fr.f4ioz.satcombo.sstv.SuiviVfoSstv.Accord(it, 1, base = 1) } }
+        return fr.f4ioz.satcombo.sstv.SuiviVfoSstv.Accord(sdr.accordSonHz, fr.f4ioz.satcombo.sstv.SstvAfc.sensDuMode(sdr.modeEffectif()),
+            base = 10 + sdr.accordSonBase)
+    }
+    val e = station.etat.value
+    if (!e.catConnecte) return null
+    val q = station.qo100.etat.value
+    val attente = fr.f4ioz.satcombo.sstv.SstvAfc.ATTENTE_MS
+    if (q.auPoste) return fr.f4ioz.satcombo.sstv.SuiviVfoSstv.Accord(q.descenteHz + q.calageHz, 1, attente, base = 2)
+    val sens = fr.f4ioz.satcombo.sstv.SstvAfc.sensDuMode(station.emetteurChoisi()?.mode)
+    val cat = station.stationCat.etat.value
+    if (cat.rxPilote && !e.maintienDoppler) {
+        val repos = e.repos ?: return null
+        return fr.f4ioz.satcombo.sstv.SuiviVfoSstv.Accord(repos + e.calibHz + station.ecouteGenesisHz() + station.afcSstvHz + station.afcTlmHz, sens, attente, base = 3)
+    }
+    // Turned by hand, read back by the CAT loop: its sound came before (up to a read or two).
+    return cat.descenteHz?.let { fr.f4ioz.satcombo.sstv.SuiviVfoSstv.Accord(it, sens, 0, retardMs = 1_500, base = 4) }
 }
 
 /**

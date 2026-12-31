@@ -97,6 +97,9 @@ class JournalWebPc(private val j: JournalPc, private val station: StationPc, pri
         override fun reunit(nom: String) = sstvPc?.let { x -> x.partenaire(nom)?.let { x.reunit(nom, it.fileName) } ?: Result.failure(IllegalStateException("pas_de_partenaire")) }
     })
 
+    /** The pulses of pictures left undecoded in the recordings (set by Main): the explorer's « SSTV non décodée ? » marks. */
+    @Volatile var zonesEnreg: ZonesEnregPc? = null
+
     /** The live SSTV, for « Réunir » (set by Main). */
     @Volatile var sstvPc: SstvPc? = null
 
@@ -528,6 +531,16 @@ class JournalWebPc(private val j: JournalPc, private val station: StationPc, pri
             }
             // The audio explorer: a recording's shape (min/max pairs, never the WAV) and what is known of the pass, in one answer.
             // « de » / « a » (ms from the recording's start): a zoom asks the same recording again, finer.
+            // « Décoder cette zone en SSTV »: the SSTV decoder on a zone marked in the recording (« de », « a »: pass times, ms).
+            "/sstv-zone" -> {
+                val e = j.passage(p("id")) ?: return NON
+                val m = j.morceaux(e).getOrNull(p("n").toIntOrNull() ?: -1) ?: return NON
+                val x = sstvPc ?: return NON
+                val de = p("de").toLongOrNull() ?: return NON; val a = p("a").toLongOrNull() ?: return NON
+                val z = fr.f4ioz.satcombo.sstv.ZonesSstvPerdues.aDecoder(fr.f4ioz.satcombo.sstv.ZonesSstvPerdues.Zone(de - m.origine, a - m.origine, "", 0), m.dureeMs)
+                val err = x.redecode(m.f, null, z)
+                json(if (err == null) "{\"ok\":true}" else "{\"ok\":false,\"erreur\":\"${js(err)}\"}")
+            }
             "/audio/explore" -> {
                 val e = j.passage(p("id")) ?: return NON
                 val m = j.morceaux(e).getOrNull(p("n").toIntOrNull() ?: -1) ?: return NON
@@ -1094,7 +1107,7 @@ class JournalWebPc(private val j: JournalPc, private val station: StationPc, pri
             (mesure?.resultat() ?: EnveloppeAudio.Mesure(1000, 0, 1, nb).resultat()).also { synchronized(formes) { formes[cle] = it } }
         }
         return "{\"ok\":true,\"o\":${m.origine},\"du\":${m.dureeMs},\"de\":$de,\"a\":$a,${EnveloppeAudio.json(forme)},\"marques\":" +
-            marquesAudio(e, m.origine, m.origine + m.dureeMs).joinToString(",", "[", "]") + "}"
+            marquesAudio(e, m.origine, m.origine + m.dureeMs, m.f).joinToString(",", "[", "]") + "}"
     }
 
     /**
@@ -1102,7 +1115,7 @@ class JournalWebPc(private val j: JournalPc, private val station: StationPc, pri
      * point and LOS, the digital zones and the FT4/FT8 messages, the contacts, APRS frames, SSTV pictures and bookmarks, the
      * moments the station transmitted, and where a voice was heard.
      */
-    private fun marquesAudio(e: JournalPassage.Entree, debut: Long, fin: Long): List<String> {
+    private fun marquesAudio(e: JournalPassage.Entree, debut: Long, fin: Long, fichier: File? = null): List<String> {
         val l = ArrayList<Pair<Long, String>>()
         fun ajoute(k: String, de: Long, a: Long, texte: String) {
             if (a < debut || de > fin) return
@@ -1121,6 +1134,10 @@ class JournalWebPc(private val j: JournalPc, private val station: StationPc, pri
             ajoute("ft", d.tMs, d.tMs + 13_000L, d.mode + " " + (d.appelant ?: d.message))
         }
         e.emissions.forEach { ajoute("tx", it.deMs, it.aMs, "TX") }
+        // Pulses of a picture where none was decoded: from the recording's pulses (looked for in the background once, at the lowest priority).
+        if (fichier != null) runCatching { zonesEnreg?.zones(fichier) }.getOrNull().orEmpty().forEach { z ->
+            ajoute("sperdu", debut + z.debutMs, debut + z.finMs, z.mode)
+        }
         runCatching { zonesParole(listOf(e)) }.getOrDefault(emptyList()).forEach { ajoute("parole", it.first, it.last, "") }
         return l.sortedBy { it.first }.map { it.second }
     }

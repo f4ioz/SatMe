@@ -33,7 +33,14 @@ object PuissancePosteJs {
   .pw-msg { color:var(--warn, #c80); }
   .pw-depasse .pw-msg { color:var(--danger, #d33); font-weight:700; }
   .pw-emis { color:var(--texte-2); }
+  .pw-regle { display:none; align-items:center; gap:4px; margin:4px 0; }
+  html[data-avec~="pft"] .pw-regle[data-plus="pft"]:not(.absent), html[data-avec~="pcar"] .pw-regle[data-plus="pcar"]:not(.absent) { display:flex; }
+  .pw-regle input { flex:1; min-width:44px; } .pw-regle b { min-width:7em; text-align:right; white-space:nowrap; } .pw-regle button { padding:2px 5px; flex:none; }
 """
+
+    /** The power's slider and presets ([k]: the option that shows it, Réglages › Blocs affichés); a setting only, never a PTT. */
+    fun reglage(k: String) = """<div class="pw-regle absent" data-plus="$k" role="group" aria-label="Puissance d'émission du poste"><span class="petit">Puissance</span><input type="range" min="1" max="100" value="10" aria-label="Puissance RF du poste (%)" title="Puissance RF de l'IC-9700 (% de son réglage), sous le plafond de Réglages › Émission. Un réglage : n'émet rien." oninput="pwGlisse(this)" onchange="pwPose(this.value)"><b class="petit"></b>""" +
+        listOf(5, 10, 25, 50).joinToString("") { """<button type="button" data-pp="$it" onclick="pwPose($it)" title="Puissance à $it %">$it%</button>""" } + "</div>"
 
     const val CODE = """
 // ---- PuissancePosteJs.CODE ----
@@ -79,6 +86,28 @@ function pwRend() {
   var h = E && E.cat && E.cat.connecte ? pwHtml(p, true) : '';
   document.querySelectorAll('.pw-aff').forEach(function (e) { e.innerHTML = h; e.className = 'pw-aff' + (p && p.etat === 'depasse' ? ' pw-depasse' : ''); });
   pwReglagesRend(p);
+  pwRegleRend(p);
+}
+var pwAttend = 0, pwT = null;
+/** The power strips (FT8/FT4, log): the IC-9700's only, connected and read; left alone while a finger holds them or a new value is on its way. */
+function pwRegleRend(p) {
+  var vu = !!(E && E.cat && E.cat.connecte && p && p.modele === 'IC9700' && p.pct != null);
+  document.querySelectorAll('.pw-regle').forEach(function (d) {
+    d.classList.toggle('absent', !vu);
+    if (!vu) return;
+    var i = d.querySelector('input');
+    d.querySelectorAll('[data-pp]').forEach(function (b) { b.disabled = p.limite != null && p.maxW != null && b.dataset.pp * p.maxW / 100 > p.limite; });
+    if (i.dataset.tient || Date.now() < pwAttend) return;
+    i.value = p.pct; d.querySelector('b').textContent = p.pct + ' % · ' + (p.texte || '').replace('environ ', '≈ ');
+  });
+}
+function pwGlisse(i) { i.dataset.tient = '1'; i.parentNode.querySelector('b').textContent = i.value + ' %'; }
+async function pwPose(pct) {
+  pwAttend = Date.now() + 3000;
+  document.querySelectorAll('.pw-regle').forEach(function (d) { var i = d.querySelector('input'); delete i.dataset.tient; i.value = pct; d.querySelector('b').textContent = pct + ' % …'; });
+  var j = null;
+  try { j = await (await fetch('api/poste/emission/reglage?client=' + TX_CLIENT + '&pct=' + encodeURIComponent(pct), { method: 'POST' })).json(); } catch (x) {}
+  if (!j || j.ok === false) { pwAttend = 0; annonce('Puissance non réglée : ' + ((j && j.erreur) || 'pas de réponse'), true); }
 }
 async function pwRamene() {
   var j = null;

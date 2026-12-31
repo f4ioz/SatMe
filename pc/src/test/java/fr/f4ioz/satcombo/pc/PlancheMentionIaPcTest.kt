@@ -36,7 +36,7 @@ class PlancheMentionIaPcTest {
         val m = Planche.genereGrille("g", "Démo").copy(legende = legende)
         // Chosen for this export only: the setting itself stays on.
         val b = PlancheRenduPc.dessine(m, null, 1600, images(m.cases.size, ia), PlancheRenduPc.Valeurs("F4IOZ", "Olivier", "JN18DU", "2026-10-23", "ISS · SSTV"), logo = null, mentionIa = mention)
-        assertTrue(Planche.mentionIa)
+        assertFalse(Planche.mentionIa)
         return b
     }
 
@@ -47,7 +47,7 @@ class PlancheMentionIaPcTest {
 
     @Test
     fun la_planche_dit_IA_seulement_si_le_reglage_est_actif() {
-        assertTrue(Planche.mentionIa)
+        assertFalse(Planche.mentionIa)
         for ((nom, legende) in listOf("legende" to true, "coin" to false)) {
             val avec = rendu(legende, true, true); val sans = rendu(legende, false, true)
             ImageIO.write(avec, "png", File(sortie, "planche-$nom-avec-IA.png")); ImageIO.write(sans, "png", File(sortie, "planche-$nom-sans-IA.png"))

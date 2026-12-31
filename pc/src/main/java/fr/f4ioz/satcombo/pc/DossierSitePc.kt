@@ -87,6 +87,13 @@ class DossierSitePc(private val racine: () -> File, private val horloge: () -> L
                 if (jpeg == null) 400 to "{\"ok\":false,\"erreur\":\"image manquante\"}"
                 else { d.mkdirs(); ecritAtomique(File(d, type.removePrefix("direct-").removeSuffix("-image") + ".jpg"), jpeg); 200 to "{\"ok\":true}" }
             }
+            "direct-qo100-sstv" -> {
+                if (jpeg == null) 400 to "{\"ok\":false,\"erreur\":\"image manquante\"}"
+                else {
+                    d.mkdirs(); ecritAtomique(File(d, "qo100-sstv.jpg"), jpeg)
+                    ecritAtomique(File(d, "qo100-sstv.json"), (o ?: JSONObject()).toString(2).toByteArray(Charsets.UTF_8)); 200 to "{\"ok\":true}"
+                }
+            }
             // The digital picture so far and its figures; a voice message as a WAV with its figures (the last one only).
             "direct-ssdv", "direct-voix" -> {
                 if (jpeg == null) 400 to "{\"ok\":false,\"erreur\":\"fichier manquant\"}"

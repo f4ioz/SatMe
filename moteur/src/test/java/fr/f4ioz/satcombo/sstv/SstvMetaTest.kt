@@ -158,4 +158,13 @@ class SstvMetaTest {
         org.junit.Assert.assertEquals("", SstvMeta.decode(shot.fileName, SstvMeta.encode(shot.copy(idFin = ""))).idFin)
         org.junit.Assert.assertEquals("F4XYZ", SstvMeta.decode(shot.fileName, "fskid= f4xyz<b>\n").idFin.take(5))
     }
+
+    @Test
+    fun `le sort du second decodage depuis l'IQ est garde dans le sidecar`() {
+        val s = SstvMeta.SstvShot(fileName = "SatMe_SSTV_QO-100_20261227_172819Z_MartinM1.png", mode = "Martin M1",
+            reprise = "écartée : note 88 sous celle du direct (95)")
+        val d = SstvMeta.decode(s.fileName, SstvMeta.encode(s))
+        assertEquals("écartée : note 88 sous celle du direct (95)", d.reprise)
+        assertEquals("", SstvMeta.decode(s.fileName, SstvMeta.encode(s.copy(reprise = ""))).reprise)
+    }
 }

@@ -76,6 +76,21 @@ class BandeYeelightPcTest {
         assertTrue(b.json().getString("etat").startsWith("répond"))
     }
 
+    @Test fun `apres un redemarrage la bande restee orange est remise et celle de l'utilisateur est laissee`() {
+        val pose = fr.f4ioz.satcombo.led.Pose(setOf(0xFF5500), 25, false, fr.f4ioz.satcombo.led.EtatBande(true, 40, 255, 4000, true)).json()
+        val f = FausseBande(); f.etat = listOf("on", "25", "${0xFF5500}", "4000", "1", "0", "0", "0")
+        val st = StockageMemoire(); st.edit().putString(BandeYeelightPc.CLE_POSE, pose).apply()
+        val b = bande(f, st) { ContexteLed(System.currentTimeMillis()) }
+        b.action(mapOf("adresse" to f.adresse, "actif" to "1"), true)
+        assertTrue(boucle(b, 8_000) { f.recus.any { it.second.startsWith("set_scene [\"ct\",4000,40]") } })
+        assertTrue(boucle(b, 2_000) { st.getString(BandeYeelightPc.CLE_POSE, null) == null })
+        val g = FausseBande(); g.etat = listOf("on", "70", "${0x00AAFF}", "4000", "1", "0", "0", "0")
+        val st2 = StockageMemoire(); st2.edit().putString(BandeYeelightPc.CLE_POSE, pose).apply()
+        val b2 = bande(g, st2) { ContexteLed(System.currentTimeMillis()) }
+        b2.action(mapOf("adresse" to g.adresse, "actif" to "1"), true)
+        boucle(b2, 3_000); assertEquals(listOf("get_prop"), g.recus.map { it.second.substringBefore(' ') }.distinct())
+    }
+
     @Test fun `la liaison coupee est reprise et la case decochee remet l'etat`() {
         val f = FausseBande(); val b = bande(f) { ContexteLed(System.currentTimeMillis(), emission = true) }
         b.action(mapOf("adresse" to f.adresse, "actif" to "1", "opt_emission" to "1"), true)

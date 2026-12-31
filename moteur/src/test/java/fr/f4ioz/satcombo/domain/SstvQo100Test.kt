@@ -121,4 +121,42 @@ class SstvQo100Test {
         assertTrue(SstvQo100.ligne("x", 10_600_000_000L, true, 1L, -40L, false).contains("(inversé)"))
         assertTrue(SstvQo100.ligne("x", 10_600_000_000L, true, 1L, -40L, false).endsWith("calage -40 Hz (à la main)"))
     }
+
+    private fun part(reglage: String, sdrJoue: Boolean = true, poste: Boolean = false, qo: Boolean = true, leve: Boolean = false,
+                     geste: Boolean = false, parallele: Boolean = true, demande: Boolean = false, carteCle: Boolean = false,
+                     /** The card is the receiver itself (not the rig on QO-100). */ laCle: Boolean = false) =
+        SstvQo100.partage(reglage, sdrJoue, poste, qo, leve, geste, parallele, demande, carteCle || laCle, laCle)
+
+    @Test fun `without the second decoder the sharing is the old choice`() {
+        for (r in listOf("auto", "carte", "sdr")) for (q in listOf(true, false)) for (g in listOf(true, false)) for (l in listOf(true, false)) {
+            val p = part(r, qo = q, geste = g, leve = l, parallele = false)
+            assertEquals(src(r, qo = q, geste = g, leve = l), p.principal)
+            assertFalse(p.second)
+        }
+    }
+
+    @Test fun `with the second decoder QO-100 is its own and the main one stays free for the passes`() {
+        // « Auto », the receiver on QO-100: the second hears it, the main one stays on the card (up or not).
+        assertEquals(SstvQo100.Partage("carte", true), part("auto"))
+        assertEquals(SstvQo100.Partage("carte", true), part("auto", poste = true, leve = true))
+        // The gesture asked, the main decoder on the card by hand (a pass through the rig): both at once.
+        assertEquals(SstvQo100.Partage("carte", true), part("carte", geste = true))
+        assertEquals(SstvQo100.Partage("carte", true), part("carte", demande = true))
+        // On the card by hand, QO-100 not asked: nothing for the second.
+        assertEquals(SstvQo100.Partage("carte", false), part("carte"))
+        // The receiver chosen by hand: the main decoder hears QO-100 itself, the second waits (never twice).
+        assertEquals(SstvQo100.Partage("sdr", false), part("sdr", demande = true))
+        // The rig on QO-100, its card carrying it: the main decoder hears it there, the second waits.
+        assertEquals(SstvQo100.Partage("carte", false), part("auto", carteCle = true))
+        // The receiver feeding the card (D5, 27/12/2026: the second silent 54 min): in « Auto » QO-100 is the second's,
+        // the main decoder hears nothing more of it — never twice; on the card by hand, the main one keeps it.
+        assertEquals(SstvQo100.Partage(SstvQo100.AUCUN, true), part("auto", laCle = true))
+        assertEquals(SstvQo100.Partage("carte", false), part("carte", laCle = true))
+        // Off QO-100, the card that is the receiver is the main decoder's again (« Auto » as before).
+        assertEquals(SstvQo100.Partage("sdr", false), part("auto", qo = false, laCle = true))
+        // The receiver off QO-100 (on a LEO), or silent: the second hears nothing; « Auto » as before.
+        assertEquals(SstvQo100.Partage("sdr", false), part("auto", qo = false, demande = true))
+        assertEquals(SstvQo100.Partage("carte", false), part("auto", qo = false, poste = true))
+        assertEquals(SstvQo100.Partage("carte", false), part("auto", sdrJoue = false, demande = true))
+    }
 }
