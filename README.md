@@ -12,13 +12,17 @@ En bref, SatMe-PC fait :
 
 - **Suivi** : passages, pointage du rotor, Doppler du poste par CAT (IC-9700, IC-705, FT-817/818, TS-2000…).
 - **Décodage en réception** : SSTV, SSDV, FT4/FT8, APRS, télémesure, CW, et la DATV de QO-100.
-- **Trafic** : FT4/FT8 et CW en émission, toujours lancés par l'opérateur, avec leurs garde-fous.
+- **Trafic** : FT4/FT8, CW et SSTV en émission, toujours lancés par l'opérateur, avec leurs garde-fous.
 - **Carnet** : export ADIF et Cabrillo, LoTW, eQSL, Wavelog.
 - **Journal** : l'enregistrement de chaque passage, à réécouter, et des vidéos à partager.
 - **À distance** : tout dans le navigateur, sur le PC de la station ou sur votre réseau.
 
 ### En images
 
+<p>
+<img src="docs/images/pc-sstv-onglet.webp" width="49%" alt="Onglet SSTV : plusieurs images reçues en même temps à gauche, l’image à émettre à droite">
+<img src="docs/images/pc-sstv-galerie.webp" width="49%" alt="Galerie SSTV">
+</p>
 <p>
 <img src="docs/images/pc-direct-cw.webp" width="49%" alt="Onglet CW en mode « Direct (sans satellite) » : le bandeau du mode direct avec la fréquence du poste et les raccourcis">
 <img src="docs/images/pc-ft4-frequence-auto.webp" width="49%" alt="FT4 sur RS-44 : la petite fenêtre qui annonce la fréquence FT4 du satellite et le passage en USB-D / LSB-D">
@@ -72,7 +76,7 @@ SatMe peut piloter un émetteur : l'opérateur reste seul responsable de ses ém
 
 ## Signature du code et vie privée
 
-Signature gratuite du code fournie par [SignPath.io](https://about.signpath.io), certificat de la [SignPath Foundation](https://signpath.org) (en cours de mise en place : les versions actuelles ne sont pas encore signées). Détail en anglais : [Code signing policy](#code-signing-policy).
+Les versions actuelles ne sont pas encore signées : Windows peut afficher un avertissement à l’installation. `SHA256SUMS` permet de vérifier le téléchargement. Détail en anglais : [Code signing policy](#code-signing-policy).
 
 SatMe-PC ne collecte aucune donnée personnelle et n'en envoie aucune à l'auteur. Voir [Privacy](#privacy).
 
@@ -94,13 +98,17 @@ In short, SatMe-PC does:
 
 - **Tracking**: passes, rotator pointing, rig Doppler over CAT (IC-9700, IC-705, FT-817/818, TS-2000…).
 - **Receive decoding**: SSTV, SSDV, FT4/FT8, APRS, telemetry, CW, and QO-100 DATV.
-- **Operating**: FT4/FT8 and CW transmit, always started by the operator, with their safety limits.
+- **Operating**: FT4/FT8, CW and SSTV transmit, always started by the operator, with their safety limits.
 - **Logbook**: ADIF and Cabrillo export, LoTW, eQSL, Wavelog.
 - **Journal**: every pass recorded, to listen again, and videos to share.
 - **Remote**: everything in the browser, on the station PC or across your network.
 
 ### In pictures
 
+<p>
+<img src="docs/images/pc-sstv-onglet.webp" width="49%" alt="SSTV tab: several pictures received at once on the left, the picture to send on the right">
+<img src="docs/images/pc-sstv-galerie.webp" width="49%" alt="SSTV gallery">
+</p>
 <p>
 <img src="docs/images/pc-direct-cw.webp" width="49%" alt="CW tab in 'Direct (no satellite)' mode: the direct-mode banner with the rig's frequency and the shortcuts">
 <img src="docs/images/pc-ft4-frequence-auto.webp" width="49%" alt="FT4 on RS-44: the small window announcing the satellite's FT4 frequency and the switch to USB-D / LSB-D">
@@ -154,12 +162,12 @@ SatMe can drive a transmitter: the operator alone is responsible for what is tra
 
 ### Code signing policy
 
-Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org). Signing is being set up: current releases are not signed yet.
+Current releases are not signed yet: Windows may show a warning when installing. Check the download with `SHA256SUMS`.
 
 - Committers and reviewers: [Olivier Gouyen (F4IOZ)](https://github.com/f4ioz)
 - Approvers: [Olivier Gouyen (F4IOZ)](https://github.com/f4ioz)
 
-Every signed file is built automatically by GitHub Actions from the source code in this repository, and each release is approved by hand before it is signed.
+Every released file is built automatically by GitHub Actions from the source code in this repository, and each release is approved by hand.
 
 ### Privacy
 
