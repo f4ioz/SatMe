@@ -367,7 +367,7 @@ function apcRend() {
     (k.commun === false ? ' (pas de fenêtre commune)' : '')).join(' · '), 'Les skeds annoncés sur hams.at pour ce passage');
   if (j.tle) h += L('Éléments', '⚠ ' + j.tleJ + ' j à ce passage : ' + (j.tle === 'VIEUX' ? 'heures peu fiables' : 'heures à quelques secondes ou minutes près'));
   h += '<div class="apc-act"><button type="button" onclick="apcAgenda()" title="' + (j.agenda ? 'Ce passage est à l’agenda : l’en retirer' : 'Mettre ce passage à l’agenda') + '">📅 ' + (j.agenda ? 'Retirer de l’agenda' : 'Mettre à l’agenda') +
-    '</button></div>';
+    '</button>' + vaBouton(j.catnum, j.aos) + '</div>';
   g('apc-infos').innerHTML = h;
   g('s-ecran').classList.add('apc-on'); b.hidden = false;
   apcTic();

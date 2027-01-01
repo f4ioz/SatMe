@@ -118,6 +118,17 @@ class AutoPiloteSstvPc(
         return CampagneSstv.plan(d.campagnes, ::passages, d.historique, horloge(), pilote.enCours?.let { it.campagne.id to it.passage.aosEpochMs })
     }
 
+    /** The campaigns' passes to come while the auto-pilot is on: the automatic mode takes nothing over them (kept 5 s: read every second). */
+    fun reserves(): List<fr.f4ioz.satcombo.domain.VeilleAuto.Reserve> {
+        if (!donnees.maitre) return emptyList()
+        val t = horloge()
+        reservesGardees?.let { (quand, l) -> if (t - quand in 0L until 5_000L) return l }
+        return plan().filter { it.statut == CampagneSstv.Statut.PREVU || it.statut == CampagneSstv.Statut.EN_COURS }
+            .map { fr.f4ioz.satcombo.domain.VeilleAuto.Reserve(it.passage.aosEpochMs - it.campagne.avantMs, it.passage.losEpochMs + CampagneSstv.APRES_LOS_MS,
+                "la campagne " + it.campagne.nom) }.also { reservesGardees = t to it }
+    }
+    @Volatile private var reservesGardees: Pair<Long, List<fr.f4ioz.satcombo.domain.VeilleAuto.Reserve>>? = null
+
     /**
      * [c]'s passes as its editor and the calendar show them: the plan's when it is active, else what it
      * would receive once switched on again (nothing for a campaign whose period is over).

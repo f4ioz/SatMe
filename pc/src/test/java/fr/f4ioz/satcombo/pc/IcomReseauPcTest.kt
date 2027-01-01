@@ -116,7 +116,8 @@ class IcomReseauPcTest {
         // Back on USB: the cable is tried (here refused), the network left alone.
         st.settings.icomLiaison = "USB"
         st.connecteCat("IC9700", 0, 0)
-        attends { st.etat.value.catStatut.startsWith("échec") }
+        // The status still says the refusal above until this try is made: the port asked for is what tells.
+        attends { ports.ouvertures == 1 && st.etat.value.catStatut.startsWith("échec") }
         assertEquals(1, ports.ouvertures)
         assertEquals(0, radio.connexions)
     }

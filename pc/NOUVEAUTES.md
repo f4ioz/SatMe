@@ -19,6 +19,20 @@ Markdown simple (gras, italique, `code`, listes, liens https).
 
 ### en
 
+## 2027.1.1
+
+### fr
+- Agenda › **Suivi auto** (l’ancien « mode automatique ») : un **planning de 3 jours** ; 📌 programme un passage précis, de n’importe quel satellite, et il passe avant ceux suivis à la chaîne. Aussi depuis l’aperçu d’un passage et le calendrier.
+- Le suivi automatique et les rendez-vous **attendent** la fin d’un contact, d’une image SSTV ou d’une campagne avant de changer de satellite.
+- Planche et galerie SSTV **beaucoup plus légères** avec des milliers d’images : chaque image n’est comparée aux autres qu’une seule fois. Planche : filtre **Toutes sauf QO-100**, images montrées par 120.
+- Planche : le champ **Texte libre** ne se ferme plus à chaque lettre tapée.
+
+### en
+- Agenda › **Suivi auto** (the former automatic mode): a **3-day planning**; 📌 programs one pass of any satellite, taken before those followed in turn. Also from a pass's preview and the calendar.
+- Automatic following and appointments **wait** for a contact, an SSTV picture or a campaign to end before changing satellite.
+- SSTV sheet and gallery **much lighter** with thousands of pictures: each is compared with the others only once. Sheet: **All but QO-100** filter, pictures shown 120 at a time.
+- Sheet: the **Free text** field no longer closes at each letter typed.
+
 ## 2026.12.12
 
 ### fr

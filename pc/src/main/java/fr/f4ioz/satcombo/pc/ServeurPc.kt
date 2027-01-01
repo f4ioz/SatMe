@@ -465,6 +465,11 @@ class ServeurPc(private val station: StationPc, private val port: Int, private v
         emissionBe?.emet == true || ft8Tx?.arme == true || cwTx?.etat() == CwEmissionPc.Etat.EN_EMISSION ||
         traficLeo?.emet == true || varaSat?.sessionOuverte == true || sstvPoste?.emet == true
 
+    /** On the air at this instant (an armed but silent FT8/FT4 does not count, unlike [emetQuelqueChose]). */
+    fun emetEnCeMoment(): Boolean = emission?.etat?.emet == true || emissionSstv?.etat?.emet == true || emissionPoste?.poste?.etat?.emet == true ||
+        emissionBe?.emet == true || ft8Tx?.emet == true || cwTx?.etat() == CwEmissionPc.Etat.EN_EMISSION ||
+        traficLeo?.emet == true || varaSat?.sessionOuverte == true || sstvPoste?.emet == true
+
     /**
      * The countdown to the next SSTV picture ([fr.f4ioz.satcombo.sstv.ProchaineImageSstv]) of the
      * satellite followed, while it is up (and a few minutes after its LOS, « fin du passage »);
@@ -4815,8 +4820,9 @@ object JsonPc {
         val maintenant = e.maintenant.takeIf { it > 0L } ?: System.currentTimeMillis()
         val r = st.stationRotor.etat.value
         return fr.f4ioz.satcombo.demo.ApiVeille.json(st.settings, { n -> e.satellites.firstOrNull { it.catalogNumber == n }?.name },
-            st.planVeille(maintenant), maintenant,
-            fr.f4ioz.satcombo.demo.ApiVeille.Pret(s?.son?.etat?.value?.actif == true, e.catConnecte, r.rotorConnected, r.rotorEnabled, e.calculEnCours))
+            st.planVeille(maintenant, montres = true), maintenant,
+            fr.f4ioz.satcombo.demo.ApiVeille.Pret(s?.son?.etat?.value?.actif == true, e.catConnecte, r.rotorConnected, r.rotorEnabled, e.calculEnCours),
+            choix = true, attente = st.attenteVeille)
     }
 
     fun suiviPassages3j(st: StationPc, decalageMin: Int): JSONObject {

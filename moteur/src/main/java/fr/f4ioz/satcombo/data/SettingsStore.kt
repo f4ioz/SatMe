@@ -290,6 +290,10 @@ class SettingsStore(
     var veilleEcartes: Set<String>
         get() = prefs.getStringSet("veille_ecartes", emptySet()).orEmpty()
         set(v) { prefs.edit().putStringSet("veille_ecartes", v).apply() }
+    /** The passes chosen by hand, any satellite ("catnum:AOS ms"): followed before the automatic ones. */
+    var veilleChoisis: Set<String>
+        get() = prefs.getStringSet("veille_choisis", emptySet()).orEmpty()
+        set(v) { prefs.edit().putStringSet("veille_choisis", v).apply() }
 
     /** Pass journal: seconds the log's contacts are put back (logged after the contact). */
     var journalDecalageQsoS: Int

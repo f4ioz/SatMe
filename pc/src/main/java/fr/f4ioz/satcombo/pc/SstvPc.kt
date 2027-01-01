@@ -940,11 +940,19 @@ class SstvPc private constructor(
     /** Every picture kept, the partial ones put together in another too. */
     fun imagesToutes(): List<SstvMeta.SstvShot> =
         (dossier.listFiles { f -> f.name.endsWith(".png") } ?: emptyArray())
+            .also { l -> if (lues.size > l.size + 500) lues.clear() }
             .map { f ->
-                val s = SstvMeta.decode(f.name, runCatching { File(dossier, SstvMeta.sidecarName(f.name)).readText() }.getOrNull())
-                if (s.timeMs <= 0L) s.copy(timeMs = f.lastModified()) else s
+                val m = File(dossier, SstvMeta.sidecarName(f.name))
+                val cle = m.lastModified() to m.length()
+                lues[f.name]?.takeIf { it.first == cle && System.currentTimeMillis() - cle.first > 5_000L }?.second ?: run {
+                    val s = SstvMeta.decode(f.name, runCatching { m.readText() }.getOrNull())
+                    (if (s.timeMs <= 0L) s.copy(timeMs = f.lastModified()) else s).also { lues[f.name] = cle to it }
+                }
             }
             .sortedByDescending { it.timeMs }
+
+    /** Each picture's sidecar as read, with its date and size: thousands of files not opened again at each request. */
+    private val lues = java.util.concurrent.ConcurrentHashMap<String, Pair<Pair<Long, Long>, SstvMeta.SstvShot>>()
 
     /** A picture's file: the PNG, its sound (.wav) or its GIF; only a plain name inside the folder. */
     fun fichier(nom: String): File? {

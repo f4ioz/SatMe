@@ -40,7 +40,7 @@ object PagePlanche {
         "envoi", "image_illisible", "exporter", "exporter_titre", "exporter_aide", "exporter_indicatif", "exporter_ok",
         "annuler", "importer_aide", "modele_importe", "refus_version", "refus_fichier", "deposer",
         "renommer", "renommer_q", "evenement", "ev_auto", "ev_main", "ev_auto_revenir", "ev_aucun", "ev_campagne", "ev_activite",
-        "ev_images", "filtre_ev", "remplir_diapos", "garder_vides", "rempli_diapos", "rempli_toutes", "sans_numero", "hors_cases",
+        "ev_images", "filtre_ev", "filtre_sans_qo", "galerie_suite", "remplir_diapos", "garder_vides", "rempli_diapos", "rempli_toutes", "sans_numero", "hors_cases",
         "relancer", "relancer_aide", "relancer_oublie", "relancer_ev", "relancer_tout", "relancer_quelles", "relancer_confirme", "analyse_en_cours", "analyse_finie", "copies", "grouper",
         "note", "origine_lu", "origine_main", "origine_estime", "rapport", "rapport_titre", "rapport_aide", "rapport_chaine",
         "rapport_plan", "rapport_ouvrir", "rapport_telecharger", "rapport_sans_ev", "corrigees", "marque_traitees",
@@ -568,7 +568,10 @@ function noteCase(i) {
   const recue = !M.corrigees || (M.versions[i] || {}).v === 'recue';
   return sousSeuil(x, recue) ? (recue ? x.n : noteVue(x)) : null;
 }
-function listeFiltre() { return galerie.filter(x => filtre === '@ev' ? x.ev : !filtre || x.s === filtre); }
+function listeFiltre() { return galerie.filter(x => filtre === '@ev' ? x.ev : filtre === '@sansqo' ? !estQo(x.s) : !filtre || x.s === filtre); }
+function estQo(s) { return (s || '').startsWith('QO-100'); }
+// The gallery's cards shown so far: thousands at once (QO-100) froze the page at each click.
+const CARTES = 120; let cartes = CARTES;
 function titreDiapo(x) { return x.o === 'lu' ? T.origine_lu : x.o === 'main' ? T.origine_main : x.o === 'estime' ? T.origine_estime : ''; }
 function panneauImages() {
   const p = g('pImages'); p.innerHTML = '';
@@ -584,9 +587,12 @@ function panneauImages() {
   if (EV.evenement) ev.appendChild(el('div', { class: 'aide', text: heure(EV.evenement.de) + ' → ' + heure(EV.evenement.a) + ' · ' + EV.evenement.sat }));
   p.appendChild(ev);
   const sats = [...new Set(galerie.map(x => x.s).filter(s => s))];
-  if (filtre === '@ev' && !EV.evenement) filtre = '';
-  const opts = (EV.evenement ? [el('option', { value: '@ev', text: T.filtre_ev })] : []).concat([el('option', { value: '', text: T.tous })]).concat(sats.map(s => el('option', { value: s, text: s })));
-  const sel = el('select', { onchange: ev => { filtre = ev.target.value; panneau(); } }, opts);
+  // No event: every picture but QO-100's (by far the most, when it is listened to all day), until another choice.
+  const qo = galerie.some(x => estQo(x.s)) && galerie.some(x => !estQo(x.s));
+  if (filtre === '@ev' && !EV.evenement) filtre = qo ? '@sansqo' : '';
+  if (filtre === '@sansqo' && !qo && galerie.length) filtre = '';
+  const opts = (EV.evenement ? [el('option', { value: '@ev', text: T.filtre_ev })] : []).concat(qo ? [el('option', { value: '@sansqo', text: T.filtre_sans_qo })] : []).concat([el('option', { value: '', text: T.tous })]).concat(sats.map(s => el('option', { value: s, text: s })));
+  const sel = el('select', { onchange: ev => { filtre = ev.target.value; cartes = CARTES; panneau(); } }, opts);
   sel.value = filtre;
   p.appendChild(el('div', { class: 'rangee' }, [sel,
     el('button', { class: 'discret', text: T.remplir, onclick: async () => { await sauveMaintenant(); await lire('/remplit', Object.assign({ id: id }, filtreParams())); await charge(id); } })]));
@@ -644,7 +650,7 @@ function panneauImages() {
       await lire('/relance', { id: id, oublie: oublie.checked ? 1 : 0, ev: relanceEv ? 1 : 0 }); suitAnalyse();
     } }), quelles,
     el('label', { class: 'rangee' }, [oublie, el('span', { class: 'aide', text: T.relancer_oublie })])]));
-  if (analyse) p.appendChild(el('p', { class: 'aide', text: analyse }));
+  if (analyse) p.appendChild(el('p', { class: 'aide', id: 'analyseDit', text: analyse }));
   const gr = el('input', { type: 'checkbox' }); gr.checked = grouper;
   gr.addEventListener('change', () => { grouper = gr.checked; try { localStorage.setItem('satme-planche-grouper', grouper ? '1' : '0'); } catch (e) {} panneau(); });
   p.appendChild(el('label', { class: 'rangee', style: 'margin:6px 0' }, [gr, el('span', { text: T.grouper })]));
@@ -663,7 +669,8 @@ function panneauImages() {
   }
   const ou = {}; for (const k in M.images) ou[M.images[k]] = +k;
   const grille = el('div', { class: 'galerie' });
-  liste.forEach(x => {
+  const suite = liste.length - cartes;
+  liste.slice(0, cartes).forEach(x => {
     const placee = ou[x.f] !== undefined;
     const sous = sousSeuil(x);
     const d = el('div', { class: 'img' + (placee ? ' placee' : '') + (x.copie ? ' copie' : '') + (sous ? ' sous' : ''), draggable: 'true' }, [
@@ -692,6 +699,7 @@ function panneauImages() {
     grille.appendChild(d);
   });
   p.appendChild(grille);
+  if (suite > 0) p.appendChild(el('button', { class: 'discret', style: 'margin:8px 0', text: tf('galerie_suite', suite), onclick: () => { const y = p.scrollTop; cartes += CARTES; panneau(); p.scrollTop = y; } }));
 }
 // ------------------------------------------------------- a box's version
 // What the station knows of the box chosen (its slide's versions, its copies), asked once the sheet is saved.
@@ -781,9 +789,10 @@ async function suitAnalyse() {
   try {
     const j = await lire('/analyse', { id: id, ev: relanceEv ? 1 : 0 });
     analyse = j.restent ? tf('analyse_en_cours', j.restent) : tf('analyse_finie', j.groupes, j.lues);
-    if (onglet === 'images') panneau();
+    // Its line only: the panel drawn again each time would move under the pointer.
+    if (g('analyseDit')) g('analyseDit').textContent = analyse; else if (onglet === 'images') panneau();
     if (j.restent) { suivi2 = setTimeout(suitAnalyse, 1500); return; }
-    await chargeGalerie(); panneau();
+    await chargeGalerie(); if (onglet === 'images') panneau();
   } catch (e) {}
 }
 async function chargeEvenement() { try { EV = await lire('/evenements', { id: id }); } catch (e) { EV = { evenement: null, main: false, liste: [] }; } }
@@ -914,7 +923,8 @@ function panneauTextes() {
   p.appendChild(el('div', { class: 'aide', text: T.texte_choisi + ' — ' + (T['champ_' + t.champ.toLowerCase()] || t.champ) }));
   const s = el('select', { onchange: ev => { t.champ = ev.target.value; change(); } }, CHAMPS.map(c => el('option', { value: c, text: T['champ_' + c.toLowerCase()] })));
   s.value = t.champ; p.appendChild(s);
-  if (t.champ === 'LIBRE') p.appendChild(champ(T.libre, t.libre, v => { t.libre = v; change(); }));
+  // Typed in: the panel left as it is. Drawn again at each letter, the field was lost and the next letters were taken as the page's shortcuts.
+  if (t.champ === 'LIBRE') p.appendChild(champ(T.libre, t.libre, v => { t.libre = v; dessineCalque(); sauveBientot(); }));
   const nuancier = (lib, liste, cle) => {
     const n = el('div', { class: 'nuancier' });
     liste.forEach(c => n.appendChild(el('div', { class: 'nuance' + ((t[cle] | 0) === c ? ' choisie' : ''),
@@ -1113,6 +1123,8 @@ async function charge(i) {
   g('scene').style.aspectRatio = String(ratio);
   g('scene').style.setProperty('--ratio', String(ratio));
   choix = null; change(true); apercu();
+  // The gallery still being sorted (after a start): the groups come when it is done.
+  try { if ((await lire('/analyse', { id: id, ev: 0 })).restent) { relanceEv = false; suitAnalyse(); } } catch (e) {}
 }
 async function demarre() {
   g('porte').classList.add('cache'); g('editeur').classList.remove('cache');

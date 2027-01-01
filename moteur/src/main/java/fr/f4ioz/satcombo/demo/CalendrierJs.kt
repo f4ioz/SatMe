@@ -346,7 +346,7 @@ function calCote() {
     const camp = x.campagne && AP && AP.campagnes ? AP.campagnes.find(k => k.id === x.campagne) : null;
     h = '<div class="t cld-pt" style="--c:' + calCoul(x) + '"><i></i>' + esc(x.sat) + '</div><dl>' +
       dd('Passage', esc(calQuand(x.aos)) + ' → ' + hm(x.los) + ' <span class="petit">(' + calZone() + ')</span>') + dd('Durée', duree(x.los - x.aos)) + dd('Élévation max', x.el + '°') +
-      dd('Pour', x.source === 'campagne' ? '🤖 campagne « ' + esc(x.nom) + ' »' : x.source === 'veille' ? 'mode automatique' : 'satellite favori') +
+      dd('Pour', x.source === 'campagne' ? '🤖 campagne « ' + esc(x.nom) + ' »' : x.choisi ? '📌 programmé' : x.source === 'veille' ? 'mode automatique' : 'satellite favori') +
       (x.statut ? dd('État', '<span class="pastille ap-st-' + esc(x.statut) + '">' + esc(CAL_ST[x.statut] || x.statut) + '</span>' + (x.suspendue ? ' <span class="petit">(campagne suspendue)</span>' : '') + (x.raison ? '<div class="petit">' + esc(x.raison) + '</div>' : '')) : '') +
       (x.images ? dd('Images', x.images + (x.ssdvImages ? ' <span class="petit">(dont ' + x.ssdvImages + ' SSDV, ' + x.ssdvPaquets + ' paquets)</span>' : '')) : '') + (x.enregistrement ? dd('Enregistrement', '<span class="petit">' + esc(x.enregistrement) + '</span>') : '') +
       (x.prep && !x.passe ? dd('Chaîne prête', hm(x.prep)) : '') + (camp ? dd('Chaîne', esc(apChaineTexte(camp))) : '') + '</dl>';
@@ -355,6 +355,7 @@ function calCote() {
       a.push('<button data-c="' + escA(x.campagne) + '" data-a="' + x.aos + '" onclick="apAnnulePassage(this.dataset.c, +this.dataset.a, true)" title="Ce passage seulement : la campagne continue">Annuler ce passage</button>');
     if (x.source === 'campagne' && !x.passe && x.statut === 'ANNULE')
       a.push('<button data-c="' + escA(x.campagne) + '" data-a="' + x.aos + '" onclick="apAnnulePassage(this.dataset.c, +this.dataset.a, false)">Reprendre ce passage</button>');
+    if (x.source !== 'campagne' && !x.passe) a.push(vaBouton(x.catnum, x.aos));
     if (x.campagne) a.push('<button data-c="' + escA(x.campagne) + '" onclick="acApVoir(this.dataset.c)">Ouvrir la campagne</button>');
     h += '<div class="cld-act">' + a.join('') + '</div>';
   } else if (x && x.sorte === 'campagne') {
@@ -378,7 +379,7 @@ function calCote() {
     const ps = l.filter(i => i.sorte === 'passage' && i.aos >= k && i.aos < d1).sort((a, b) => a.aos - b.aos), sp = l.filter(i => i.sorte !== 'passage' && calSur(i, k, d1));
     h = '<div class="t">' + esc(CAL_JOURS[calJs(new Date(k))] + ' ' + calJ(new Date(k)) + ' ' + CAL_MOIS[calM(new Date(k))]) + '</div>' +
       (sp.length ? sp.map(i => calBarre(i, true)).join('') : '') +
-      (ps.length ? '<div class="cld-jliste">' + ps.map(i => '<div class="cld-jl">' + calPuce(i) + '<span class="petit">' + esc(i.source === 'campagne' ? '🤖 ' + i.nom : i.source === 'veille' ? 'mode auto' : '★ favori') +
+      (ps.length ? '<div class="cld-jliste">' + ps.map(i => '<div class="cld-jl">' + calPuce(i) + '<span class="petit">' + esc(i.source === 'campagne' ? '🤖 ' + i.nom : i.choisi ? '📌 programmé' : i.source === 'veille' ? 'mode auto' : '★ favori') +
         (i.statut ? ' · ' + esc(CAL_ST[i.statut] || i.statut) : '') + '</span></div>').join('') + '</div>' : '<div class="petit" style="margin-top:6px">Aucun passage ce jour-là.</div>') +
       '<div class="cld-leg"><span><i style="--c:#3FE0C8"></i>une couleur par satellite</span><span>🤖 campagne</span><span>pointillés : favori</span><span>✓ reçu · ✗ manqué · ⊘ écarté/annulé</span><span>📡 annoncé en ligne</span><span>📅 rendez-vous</span></div>';
   }

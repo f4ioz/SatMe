@@ -197,4 +197,51 @@ class RienSuiviPcTest {
             assertFalse(JSONObject(get("/api/passage/apercu?catnum=25544&aos=1").second).getBoolean("ok"))
         } finally { s.arrete() }
     }
+
+    @Test
+    fun le_suivi_automatique_attend_la_fin_d_un_contact() {
+        heure = milieu
+        val st = station()
+        st.neSuisRien()
+        attends { st.etat.value.passages.any { it.catalogNumber == 25544 } }
+        var raison: String? = "contact en cours"
+        st.retientSuivi = { raison }
+        st.settings.veilleSats = setOf(25544); st.settings.veilleActive = true
+        attends { st.attenteVeille == "contact en cours" }
+        assertNull(st.etat.value.suivi)
+        raison = null
+        attends { st.etat.value.suivi?.catalogNumber == 25544 }
+        attends { st.attenteVeille == null }
+    }
+
+    @Test
+    fun un_passage_choisi_est_suivi_sans_satellite_a_la_chaine() {
+        heure = milieu
+        val st = station()
+        st.neSuisRien()
+        attends { st.etat.value.passages.any { it.catalogNumber == 25544 } }
+        val p = st.etat.value.passages.first { it.catalogNumber == 25544 }
+        st.settings.veilleActive = true
+        fr.f4ioz.satcombo.demo.ApiVeille.action({ if (it == "choisit") fr.f4ioz.satcombo.domain.VeilleAuto.cle(p) else null }, st.settings, emptySet(), heure)
+        attends { st.etat.value.suivi?.catalogNumber == 25544 }
+        // Three days of its passes to choose from, that one alone kept.
+        st.favori(25544, true)
+        attends { st.planVeille(montres = true).last().passage.aosEpochMs > heure + 48 * 3_600_000L }
+        assertEquals(1, st.planVeille(montres = true).count { it.garde })
+        fr.f4ioz.satcombo.demo.ApiVeille.action({ if (it == "libere") fr.f4ioz.satcombo.domain.VeilleAuto.cle(p) else null }, st.settings, emptySet(), heure)
+        assertTrue(st.planVeille().isEmpty())
+    }
+
+    @Test
+    fun un_contact_dure_deux_minutes_apres_la_derniere_emission() {
+        var t = 1_000_000_000L; var emet = true; var image = false; var campagne: String? = null
+        val r = RetientSuiviPc({ emet }, { image }, { campagne }, { t })
+        assertEquals("émission en cours", r.raison())
+        emet = false; t += 60_000L
+        assertTrue(r.raison()!!.startsWith("contact en cours"))
+        t += 61_000L
+        assertNull(r.raison())
+        image = true; assertEquals("image SSTV en cours de réception", r.raison())
+        campagne = "ARISS"; assertEquals("auto-pilote SSTV : ARISS", r.raison())
+    }
 }

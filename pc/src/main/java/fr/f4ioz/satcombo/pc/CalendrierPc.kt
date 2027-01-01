@@ -123,11 +123,19 @@ class CalendrierPc(
         val suivis = LinkedHashMap<Int, String>()
         e.favoris.sorted().forEach { suivis[it] = "favori" }
         station.settings.veilleSats.sorted().forEach { suivis.putIfAbsent(it, "veille") }
+        // Satellites with a pass chosen by hand only: that pass, not the others.
+        val choisis = station.settings.veilleChoisis
+        choisis.mapNotNull { it.substringBefore(':').toIntOrNull() }.sorted().forEach { suivis.putIfAbsent(it, "choisi") }
         val pd = maxOf(de, t - 3_600_000L); val pa = minOf(a, t + HORIZON_MS)
         val elMin = station.settings.minElevDeg.toDouble()
         if (pa > pd) for ((n, sorte) in suivis.entries.take(MAX_SATS)) {
-            for (p in passages(n, pd, pa)) if (p.maxElevationDeg >= elMin && p.losEpochMs >= pd && p.aosEpochMs <= pa && !campagneLe(campagnes, n, p))
-                items.put(passage(sorte, n, noms[n] ?: p.satName.ifBlank { "#$n" }, p.aosEpochMs, p.losEpochMs, p.maxElevationDeg).put("passe", p.losEpochMs < t))
+            for (p in passages(n, pd, pa)) {
+                val main = choisis.isNotEmpty() && fr.f4ioz.satcombo.domain.VeilleAuto.ecarte(p, choisis)
+                if (!main && (sorte == "choisi" || p.maxElevationDeg < elMin)) continue
+                if (p.losEpochMs >= pd && p.aosEpochMs <= pa && !campagneLe(campagnes, n, p))
+                    items.put(passage(sorte, n, noms[n] ?: p.satName.ifBlank { "#$n" }, p.aosEpochMs, p.losEpochMs, p.maxElevationDeg).put("passe", p.losEpochMs < t)
+                        .put("choisi", main))
+            }
         }
         // The activities announced online.
         val act = activites()

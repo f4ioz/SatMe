@@ -4060,6 +4060,8 @@ val EN: Map<String, String> = mapOf(
     "pw_ev_activite" to "Activity",
     "pw_ev_images" to "Gallery",
     "pw_filtre_ev" to "The event's pictures",
+    "pw_filtre_sans_qo" to "All but QO-100",
+    "pw_galerie_suite" to "Show more ({0})",
     "pw_remplir_diapos" to "Fill by slide (1/12, 2/12…)",
     "pw_garder_vides" to "Slide n in box n; a missing slide leaves its box empty",
     "pw_rempli_diapos" to "Filled by slide; missing: {0}.",

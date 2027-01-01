@@ -46,7 +46,17 @@ class ClassementGalerie(private val charge: (File) -> Pixels?) {
     class Etat(val groupes: List<ClassementSstv.Groupe>, val analyses: Map<String, ClassementSstv.Analyse>, val restent: Int)
 
     private val cache = ConcurrentHashMap<String, ClassementSstv.Analyse>()
-    @Volatile private var dernier: Pair<String, Etat>? = null
+    /** The last sortings (the gallery's, an event's pictures…), the newest last; emptied when something changed by hand. */
+    private val derniers = object : LinkedHashMap<String, Etat>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Etat>?) = size > 6
+    }
+    private fun oublieTris() = synchronized(derniers) { derniers.clear() }
+    /** One sorting at a time: those who ask for the same one meanwhile wait for it instead of working it out too. */
+    private val tri = Any()
+    private val accords = ClassementSstv.Accords()
+    /** The pictures (their thumbnails' numbers) some sorting already compared. */
+    private val tries = ConcurrentHashMap.newKeySet<Int>()
+    @Volatile private var triEnFond: Thread? = null
     @Volatile private var travail: Thread? = null
 
     private fun cle(f: File) = f.name + "@" + f.lastModified() + "@" + f.length()
@@ -99,21 +109,35 @@ class ClassementGalerie(private val charge: (File) -> Pixels?) {
      */
     fun etat(dossier: File, shots: List<SstvMeta.SstvShot>, attendre: Boolean = false): Etat {
         val fichiers = shots.map { File(dossier, it.fileName) to it }
-        val manquent = fichiers.filter { (f, _) -> cache[cle(f)] == null && f.isFile }
+        val cles = fichiers.map { (f, _) -> cle(f) }
+        val manquent = fichiers.filterIndexed { i, (f, _) -> cache[cles[i]] == null && f.isFile }
         if (manquent.isNotEmpty()) {
             if (attendre) manquent.forEach { (f, s) -> analyse(f, s) }
             else lance(manquent)
         }
         val analyses = HashMap<String, ClassementSstv.Analyse>()
-        for ((f, s) in fichiers) cache[cle(f)]?.let { analyses[s.fileName] = it }
+        fichiers.forEachIndexed { i, (_, s) -> cache[cles[i]]?.let { analyses[s.fileName] = it } }
         totauxLus(shots, analyses, ia?.toutes().orEmpty())
         val nbIa = avecIa(shots, analyses)
-        val restent = fichiers.count { (f, s) -> f.isFile && analyses[s.fileName] == null }
+        val restent = fichiers.count { (f, s) -> analyses[s.fileName] == null && f.isFile }
         val signature = shots.joinToString("|") { it.fileName + ":" + it.groupe + ":" + it.diapo + ":" + it.diapos + ":" + it.satName + ":" + it.complete } + "#" + analyses.size + "#" + nbIa + "#" + (ia?.toutes()?.size ?: 0) + "#" + (appris?.resume()?.toString() ?: "") + "#" + (registre?.styles()?.size ?: 0)
-        dernier?.let { (k, e) -> if (k == signature) return e }
-        val e = Etat(ClassementSstv.groupe(shots, analyses), analyses, restent)
-        dernier = signature to e
-        return e
+        synchronized(derniers) { derniers[signature] }?.let { return it }
+        fun trie() = synchronized(tri) {
+            synchronized(derniers) { derniers[signature] }
+                ?: Etat(ClassementSstv.groupe(shots, analyses, accords), analyses, restent).also {
+                    synchronized(derniers) { derniers[signature] = it }
+                    for (a in analyses.values) tries.add(a.no)
+                }
+        }
+        // A large gallery never compared yet (after a start): minutes of work. Not while a page waits — each picture
+        // alone for now, « ask again » said by [Etat.restent], the sorting made in the background.
+        val neuves = analyses.values.count { it.no !in tries }
+        if (attendre || neuves <= NEUVES_MAX) return trie()
+        if (restent <= maxOf(NEUVES_MAX, shots.size / 10)) synchronized(derniers) {
+            if (triEnFond?.isAlive != true)
+                triEnFond = Thread({ runCatching { trie() } }, "tri-sstv").apply { isDaemon = true; priority = Thread.MIN_PRIORITY; start() }
+        }
+        return Etat(ClassementSstv.groupe(shots, emptyMap()), analyses, maxOf(restent, 1))
     }
 
     /**
@@ -186,7 +210,7 @@ class ClassementGalerie(private val charge: (File) -> Pixels?) {
         val st = StyleGenerique.decouvre(l, nom) ?: return false
         r.ajoute(st)
         for ((k, v) in cache.entries.toList()) if (v.lecture?.style.isNullOrEmpty()) cache.remove(k)
-        dernier = null
+        oublieTris()
         return true
     }
 
@@ -229,7 +253,7 @@ class ClassementGalerie(private val charge: (File) -> Pixels?) {
         }
         if (gardes > 0) {
             for ((k, v) in cache.entries.toList()) if (v.lu == 0 && v.lecture?.style?.isNotEmpty() == true) cache.remove(k)
-            dernier = null
+            oublieTris()
         }
         return gardes
     }
@@ -263,12 +287,12 @@ class ClassementGalerie(private val charge: (File) -> Pixels?) {
             if (oublieMain && (s.diapo > 0 || s.diapos > 0 || s.groupe.isNotEmpty()))
                 SstvMeta.change(f) { it.copy(diapo = 0, diapos = 0, groupe = "") }
         }
-        dernier = null
+        oublieTris()
         return n
     }
 
     /** The pictures the patterns could not read are measured again (something new may read them). */
-    fun relisNonLues() { for ((k, v) in cache.entries.toList()) if (v.lu == 0) cache.remove(k); dernier = null }
+    fun relisNonLues() { for ((k, v) in cache.entries.toList()) if (v.lu == 0) cache.remove(k); oublieTris() }
 
     /** How many of [shots] are measured now (for « Relancer l'analyse »'s progress). */
     fun mesurees(dossier: File, shots: List<SstvMeta.SstvShot>): Int = shots.count { cache[cle(File(dossier, it.fileName))] != null }
@@ -285,7 +309,7 @@ class ClassementGalerie(private val charge: (File) -> Pixels?) {
         val noms = g?.images?.map { it.fileName } ?: listOf(nom)
         var ok = true
         for (x in noms) ok = SstvMeta.changeDiapo(File(dossier, x), n, total) && ok
-        dernier = null
+        oublieTris()
         return ok
     }
 
@@ -314,13 +338,15 @@ class ClassementGalerie(private val charge: (File) -> Pixels?) {
                     diapos = if (g.origine == ClassementSstv.Origine.MAIN) g.total else 0) }
             }
         }
-        dernier = null
+        oublieTris()
         return ok
     }
 
     companion object {
         /** [deplace] to a group of its own. */
         const val SEULE = "seule"
+        /** More pictures than this never compared: sorted in the background, not while the caller waits. */
+        const val NEUVES_MAX = 20
         /** The AI reads by itself only pictures this recent. */
         const val FENETRE_IA_MS = 24 * 3_600_000L
     }

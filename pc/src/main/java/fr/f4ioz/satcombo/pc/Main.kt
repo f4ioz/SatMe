@@ -1024,10 +1024,15 @@ fun main(args: Array<String>) {
         if (r.on && r.veut(fr.f4ioz.satcombo.annonces.Annonces.Sorte.AOS)) annonces.file.propose(fr.f4ioz.satcombo.annonces.Annonces.Sorte.AOS, t)
     }
     serveur.autopilote = autopilote
+    // The automatic mode and the appointments: never a contact, a picture or a campaign's pass cut by another satellite.
+    val retient = RetientSuiviPc({ serveur.emetEnCeMoment() || station.pttALaMain() },
+        { son.sstv.recoit() && (station.etat.value.position?.elevationDeg ?: -90.0) >= 0.0 }, { autopilote.pilote.enCours?.campagne?.nom })
+    station.retientSuivi = retient::raison
+    station.reservesVeille = autopilote::reserves
     // The GENESIS recordings of the last days read again once, in the background, never near a pass of the auto-pilot.
     telemesure.occupe = { autopilote.occupe() }
     if (!ModeDemo.actif) telemesure.rejoueAnciens()
-    portee.launch { while (true) { runCatching { autopilote.tic() }; kotlinx.coroutines.delay(1000) } }
+    portee.launch { while (true) { runCatching { autopilote.tic() }; retient.tic(); kotlinx.coroutines.delay(1000) } }
     // « Agenda › Activités à venir »: the online sources (on by default, each one can be turned off), read at their own pace.
     val activites = if (ModeDemo.actif) ActivitesPc(station, dossier, fictives = GenerateurDemo::activites) else ActivitesPc(station, dossier)
     // « Activer l'auto-pilote » on an SSTV activity: its campaign made, kept and switched on here.

@@ -1028,6 +1028,12 @@ ${ApparencePagePc.THEMES}
   /* Agenda › SSTV: campaigns and their auto-pilot. */
   .ag-st { padding:12px 16px 0; }
   .ag-st > .st-pan > .grille2 { padding:0; }
+  .va-pl .t { display:flex; align-items:center; gap:8px; } .va-pl .va-f { margin-left:auto; font-weight:400; }
+  .va-pl tr.va-jour td { font-weight:700; padding-top:10px; color:var(--texte-2); }
+  .va-pl tr.va-non { opacity:.6; } .va-pl tr.va-ch td:first-child { box-shadow:inset 3px 0 var(--ambre); }
+  .va-pl .va-b { padding:2px 8px; font-size:12px; margin-left:4px; } .va-pl .va-b.on { background:var(--ambre); color:#1a1300; border-color:var(--ambre); }
+  .va-attente { margin:6px 0; padding:6px 8px; border-radius:6px; border-left:3px solid var(--ambre); background:color-mix(in srgb, var(--ambre) 14%, transparent); font-size:13px; }
+  @media (min-width:901px) { .va-pl .va-d { max-height:calc(100vh - 270px); overflow:auto; } .va-pl thead th { position:sticky; top:0; background:var(--carte); z-index:1; } }
   .ap-grille { display:grid; grid-template-columns:minmax(380px,1fr) minmax(360px,1fr) minmax(420px,1.25fr); gap:12px; }
   .ap-f { display:grid; grid-template-columns:max-content 1fr; gap:5px 10px; align-items:center; font-size:var(--fs-s); }
   .ap-f > label:not(.ap-c) { color:var(--texte-2); }
@@ -3547,7 +3553,7 @@ ${AprsOtaJs.HTML}
 </div>
 <div class="vue" id="v-agenda" hidden>
 <div class="st ag-st" data-st="agenda">
-  <div class="st-nav"><button data-p="ag-p-rdv" title="Les rendez-vous et le mode automatique">${IconesPc.svg("calendar_month", "st-ico")}<span>Rendez-vous</span></button><button data-p="ag-p-cal" title="Le calendrier : rendez-vous, campagnes, chaque passage prévu (campagnes et favoris), activités annoncées — par mois, semaine ou jour">${IconesPc.svg("grid_on", "st-ico")}<span>Calendrier</span></button><button data-p="ag-p-sstv" title="Les campagnes SSTV et leur auto-pilote : chaque passage reçu tout seul (réception seulement)">${IconesPc.svg("live_tv", "st-ico")}<span>SSTV · auto-pilote</span></button><button data-p="ag-p-act" title="Ce que les satellites vont émettre et que SatMe décode : SSTV, contacts ARISS, SSDV, METEOR — d'après les sources en ligne">${IconesPc.svg("campaign", "st-ico")}<span>Activités à venir</span><span class="ac-n" id="ac-nb" hidden></span></button><button data-p="ag-p-dip" title="Les diplômes à obtenir : ceux des événements SSTV (images reçues) et du carnet (locators, entités, États) ; la demande préparée, rien n'est envoyé">${IconesPc.svg("medaille", "st-ico")}<span>Diplômes</span><span class="ac-n" id="dp-nb" hidden></span></button></div>
+  <div class="st-nav"><button data-p="ag-p-rdv" title="Les rendez-vous">${IconesPc.svg("calendar_month", "st-ico")}<span>Rendez-vous</span></button><button data-p="ag-p-auto" title="Le planning des passages à suivre tout seul : satellites à la chaîne, passages choisis un par un">${IconesPc.svg("satellite_alt", "st-ico")}<span>Suivi auto</span></button><button data-p="ag-p-cal" title="Le calendrier : rendez-vous, campagnes, chaque passage prévu (campagnes et favoris), activités annoncées — par mois, semaine ou jour">${IconesPc.svg("grid_on", "st-ico")}<span>Calendrier</span></button><button data-p="ag-p-sstv" title="Les campagnes SSTV et leur auto-pilote : chaque passage reçu tout seul (réception seulement)">${IconesPc.svg("live_tv", "st-ico")}<span>SSTV · auto-pilote</span></button><button data-p="ag-p-act" title="Ce que les satellites vont émettre et que SatMe décode : SSTV, contacts ARISS, SSDV, METEOR — d'après les sources en ligne">${IconesPc.svg("campaign", "st-ico")}<span>Activités à venir</span><span class="ac-n" id="ac-nb" hidden></span></button><button data-p="ag-p-dip" title="Les diplômes à obtenir : ceux des événements SSTV (images reçues) et du carnet (locators, entités, États) ; la demande préparée, rien n'est envoyé">${IconesPc.svg("medaille", "st-ico")}<span>Diplômes</span><span class="ac-n" id="dp-nb" hidden></span></button></div>
   <div class="st-pan" id="ag-p-rdv">
 <div class="grille2">
   <div>
@@ -3570,24 +3576,35 @@ ${AprsOtaJs.HTML}
       </div>
       <div class="ligne"><button class="primaire" onclick="rdvGarde()">Enregistrer</button><button onclick="rdvNouveau()">Effacer</button><span class="petit" id="rdv-etat"></span></div>
     </div>
-    <div class="carte va">
-      <div class="t">Mode automatique : ne manquer aucun passage</div>
-      <div class="ligne" style="margin-top:0"><label><input type="checkbox" id="va-on" onchange="veille('on=' + (this.checked ? 1 : 0))"> <b>Actif</b></label><span class="petit" id="va-etat"></span></div>
-      <div class="petit aide" style="margin-top:6px">Chaque passage gardé est suivi tout seul 5 min avant l'AOS : le poste (CAT, Doppler) et le rotor le suivent, le son est enregistré de 5 s avant l'AOS à 30 s après le LOS, et le passage va au journal. Deux passages en même temps : le premier continue (écarte-le pour garder l'autre). Changer de satellite à la main pendant un passage reste possible.</div>
-      <div class="ligne"><input id="va-sat" list="tous" placeholder="Ajouter un satellite : RS-44, SO-50…"><button onclick="veilleAjoute()">Ajouter</button><button onclick="veille('favoris=1')" title="Ajouter tous les satellites ★">★ favoris</button></div>
-      <div id="va-sats" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px"></div>
-      <div class="ligne"><span class="petit">Passages d'au moins</span><input id="va-el" type="number" min="0" max="90" style="max-width:70px" onchange="veille('el=' + (+this.value || 0))"><span class="petit">° d'élévation max</span></div>
-      <div class="ligne"><label class="petit"><input type="checkbox" id="va-son" onchange="veille('son=' + (this.checked ? 1 : 0))"> Enregistrer le son de chaque passage (carte son de l'onglet Son)</label></div>
-      <div class="etat" id="va-alerte"></div>
-    </div>
   </div>
   <div>
     <div class="carte">
       <table><thead><tr><th>Quand</th><th>Rendez-vous</th><th>Satellite</th><th></th></tr></thead><tbody id="g-liste"></tbody></table>
     </div>
+  </div>
+</div>
+  </div>
+  <div class="st-pan" id="ag-p-auto">
+<div class="grille2 va-g">
+  <div>
     <div class="carte va">
-      <div class="t">Passages du mode automatique (24 h)</div>
-      <table><thead><tr><th>Quand</th><th>Satellite</th><th>El max</th><th>Durée</th><th></th></tr></thead><tbody id="va-plan"></tbody></table>
+      <div class="t">Suivi automatique</div>
+      <div class="ligne" style="margin-top:0"><label><input type="checkbox" id="va-on" onchange="veille('on=' + (this.checked ? 1 : 0))"> <b>Actif</b></label><span class="petit" id="va-etat"></span></div>
+      <div class="va-attente" id="va-attente" hidden></div>
+      <div class="ligne"><b>Suivre à la chaîne</b></div>
+      <div class="ligne"><input id="va-sat" list="tous" placeholder="Un satellite : ISS, RS-44…"><button onclick="veilleAjoute()">Ajouter</button><button onclick="veille('favoris=1')" title="Ajouter tous les satellites ★">★ favoris</button></div>
+      <div id="va-sats" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px"></div>
+      <div class="ligne"><span class="petit">Passages d'au moins</span><input id="va-el" type="number" min="0" max="90" style="max-width:70px" onchange="veille('el=' + (+this.value || 0))"><span class="petit">° d'élévation max</span></div>
+      <div class="ligne"><label class="petit"><input type="checkbox" id="va-son" onchange="veille('son=' + (this.checked ? 1 : 0))"> Enregistrer le son de chaque passage (carte son de l'onglet Son)</label></div>
+      <div class="etat" id="va-alerte"></div>
+      <div class="petit aide" style="margin-top:6px">Chaque passage est suivi tout seul 5 min avant l'AOS : le poste (Doppler) et le rotor le suivent, le son est enregistré. Réception seulement. Un contact, une image en cours ou une campagne SSTV ne sont jamais coupés : le passage attend. Un satellite choisi à la main reste suivi jusqu'à son LOS.</div>
+    </div>
+  </div>
+  <div>
+    <div class="carte va va-pl">
+      <div class="t">Planning <span class="petit" id="va-pl-n"></span><label class="petit va-f" id="va-f-l"><input type="checkbox" id="va-f" onchange="vaVu='';ticVeille()"> programmés seulement</label></div>
+      <div class="petit" id="va-pl-aide">📌 programme un passage précis : il passe avant les autres.</div>
+      <div class="va-d"><table><thead><tr><th>Quand</th><th>Satellite</th><th>El max</th><th>Durée</th><th></th></tr></thead><tbody id="va-plan"></tbody></table></div>
     </div>
   </div>
 </div>
@@ -18963,6 +18980,21 @@ function veilleAjoute() {
   veille('ajoute=' + s.catnum);
 }
 g('va-sat').addEventListener('keydown', e => { if (e.key === 'Enter') veilleAjoute(); });
+// One pass programmed by hand (📌), from the planning, the calendar or a pass's preview; nothing where the page cannot (the phone).
+function vaChoisi(n, aos) { return !!(VA && VA.plan.some(l => l.n === n && l.choisi && Math.abs(l.aos - aos) < 300000)); }
+function vaBouton(n, aos) {
+  if (!VA || !VA.choix) return '';
+  const o = vaChoisi(n, aos);
+  return '<button type="button" onclick="vaChoix(' + n + ',' + aos + ',' + !o + ')" title="' + (o ? 'Ce passage est programmé : ne plus le programmer' : 'Suivre ce passage tout seul, avant les autres (Agenda › Suivi auto)') + '">📌 ' + (o ? 'Déprogrammer' : 'Programmer') + '</button>';
+}
+async function vaChoix(n, aos, on) {
+  await post('api/veille?' + (on ? 'choisit=' : 'libere=') + n + ':' + aos);
+  await ticVeille();
+  const l = VA && VA.plan.find(x => x.n === n && Math.abs(x.aos - aos) < 300000);
+  annonce(!on ? 'Passage déprogrammé' : l && l.perdu ? 'Impossible : pendant ' + l.perdu : VA && !VA.on ? 'Passage programmé, mais le suivi automatique est coupé (Agenda › Suivi auto)' : 'Passage programmé');
+  if (APC.cle) apcCharge();
+  if (typeof calCharge === 'function' && ouverte('agenda')) calCharge(true);
+}
 async function ticVeille() {
   try { VA = await (await fetch('api/veille')).json(); } catch (x) { VA = null; }
   document.querySelectorAll('.va').forEach(c => c.hidden = !VA);
@@ -18973,25 +19005,36 @@ async function ticVeille() {
   const p = VA.plan.find(l => l.cle === VA.enCours);
   const proch = VA.plan.find(l => l.garde);
   txt('va-etat', !VA.on ? '' : p ? ' · ' + p.sat + ' suivi (LOS ' + hm(p.los) + ')' : proch ? ' · prochain : ' + proch.sat + ' à ' + hm(proch.aos) : ' · aucun passage');
-  const a = [];
-  if (VA.on && !VA.sats.length) a.push('Ajoute au moins un satellite.');
+  g('va-attente').hidden = !VA.attente; txt('va-attente', VA.attente ? '⏳ Le passage attend : ' + VA.attente : '');
+  const a = [], nch = VA.plan.filter(l => l.choisi).length;
+  if (!VA.on && nch) a.push('Suivi automatique coupé : les passages 📌 ne seront pas suivis.');
+  if (VA.on && !VA.sats.length && !nch) a.push('Ajoute un satellite, ou programme un passage avec 📌.');
   if (VA.on && !VA.cat) a.push('Poste non connecté : la fréquence ne suivra pas (onglet Station).');
   if (VA.on && !VA.rotor) a.push('Rotor non connecté.');
   else if (VA.on && !VA.rotorSuit) a.push('Rotor connecté mais « Suivre » n’est pas coché.');
   if (VA.on && VA.son && !VA.carte) a.push('Carte son arrêtée : pas d’enregistrement (onglet Son).');
   txt('va-alerte', a.join(' '));
-  const cle = JSON.stringify([VA.sats, VA.plan, VA.enCours, VA.on]);
+  const seul = g('va-f').checked, cle = JSON.stringify([VA.sats, VA.plan, VA.enCours, VA.on, seul]);
   if (cle === vaVu) return;
   vaVu = cle;
   g('va-sats').innerHTML = VA.sats.map(s => '<span class="pastille">' + esc(s.nom) + ' <a href="#" onclick="veille(\'retire=' + s.n + '\');return false" title="Retirer" style="color:var(--rose);text-decoration:none">✕</a></span>').join('') ||
     '<span class="petit">aucun satellite choisi</span>';
-  g('va-plan').innerHTML = VA.plan.map(l => '<tr' + (l.cle === VA.enCours ? ' class="encours"' : '') + (l.garde ? '' : ' style="opacity:.55"') + '><td>' + jourHeure(l.aos) + ' → ' + hm(l.los) + apMarque(l.n, l.aos, l.los) +
-    '</td><td>' + esc(l.sat) + (l.perdu ? '<div class="petit">pendant ' + esc(l.perdu) + '</div>' : '') + '</td><td>' + l.el + '°</td><td>' + duree(l.los - l.aos) +
-    '</td><td class="act"><label class="petit"><input type="checkbox" ' + (l.garde ? 'checked' : '') + (l.perdu ? ' disabled' : '') +
-    ' onchange="veille((this.checked ? \'garde=\' : \'ecarte=\') + \'' + l.cle + '\')"> garder</label></td></tr>').join('') ||
-    '<tr><td colspan="5" class="petit">' + (VA.sats.length ? (VA.calcul ? 'calcul…' : 'aucun passage dans les 24 h') : APT('cx_ve_aucun', 'Aucun satellite choisi : ajoute-en un à gauche.') + ' <button type="button" onclick="veille(\'favoris=1\')">' + APT('cx_ve_favoris', '★ Prendre mes favoris') + '</button>') + '</td></tr>';
+  g('va-f-l').hidden = g('va-pl-aide').hidden = !VA.choix;
+  const suivis = VA.plan.filter(l => l.garde).length;
+  txt('va-pl-n', VA.choix ? '3 jours · ' + suivis + ' à suivre' : '24 h');
+  let jr = '';
+  g('va-plan').innerHTML = VA.plan.filter(l => !seul || l.garde || l.choisi).slice(0, 250).map(l => {
+    const c = "\'" + l.cle + "\'", j = jourHeure(l.aos).split(' ')[0], tete = j === jr ? '' : '<tr class="va-jour"><td colspan="5">' + (jr = j) + '</td></tr>';
+    return tete + '<tr class="' + (l.cle === VA.enCours ? 'encours ' : '') + (l.garde ? '' : 'va-non ') + (l.choisi ? 'va-ch' : '') + '"><td>' + hm(l.aos) + ' → ' + hm(l.los) + apMarque(l.n, l.aos, l.los) +
+      '</td><td>' + esc(l.sat) + (l.perdu ? '<div class="petit">pendant ' + esc(l.perdu) + '</div>' : '') + '</td><td>' + l.el + '°</td><td>' + duree(l.los - l.aos) + '</td><td class="act">' +
+      (l.libre || l.choisi ? '' : l.perdu ? '' : '<label class="petit" title="Suivi à la chaîne : décocher pour sauter ce passage"><input type="checkbox" ' + (l.garde ? 'checked' : '') +
+        ' onchange="veille((this.checked ? \'garde=\' : \'ecarte=\') + ' + c + ')"> auto</label>') +
+      (VA.choix ? '<button type="button" class="va-b' + (l.choisi ? ' on' : '') + '" onclick="vaChoix(' + l.n + ',' + l.aos + ',' + !l.choisi + ')" title="' + (l.choisi ? 'Programmé : cliquer pour l’enlever' : 'Programmer ce passage : il passe avant les autres') + '">📌</button>' : '') + '</td></tr>';
+  }).join('') ||
+    '<tr><td colspan="5" class="petit">' + (VA.sats.length ? (VA.calcul ? 'calcul…' : 'aucun passage à venir') : APT('cx_ve_aucun', 'Aucun satellite choisi : ajoute-en un à gauche.') + ' <button type="button" onclick="veille(\'favoris=1\')">' + APT('cx_ve_favoris', '★ Prendre mes favoris') + '</button>') + '</td></tr>';
 }
 setInterval(() => { if (ouverte('agenda')) ticVeille(); }, 2000);
+ticVeille();
 
 // ------------------------------------------------------------------ Agenda › SSTV: campaigns and their auto-pilot (receive only)
 let AP = null, apVu = '', apEdit = '', apEmisSat = 0, apListesVu = '';

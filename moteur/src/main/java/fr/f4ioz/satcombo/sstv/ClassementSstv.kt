@@ -74,6 +74,8 @@ object ClassementSstv {
         val rangees: FloatArray? = null,
         /** Share of rows lost inside the picture (its gaps, grey), not counted in [manque]. */
         val perdues: Float = 0f,
+        /** The thumbnail's own number: two pictures' likeness is worked out once for these ([Accords]). */
+        val no: Int = numeros.incrementAndGet(),
     ) {
         /** How the slide was read: 0 not read, 1 patterns, 2 learnt on this station, 3 the local AI. */
         val source: Int get() = if (lu <= 0) 0 else (lecture?.source ?: 0) + 1
@@ -289,36 +291,35 @@ object ClassementSstv {
     /** [ressemblance] and the shift up or down (thumbnail rows, + when [b] is lower) where it is best. */
     fun accord(a: Analyse, b: Analyse): Pair<Float, Int>? {
         var meilleur = -1f; var dyMeilleur = 0
+        val va = a.vignette; val vb = b.vignette
         fun essaie(dy: Int) {
             var communes = 0
             for (y in 0 until GH) { val yb = y + dy; if (yb in 0 until GH && a.bonnes[y] && b.bonnes[yb]) communes++ }
             if (communes < MIN_RANGEES) return
             for (dx in -1..1) {
                 var n = 0; var k = 0
-                // Brightness of the cells compared, for the correlation.
-                var sa = 0.0; var sb = 0.0; var saa = 0.0; var sbb = 0.0; var sab = 0.0
+                val x0 = maxOf(0, -dx); val x1 = minOf(GL, GL - dx)
+                // Cells still to see: once even all of them matching would not reach the best so far, no use going on.
+                var reste = communes * (x1 - x0)
                 for (y in 0 until GH) {
                     val yb = y + dy
                     if (yb !in 0 until GH || !a.bonnes[y] || !b.bonnes[yb]) continue
-                    for (x in maxOf(0, -dx) until minOf(GL, GL - dx)) {
+                    for (x in x0 until x1) {
                         val i = (y * GL + x) * 3; val j = (yb * GL + x + dx) * 3
                         // Dark sky in both says nothing (every slide of a series has much of it).
-                        if (a.vignette[i] < SOMBRE && b.vignette[j] < SOMBRE) continue
-                        val d = abs(a.vignette[i] - b.vignette[j]) + 0.7f * (abs(a.vignette[i + 1] - b.vignette[j + 1]) + abs(a.vignette[i + 2] - b.vignette[j + 2]))
-                        n++; if (d <= ECART_CASE) k++
-                        val u = a.vignette[i].toDouble(); val v = b.vignette[j].toDouble()
-                        sa += u; sb += v; saa += u * u; sbb += v * v; sab += u * v
+                        if (va[i] < SOMBRE && vb[j] < SOMBRE) continue
+                        n++
+                        if (abs(va[i] - vb[j]) + 0.7f * (abs(va[i + 1] - vb[j + 1]) + abs(va[i + 2] - vb[j + 2])) <= ECART_CASE) k++
                     }
+                    reste -= x1 - x0
+                    if (k + reste < meilleur * (n + reste) - 0.01f) break
                 }
-                if (n > 0) {
+                if (n > 0 && k + reste >= meilleur * (n + reste) - 0.01f) {
                     var r = k / n.toFloat()
                     // Pale pictures of different drawings, with a frame in common, agree within the tolerance almost
                     // everywhere: what tells them apart is the drawing, which a copy follows (even a noisy one) and
-                    // another picture does not.
-                    if (n >= MIN_CASES) {
-                        val va = n * saa - sa * sa; val vb = n * sbb - sb * sb
-                        if (va > 0 && vb > 0 && (n * sab - sa * sb) / Math.sqrt(va * vb) < CORR_MIN) r *= 0.5f
-                    }
+                    // another picture does not. It only takes off: of no use below the best so far.
+                    if (r >= meilleur && n >= MIN_CASES && !memeDessin(a, b, dy, dx, n)) r *= 0.5f
                     if (r > meilleur || (r == meilleur && abs(dy) < abs(dyMeilleur))) { meilleur = r; dyMeilleur = dy }
                 }
             }
@@ -328,6 +329,68 @@ object ClassementSstv {
         val c = dyMeilleur
         for (dy in c - 2..c + 2) if (dy != c && dy in -GH / 2..GH / 2) essaie(dy)
         return if (meilleur >= 0f) meilleur to dyMeilleur else null
+    }
+
+    /** Over the [n] cells compared at this shift, the brightness of [b] follows [a]'s. */
+    private fun memeDessin(a: Analyse, b: Analyse, dy: Int, dx: Int, n: Int): Boolean {
+        var sa = 0.0; var sb = 0.0; var saa = 0.0; var sbb = 0.0; var sab = 0.0
+        for (y in 0 until GH) {
+            val yb = y + dy
+            if (yb !in 0 until GH || !a.bonnes[y] || !b.bonnes[yb]) continue
+            for (x in maxOf(0, -dx) until minOf(GL, GL - dx)) {
+                val u = a.vignette[(y * GL + x) * 3]; val v = b.vignette[(yb * GL + x + dx) * 3]
+                if (u < SOMBRE && v < SOMBRE) continue
+                sa += u; sb += v; saa += u.toDouble() * u; sbb += v.toDouble() * v; sab += u.toDouble() * v
+            }
+        }
+        val va = n * saa - sa * sa; val vb = n * sbb - sb * sb
+        return !(va > 0 && vb > 0 && (n * sab - sa * sb) / Math.sqrt(va * vb) < CORR_MIN)
+    }
+
+    /** Each thumbnail's number (see [Analyse.no]). */
+    private val numeros = java.util.concurrent.atomic.AtomicInteger()
+
+    /**
+     * The likenesses already worked out, kept from one sorting to the next: a picture more costs its own
+     * comparisons, not everybody's again (QO-100, 01/01/2027: 1,700 pictures, minutes of work at each one
+     * received). Not for two threads at once.
+     */
+    class Accords {
+        private var cles = LongArray(1 shl 12)
+        private var parts = FloatArray(1 shl 12)
+        private var decalages = ByteArray(1 shl 12)
+        var taille = 0; private set
+
+        /** [ClassementSstv.accord], from memory when known; a likeness below 0: nothing to compare. */
+        fun accord(a: Analyse, b: Analyse): Pair<Float, Int>? {
+            val k = a.no.toLong() shl 32 or b.no.toLong()
+            var i = place(k)
+            if (cles[i] != k) {
+                val r = ClassementSstv.accord(a, b)
+                if (taille >= MAX) { cles = LongArray(1 shl 12); parts = FloatArray(1 shl 12); decalages = ByteArray(1 shl 12); taille = 0 }
+                else if (taille * 2 >= cles.size) agrandit()
+                i = place(k)
+                cles[i] = k; parts[i] = r?.first ?: -1f; decalages[i] = (r?.second ?: 0).toByte(); taille++
+                return r
+            }
+            return if (parts[i] < 0f) null else parts[i] to decalages[i].toInt()
+        }
+
+        private fun place(k: Long): Int {
+            val m = cles.size - 1
+            var h = k * -7046029254386353131L; h = h xor (h ushr 32)
+            var i = h.toInt() and m
+            while (cles[i] != 0L && cles[i] != k) i = (i + 1) and m
+            return i
+        }
+
+        private fun agrandit() {
+            val c = cles; val p = parts; val d = decalages
+            cles = LongArray(c.size * 2); parts = FloatArray(c.size * 2); decalages = ByteArray(c.size * 2)
+            for (j in c.indices) if (c[j] != 0L) { val i = place(c[j]); cles[i] = c[j]; parts[i] = p[j]; decalages[i] = d[j] }
+        }
+
+        private companion object { const val MAX = 4_000_000 }
     }
 
     fun meme(a: Analyse, b: Analyse): Boolean = (ressemblance(a, b) ?: 0f) > SEUIL
@@ -408,7 +471,7 @@ object ClassementSstv {
      * one. In each group the best mark first; groups by first reception.
      * Pictures not analysed go alone.
      */
-    fun groupe(images: List<SstvMeta.SstvShot>, analyses: Map<String, Analyse>): List<Groupe> {
+    fun groupe(images: List<SstvMeta.SstvShot>, analyses: Map<String, Analyse>, accords: Accords = Accords()): List<Groupe> {
         class G(val id: String, val sat: String, val membres: ArrayList<SstvMeta.SstvShot> = ArrayList())
         val gs = ArrayList<G>()
         val note = { s: SstvMeta.SstvShot -> analyses[s.fileName]?.note ?: -1 }
@@ -429,13 +492,13 @@ object ClassementSstv {
                 val surS = sur(s)
                 if (surS > 0 && gr.membres.map(sur).firstOrNull { it > 0 }.let { it != null && it != surS }) continue
                 val e = gr.membres.asSequence().mapNotNull { analyses[it.fileName] }.sortedByDescending { it.note }.take(4)
-                    .mapNotNull { ressemblance(a, it) }.maxOrNull() ?: continue
+                    .mapNotNull { accords.accord(a, it)?.first }.maxOrNull() ?: continue
                 if (e > mieux) { mieux = e; choisi = gr }
             }
             if (choisi != null) choisi.membres += s else gs += G("", sat, arrayListOf(s))
         }
         return gs.map { gr ->
-            val notes = notesDuGroupe(gr.membres, analyses)
+            val notes = notesDuGroupe(gr.membres, analyses, accords)
             val tri = gr.membres.sortedWith(compareByDescending<SstvMeta.SstvShot> { notes[it.fileName] ?: -1 }.thenBy { it.timeMs })
             val (n, tot, o) = numero(tri, analyses)
             val serie = tri.mapNotNull { analyses[it.fileName]?.serie?.takeIf { k -> k > 0 } }.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key ?: 0
@@ -448,11 +511,11 @@ object ClassementSstv {
      * it lacks — a picture begun late (without its header) is the slide
      * moved up, its top lost: the rows it is moved by, off the mark.
      */
-    private fun notesDuGroupe(l: List<SstvMeta.SstvShot>, analyses: Map<String, Analyse>): Map<String, Int> {
+    private fun notesDuGroupe(l: List<SstvMeta.SstvShot>, analyses: Map<String, Analyse>, accords: Accords): Map<String, Int> {
         val an = l.mapNotNull { s -> analyses[s.fileName]?.let { s.fileName to it } }
         if (an.isEmpty()) return emptyMap()
         val ref = an.maxByOrNull { it.second.note }!!
-        val dy = an.associate { (n, a) -> n to (if (n == ref.first) 0 else accord(ref.second, a)?.second ?: 0) }
+        val dy = an.associate { (n, a) -> n to (if (n == ref.first) 0 else accords.accord(ref.second, a)?.second ?: 0) }
         // The best one may be the one moved: the shift most of them share is the slide's place.
         val zero = dy.values.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key ?: 0
         return an.associate { (n, a) ->
@@ -542,7 +605,7 @@ object ClassementSstv {
 
     /** [a] with what the footer reading found: the slide, the series' number. */
     fun avecLu(a: Analyse, lu: Int, serie: Int = 0, l: LectureDiapo.Lecture? = null): Analyse =
-        Analyse(a.signature, a.note, a.manque, a.abimees, a.vert, a.glissements, lu, a.vignette, a.bonnes, serie, l ?: a.lecture, a.bave, a.rangees, a.perdues)
+        Analyse(a.signature, a.note, a.manque, a.abimees, a.vert, a.glissements, lu, a.vignette, a.bonnes, serie, l ?: a.lecture, a.bave, a.rangees, a.perdues, a.no)
 
     /** [a] with [l]. */
     fun avecLu(a: Analyse, l: LectureDiapo.Lecture): Analyse = avecLu(a, l.diapo, l.serie, l)

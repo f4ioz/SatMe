@@ -17,6 +17,10 @@ import kotlin.math.abs
  * mast with it — from a few minutes before AOS, and recorded from a little
  * before AOS to a little after LOS. Two passes at once: the earlier goes on,
  * the later is lost (set the earlier aside to keep the later).
+ *
+ * A pass chosen by hand (« 📌 », any satellite, any height) comes before the
+ * automatic ones it overlaps; what is reserved (the SSTV campaigns' passes)
+ * comes before both.
  */
 object VeilleAuto {
 
@@ -27,7 +31,15 @@ object VeilleAuto {
     /** A pass set aside is the same pass again when its AOS moved less than this (new elements). */
     const val TOLERANCE_MS = 5 * 60_000L
 
-    class Ligne(val passage: SatPass, val garde: Boolean, val ecarte: Boolean, val perdu: String? = null)
+    /**
+     * [choisi]: this very pass chosen by hand; [libre]: only shown (a favourite the mode does not follow),
+     * neither followed nor lost.
+     */
+    class Ligne(val passage: SatPass, val garde: Boolean, val ecarte: Boolean, val perdu: String? = null,
+                val choisi: Boolean = false, val libre: Boolean = false)
+
+    /** A time already taken by something else (an SSTV campaign's pass), and its name. */
+    class Reserve(val deMs: Long, val aMs: Long, val nom: String)
 
     /** A pass's key, to set it aside: "catnum:AOS ms". */
     fun cle(p: SatPass): String = "${p.catalogNumber}:${p.aosEpochMs}"
@@ -44,20 +56,34 @@ object VeilleAuto {
     /**
      * The plan: the chosen satellites' passes not over, from [elMin] up,
      * soonest first; those set aside, and those a kept pass overlaps (lost,
-     * with the name of the one that goes on).
+     * with the name of the one that goes on). [choisis]: passes chosen by hand
+     * (their keys), placed first; [reserves]: times no pass may take;
+     * [montres]: satellites whose passes are only shown, to choose from.
      */
-    fun plan(passages: List<SatPass>, sats: Set<Int>, elMin: Double, ecartes: Set<String>, maintenant: Long): List<Ligne> {
-        var fin = Long.MIN_VALUE
-        var nom = ""
-        return passages.filter { it.catalogNumber in sats && it.maxElevationDeg >= elMin && it.losEpochMs + APRES_MS > maintenant }
-            .sortedBy { it.aosEpochMs }
-            .map { p ->
-                when {
-                    ecarte(p, ecartes) -> Ligne(p, garde = false, ecarte = true)
-                    p.aosEpochMs < fin -> Ligne(p, garde = false, ecarte = false, perdu = nom)
-                    else -> { fin = p.losEpochMs + APRES_MS; nom = p.satName; Ligne(p, garde = true, ecarte = false) }
-                }
+    fun plan(passages: List<SatPass>, sats: Set<Int>, elMin: Double, ecartes: Set<String>, maintenant: Long,
+             choisis: Set<String> = emptySet(), reserves: List<Reserve> = emptyList(), montres: Set<Int> = emptySet()): List<Ligne> {
+        val voulus = passages.filter { it.losEpochMs + APRES_MS > maintenant }
+            .map { it to (choisis.isNotEmpty() && ecarte(it, choisis)) }
+            .filter { (p, main) -> main || (p.maxElevationDeg >= elMin && (p.catalogNumber in sats || p.catalogNumber in montres)) }
+            .sortedBy { it.first.aosEpochMs }
+        val pris = ArrayList(reserves)
+        fun place(p: SatPass): String? {
+            val fin = p.losEpochMs + APRES_MS
+            pris.firstOrNull { p.aosEpochMs < it.aMs && it.deMs < fin }?.let { return it.nom }
+            pris += Reserve(p.aosEpochMs, fin, p.satName)
+            return null
+        }
+        // Those chosen by hand take their place first, then the automatic ones, each in time order.
+        val perdus = java.util.IdentityHashMap<SatPass, String?>()
+        for ((p, main) in voulus) if (main) perdus[p] = place(p)
+        for ((p, main) in voulus) if (!main && p.catalogNumber in sats && !ecarte(p, ecartes)) perdus[p] = place(p)
+        return voulus.map { (p, main) ->
+            when {
+                perdus.containsKey(p) -> perdus[p].let { Ligne(p, garde = it == null, ecarte = false, perdu = it, choisi = main) }
+                p.catalogNumber in sats -> Ligne(p, garde = false, ecarte = true)
+                else -> Ligne(p, garde = false, ecarte = false, libre = true)
             }
+        }
     }
 
     /** The kept pass to follow now: from [AVANT_SUIVI_MS] before AOS to [APRES_MS] after LOS. */

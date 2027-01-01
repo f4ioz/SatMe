@@ -242,4 +242,19 @@ class ClassementSstvTest {
         assertEquals(24, im["q"]!!.lecture!!.sur)
         assertEquals(24, im["r"]!!.lecture!!.sur)
     }
+
+    @Test fun `les comparaisons gardees donnent le meme tri, une image de plus n'en refait que les siennes`() {
+        val noms = (0 until 24).map { "i$it.png" }
+        val an = noms.mapIndexed { i, n -> n to ClassementSstv.analyse(bruite(diapo(i % 9), 0.03f * (i % 4), i), W, H) }.toMap()
+        val shots = noms.mapIndexed { i, n -> SstvMeta.SstvShot(fileName = n, timeMs = 1_000_000L + i * 200_000L, mode = "Robot 36", satName = "QO-100") }
+        fun dit(l: List<ClassementSstv.Groupe>) = l.map { g -> g.id + " " + g.images.map { it.fileName } + " " + g.notes.toSortedMap() }
+        val m = ClassementSstv.Accords()
+        ClassementSstv.groupe(shots.dropLast(1), an, m)
+        val avant = m.taille
+        assertEquals(dit(ClassementSstv.groupe(shots, an)), dit(ClassementSstv.groupe(shots, an, m)))
+        assertTrue("${m.taille - avant} comparisons for one picture", m.taille - avant < 60)
+        val apres = m.taille
+        ClassementSstv.groupe(shots, an, m)
+        assertEquals("nothing worked out again", apres, m.taille)
+    }
 }

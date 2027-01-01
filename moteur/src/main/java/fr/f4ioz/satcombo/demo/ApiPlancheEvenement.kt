@@ -212,7 +212,7 @@ object ApiPlancheEvenement {
         val l = src.images()
         val ev = m?.evenement
         return when {
-            sat.isNotBlank() -> l.filter { it.satName == sat }
+            sat.isNotBlank() -> l.filter { garde(it, sat) }
             !tous && ev != null -> imagesDe(ev, src, l)
             else -> l
         }
@@ -263,9 +263,13 @@ object ApiPlancheEvenement {
         return groupes.filter { it.diapo == 0 || it.origine == ClassementSstv.Origine.AUCUNE || it.total == choix }
     }
 
+    /** [sat]: one satellite as the gallery names it, or [SANS_QO100] for every one but QO-100. */
+    private fun garde(s: SstvMeta.SstvShot, sat: String) = if (sat == SANS_QO100) !s.satName.startsWith("QO-100") else s.satName == sat
+    const val SANS_QO100 = "@sansqo"
+
     /** One satellite's groups ([sat], as the gallery names it): only its pictures, the others' groups left out. */
     fun groupesDe(groupes: List<ClassementSstv.Groupe>, sat: String): List<ClassementSstv.Groupe> = groupes.mapNotNull { g ->
-        val l = g.images.filter { it.satName == sat }
+        val l = g.images.filter { garde(it, sat) }
         when { l.isEmpty() -> null; l.size == g.images.size -> g; else -> g.copy(images = l, notes = g.notes.filterKeys { k -> l.any { it.fileName == k } }) }
     }
 

@@ -4085,6 +4085,8 @@ val FR: Map<String, String> = mapOf(
     "pw_ev_activite" to "Activité",
     "pw_ev_images" to "Galerie",
     "pw_filtre_ev" to "Images de l'événement",
+    "pw_filtre_sans_qo" to "Toutes sauf QO-100",
+    "pw_galerie_suite" to "Montrer la suite ({0})",
     "pw_remplir_diapos" to "Remplir par diapo (1/12, 2/12…)",
     "pw_garder_vides" to "Diapo n dans la case n ; une diapo manquante laisse sa case vide",
     "pw_rempli_diapos" to "Rempli par diapo ; manquent : {0}.",

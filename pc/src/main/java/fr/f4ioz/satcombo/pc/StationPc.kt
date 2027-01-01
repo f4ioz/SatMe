@@ -949,8 +949,10 @@ class StationPc(
         val e = _etat.value
         if (!e.agendaSuivi) return
         val rdv = e.agenda.firstOrNull { it.enabled && it.satName.isNotBlank() && it.id !in dejaSuivis && it.activeAt(maintenant) } ?: return
+        val sat = satDe(rdv.satName)
+        if (sat != null && e.suivi?.catalogNumber != sat.catalogNumber && retientSuivi() != null) return
         dejaSuivis += rdv.id
-        val sat = satDe(rdv.satName) ?: return
+        if (sat == null) return
         if (e.suivi?.catalogNumber != sat.catalogNumber) suis(sat)
         // Its end: the window's, else the satellite's pass under way at that instant (its LOS), else 5 min after.
         val fin = if (rdv.isWindow) rdv.endMs + 5 * 60_000L
@@ -1058,9 +1060,56 @@ class StationPc(
         stockage.edit().remove("pc_veille").remove("pc_veille_sats").remove("pc_veille_el").remove("pc_veille_son").remove("pc_veille_ecartes").apply()
     }
 
-    /** The chosen satellites' passes over the next 24 h, as the automatic mode takes them. */
-    fun planVeille(maintenant: Long = horloge()): List<fr.f4ioz.satcombo.domain.VeilleAuto.Ligne> =
-        fr.f4ioz.satcombo.domain.VeilleAuto.plan(_etat.value.passages, settings.veilleSats, settings.veilleElMin.toDouble(), settings.veilleEcartes, maintenant)
+    /** The passes over the next 3 days, as the automatic mode takes them; [montres]: the favourites' too, to choose from. */
+    fun planVeille(maintenant: Long = horloge(), montres: Boolean = false): List<fr.f4ioz.satcombo.domain.VeilleAuto.Ligne> {
+        val choisis = settings.veilleChoisis
+        return fr.f4ioz.satcombo.domain.VeilleAuto.plan(passagesVeille(choisis), settings.veilleSats, settings.veilleElMin.toDouble(), settings.veilleEcartes,
+            maintenant, choisis, runCatching { reservesVeille() }.getOrDefault(emptyList()), if (montres) _etat.value.favoris else emptySet())
+    }
+
+    /** Times the automatic mode leaves alone: the SSTV campaigns' passes (set by Main). */
+    @Volatile var reservesVeille: () -> List<fr.f4ioz.satcombo.domain.VeilleAuto.Reserve> = { emptyList() }
+    /** Why the satellite followed must not change now — a transmission, a contact, a picture coming in (set by Main); null: free. */
+    @Volatile var retientSuivi: () -> String? = { null }
+    /** Why the automatic mode's pass waits now; null when it does not. */
+    @Volatile var attenteVeille: String? = null; private set
+    /** When a satellite was last chosen by hand. */
+    @Volatile private var choisiALaMainMs = 0L
+
+    /** The 3 days' passes of the satellites the plan is about, worked out in the background ([prepareVeille]). */
+    @Volatile private var veille3j: List<SatPass> = emptyList()
+    @Volatile private var veille3jCle: Any? = null
+    @Volatile private var veille3jMs = 0L
+    private val veille3jEnCours = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    private fun satsVeille(): Set<Int> = settings.veilleSats + _etat.value.favoris + settings.veilleChoisis.mapNotNull { it.substringBefore(':').toIntOrNull() }
+
+    /** The day's list, then what only the 3 days' has: later passes, and those chosen by hand it leaves out (lower than the least elevation). */
+    private fun passagesVeille(choisis: Set<String>): List<SatPass> {
+        val sats = satsVeille()
+        val jour = _etat.value.passages.filter { it.catalogNumber in sats }
+        val el = settings.minElevDeg.toDouble()
+        val connus = jour.groupBy { it.catalogNumber }
+        return jour + veille3j.filter { p ->
+            p.catalogNumber in sats && connus[p.catalogNumber].orEmpty().none { kotlin.math.abs(it.aosEpochMs - p.aosEpochMs) <= fr.f4ioz.satcombo.domain.VeilleAuto.TOLERANCE_MS } &&
+                (p.maxElevationDeg >= el || fr.f4ioz.satcombo.domain.VeilleAuto.ecarte(p, choisis))
+        }
+    }
+
+    /** The 3 days worked out again every 10 minutes, or when the satellites, the place or the elements changed. */
+    private fun prepareVeille(maintenant: Long) {
+        val e = _etat.value
+        val sats = satsVeille()
+        val cle = Triple(sats, e.observateur, System.identityHashCode(e.satellites))
+        if (e.observateur == null || (cle == veille3jCle && maintenant - veille3jMs < 10 * 60_000L)) return
+        if (!veille3jEnCours.compareAndSet(false, true)) return
+        portee.launch(Dispatchers.Default) {
+            try {
+                val l = sats.flatMap { passagesDe(it, maintenant - 30 * 60_000L, maintenant + 72 * 3_600_000L) }.sortedBy { it.aosEpochMs }
+                veille3j = l; veille3jCle = cle; veille3jMs = maintenant
+            } finally { veille3jEnCours.set(false) }
+        }
+    }
 
     /** The pass the automatic mode records now, when it is the satellite followed's; null otherwise. */
     fun passageVeilleAEnregistrer(maintenant: Long = horloge()): SatPass? {
@@ -1073,14 +1122,30 @@ class StationPc(
     private val veilleSuivis = HashSet<String>()
 
     private fun suitVeille(maintenant: Long) {
+        prepareVeille(maintenant)
+        attenteVeille = null
         if (!veille) return
-        val p = fr.f4ioz.satcombo.domain.VeilleAuto.aSuivre(planVeille(maintenant), maintenant) ?: return
+        val plan = planVeille(maintenant)
+        val p = fr.f4ioz.satcombo.domain.VeilleAuto.aSuivre(plan, maintenant) ?: return
         val k = fr.f4ioz.satcombo.domain.VeilleAuto.cle(p)
         // The same pass, its AOS moved a little by new elements: not followed again.
         if (fr.f4ioz.satcombo.domain.VeilleAuto.ecarte(p, veilleSuivis)) return
+        if (_etat.value.suivi?.catalogNumber != p.catalogNumber) {
+            // Never in the middle of a transmission, a contact, a picture or a campaign: tried again a second later.
+            (retientSuivi() ?: mainTient(maintenant).takeIf { plan.none { it.choisi && it.passage === p } })?.let { attenteVeille = it; return }
+            suis(p.catalogNumber); choisiALaMainMs = 0L
+        }
         veilleSuivis += k
-        if (_etat.value.suivi?.catalogNumber != p.catalogNumber) suis(p.catalogNumber)
         prise = Prise(p.catalogNumber, p.losEpochMs + fr.f4ioz.satcombo.domain.VeilleAuto.APRES_MS)
+    }
+
+    /** A satellite chosen by hand for the pass now under way: kept to its LOS (a pass chosen by hand still takes over). */
+    private fun mainTient(maintenant: Long): String? {
+        val e = _etat.value
+        val p = e.passage ?: return null
+        val s = e.suivi ?: return null
+        if (p.catalogNumber != s.catalogNumber || maintenant !in p.aosEpochMs..p.losEpochMs || choisiALaMainMs < p.aosEpochMs - 15 * 60_000L) return null
+        return s.name + " choisi à la main, jusqu'à son LOS"
     }
 
     // ---------------------------------------------------------------- skeds
@@ -1460,7 +1525,7 @@ class StationPc(
 
     fun suis(catnum: Int): Boolean {
         val s = _etat.value.satellites.firstOrNull { it.catalogNumber == catnum } ?: return false
-        suis(s); rotorAuSuivi(); return true
+        suis(s); choisiALaMainMs = horloge(); rotorAuSuivi(); return true
     }
 
     fun choisitEmetteur(i: Int) {
